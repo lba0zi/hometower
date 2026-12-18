@@ -1,0 +1,73 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hometower-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hometower-lockup-light.svg">
+    <img alt="HomeTower" src="docs/assets/hometower-lockup-light.svg" width="380">
+  </picture>
+</p>
+
+# HomeTower
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+**别给你家所有的设备都安装上臃肿的 Agent 客户端了，HomeTower 通过 SSH 帮你管理配置局域网中所有设备。**
+
+## 痛点与核心思路
+
+家里或工作室的设备越来越杂：NAS、Linux 主机、Windows 电脑、MacBook、Android 电视和平板各管各的。想让 AI 助手帮你看看磁盘、查查服务状态，往往意味着在每台设备上安装常驻 Agent 客户端，或者把私密凭据交出去。
+
+HomeTower 换了个思路：只在你手边的一台主控机上运行单个零依赖二进制，用设备原生的 SSH（以及 Android 上的纯 Go 无线 ADB）统一管理，再通过标准 MCP 协议安全地接入任意 AI Agent。被控设备无需安装任何客户端，凭据也始终留在本机。
+
+## 核心特性
+
+1. **被控设备零安装，主控端单文件跨平台**：Linux、macOS、Windows 上零 CGO 单文件开箱即用，内置 Web 控制台；受管端覆盖 Linux、macOS、Windows（OpenSSH）与 Android（纯 Go 无线 ADB——Android 11+ 使用 `adb-tls` 并固定每台设备证书，Android TV 与投影仪的旧式 `adb-tcp` 会明确提示为局域网明文通道）。
+
+2. **自动局域网探测与设备识别**：本地模式默认自动温和探测局域网（可一键暂停，或用 `-discovery=false` 以暂停状态启动），融合多服务 mDNS、本机 ARP 邻居表、SSDP/UPnP M-SEARCH 与同源直连 HTTP 描述请求、反向 DNS、NetBIOS 机器名与 570+ 常见厂商 OUI，自动标记隐私随机 MAC，并将已开放 SSH/ADB 且已识别名称的设备置顶展示。发现的设备只是候选提示：探测绝不会自动认证、配对或连接。
+
+3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），默认对每个 MCP 客户端关闭，合计 7 个本地工具。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或使用仅限本机控制台的一次性密码安装器——密码只经已固定主机密钥的 SSH 连接发送，用后尽力清零内存，绝不存储、写入日志或传给 Agent。
+
+4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；每个 Agent 客户端只保存高熵令牌的 SHA-256 哈希；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），绝不触碰个人 `~/.ssh`；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
+
+5. **10 语种离线 Aurora Bento 控制台**：深浅双主题、零外链、零外部字体，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`ru` 十种界面语言，自动检测浏览器语言并支持顶栏切换或 `?lang=<code>`；提供「演示模式（Demo）」与「本地模式（Local）」两种严格隔离的运行模式。
+
+> **当前为 v0.1.0 公开预览版**，暂不暴露任何会修改设备的写操作工具。已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
+
+## 快速开始
+
+需要 Go 1.24+、Node.js 20+ 与 pnpm 12；使用发行包则无需这些工具链。在仓库根目录运行：
+
+```sh
+# 一键启动演示控制台，打开 http://127.0.0.1:8080
+make demo
+
+# 构建 Web 控制台与两个可执行文件：bin/hometowerd、bin/hometower-mcp
+make build
+
+# 直接运行主控服务（演示模式或会接触真实设备的本地模式）
+./bin/hometowerd --mode demo --addr 127.0.0.1:8080
+./bin/hometowerd --mode local --addr 127.0.0.1:8080
+
+# MCP stdio 冒烟测试：应只看到 4 个固定只读工具
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mode demo
+
+# 本地模式下把 MCP 适配器接到主控服务（令牌保存在仅自己可读的文件里）
+./bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
+```
+
+演示模式只使用合成的 `.example` 设备，不读取真实凭据，也不发起任何外联；本地模式使用系统凭据库与仓库之外的 SQLite 数据库，并默认开启局域网探测。发行包解压后直接运行 `./hometowerd --mode demo --addr 127.0.0.1:8080` 即可。完整的设备接管与 MCP 接入步骤见 [docs/quickstart.md](docs/quickstart.md)。
+
+> **信任边界**：TCP 回环地址（`127.0.0.1`）没有按操作系统用户区分的认证，任何以同一用户运行的本机进程都能访问控制台。HomeTower v0.1.0 面向**单用户可信工作站**；MCP 方法隔离边界不等于多用户操作系统账号隔离。
+
+## 文档导航与开源协议
+
+- [docs/quickstart.md](docs/quickstart.md) — 快速上手与设备接管流程
+- [docs/architecture-and-threat-model.md](docs/architecture-and-threat-model.md) — 架构与威胁模型
+- [docs/mcp-contract.md](docs/mcp-contract.md) — MCP 工具契约
+- [docs/compatibility.md](docs/compatibility.md) — 兼容性与验证矩阵
+- [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — 故障排查与完整卸载
+- [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md) — v0.1.0 发布说明
+- [CHANGELOG.md](CHANGELOG.md) — 变更日志
+- [SECURITY.md](SECURITY.md) — 漏洞报告流程
+- [CONTRIBUTING.md](CONTRIBUTING.md) — 参与贡献
+
+本项目采用 Apache License 2.0 开源，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。

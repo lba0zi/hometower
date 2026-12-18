@@ -1,0 +1,56 @@
+HomeTower
+Copyright 2026 The HomeTower contributors
+
+This product includes software developed by the HomeTower contributors.
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+this file except in compliance with the License. You may obtain a copy of the
+License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
+License for the specific language governing permissions and limitations under
+the License.
+
+## Third-party software
+
+The binaries link the following Go modules, each under its own permissive
+license. The exact versions are pinned in go.mod and go.sum. The full component
+list of a release, including the modules that are in the module graph but are
+not linked into the binaries, is in the CycloneDX bill of materials. Binary
+release archives also bundle THIRD_PARTY_NOTICES.txt, which reproduces the
+license and copyright notice text of the Go standard library, every Go module
+in the build graph, and every runtime frontend package.
+
+    modernc.org/sqlite                BSD-3-Clause   pure Go SQLite driver
+    golang.org/x/crypto               BSD-3-Clause   SSH primitives
+    modernc.org/libc                  BSD-3-Clause
+    modernc.org/mathutil              BSD-3-Clause
+    modernc.org/memory                BSD-3-Clause
+    golang.org/x/sys                  BSD-3-Clause
+    golang.org/x/exp                  BSD-3-Clause
+    github.com/dustin/go-humanize     MIT
+    github.com/google/uuid            BSD-3-Clause
+    github.com/mattn/go-isatty        MIT
+    github.com/ncruces/go-strftime    MIT
+    github.com/remyoudompheng/bigfft  BSD-3-Clause
+
+The web console bundles the following runtime packages, pinned by
+web/pnpm-lock.yaml:
+
+    react                             MIT            shipped in the console bundle
+    react-dom                         MIT            shipped in the console bundle
+    scheduler                         MIT            shipped in the console bundle
+
+The frontend build toolchain resolves the following packages. They build the
+console and are not part of a shipped artifact:
+
+    typescript                        Apache-2.0
+    vite                              MIT
+    @vitejs/plugin-react              MIT
+    @types/react                      MIT
+    @types/react-dom                  MIT
+    caniuse-lite                      CC-BY-4.0      build time browser data, never shipped

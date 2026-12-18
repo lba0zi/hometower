@@ -1,0 +1,476 @@
+# MCP contract
+
+The adapter speaks newline delimited JSON-RPC 2.0 on stdin and stdout, and
+implements `initialize`, `notifications/initialized` (as a notification,
+without a response), `ping`, `tools/list` and `tools/call`. Demo mode exposes
+exactly four read-only tools. Local mode registers three additional opt-in
+onboarding co-pilot tools alongside those four (seven local tools in total),
+and every one of the three opt-in tools is disabled by default for each MCP
+client. All seven tools are read-only or proposal-only.
+
+Any other method, including every management action, is answered with the
+JSON-RPC error `-32601` (method not found).
+
+## Default policy
+
+| Tool | Approval | Notes |
+| --- | --- | --- |
+| `devices_list` | Not required | Returns only devices with an active grant |
+| `device_profile` | Not required | Requires a grant for the action |
+| `disk_usage` | Not required | Requires a grant for the action |
+| `service_health` | One-time approval | Bound to request ID, client, device, action, normalized arguments and policy version; accepts optional `approval_request_id` |
+
+Additional rules:
+
+- A device without an active grant is not listed and cannot be queried.
+- A device that is not in the managed state, or that is not reachable, is
+  refused.
+- An approval expires after 10 minutes and can be consumed once.
+- Every tool answer passes through an explicit closed allowlist projection at
+  the console and again at the MCP boundary; undocumented or extra keys are
+  dropped. A device alias is never exposed to an agent: `alias` and `label`
+  are always the pseudonymous device code, while the operator's friendly
+  free-form alias stays strictly inside the local Web Console. Free text is
+  sanitized for IPv4/IPv6, colon/hyphen MACs, POSIX and Windows paths
+  including `/Volumes/...` and personal path labels with trailing words,
+  UNC/`user@host` patterns, SSH fingerprints and credentials.
+- An explicit `approval_request_id` that is consumed, expired, denied or
+  canceled is always rejected. Without an explicit id, a normal fresh
+  `service_health` inspection reuses an active pending/approved approval when
+  one exists, and opens a brand new pending request with a fresh request id
+  once every prior matching approval is terminal (consumed, expired, denied or
+  canceled).
+- While the emergency stop is engaged, no call runs.
+
+## Tools
+
+### devices_list
+
+Input: an empty object. Unknown properties are rejected.
+
+Output data:
+
+```json
+{
+  "devices": [
+    {
+      "deviceId": "dev-demo-1",
+      "code": "demo-node-1",
+      "alias": "demo-node-1",
+      "label": "demo-node-1",
+      "hostname": "demo-node-1.example",
+      "platform": "Debian 12 (synthetic fixture)",
+      "adoption": "managed",
+      "reachability": "online",
+      "actions": ["device_profile", "disk_usage", "service_health"]
+    }
+  ]
+}
+```
+
+In local mode, and in every MCP projection, `alias` and `label` are always the
+pseudonymous device `code`. The operator's friendly free-form alias is kept
+strictly inside the local Web Console and never crosses the MCP or agent
+boundary.
+
+### device_profile
+
+Input: `{ "device_id": string }`.
+
+Output data: a redacted profile with `deviceId`, `code`, `alias`, `label`,
+`platform`, `adoption`, `reachability`, granted `actions` and the local
+inspection counts/limits. `alias` and `label` are always the device `code`.
+Demo mode returns `hostname`, `lastSeen`, `volumeCount` and `serviceCount` for
+its synthetic fixture.
+
+### disk_usage
+
+Input: `{ "device_id": string, "mount"?: string }`.
+
+Output data: `deviceId`, `code` and `volumes`, each
+with `mount`, `filesystem`, `totalBytes`,
+`usedBytes` and `usedPercent`. `filesystem` is always one of the closed safe
+classes `local-disk`, `network-share`, `virtual-fs` or `block-device`; raw
+device paths and `//user@host/share` strings are never returned. Only exact
+standard roots (`/`, `/var`, `/boot`, `/usr`, `/opt`, `/data`, `/srv`, `/mnt`,
+`/etc`, `/home`, `/storage`, `/sdcard`) and bare Windows drive roots (`C:`,
+`D:`, ...) pass verbatim. Every custom mount subpath (for example
+`/data/ada`, `/Volumes/Ada`, `/srv/team` or `C:\Users\ada`) is mapped to a
+deterministic opaque handle within the response (`custom-mount-1`,
+`custom-mount-2`, sorted consistently), so a personal name in a mount path can
+never cross the MCP boundary. An unknown mount point returns the result code
+`not_found`.
+
+### service_health
+
+Input: `{ "device_id": string, "service": string, "approval_request_id"?: string }`.
+
+Output data: `deviceId`, `code` and `service` with only closed safe status
+fields: `name`, `state`, `enabled` and `healthy`. Free-form remote
+descriptions and details are omitted and never returned.
+
+## Result envelope
+
+`tools/call` always returns a JSON-RPC result. Its content is one text
+block holding this JSON:
+
+```json
+{
+  "ok": false,
+  "action": "service_health",
+  "client": "client-a",
+  "resultCode": "approval_pending",
+  "decision": "approval_pending",
+  "requestId": "apr-000001",
+  "message": "waiting for a one-time operator approval",
+  "approval": {
+    "requestId": "apr-000001",
+    "deviceCode": "demo-node-1",
+    "action": "service_health",
+    "decision": "pending",
+    "expiresAt": "2026-12-18T12:15:00Z",
+    "singleUse": true
+  }
+}
+```
+
+`isError` is true whenever `ok` is false. An unknown tool name
+is a JSON-RPC error with code -32602 instead.
+
+The `approval` receipt on the MCP result is always that closed minimal shape.
+`normalizedArgs` and all other approval fields are omitted from the
+MCP-serialized receipt, so caller or policy argument text can never echo back
+through it. Every tool `data` object is rebuilt from its own closed per-action
+allowlist; extra or undocumented fields are dropped.
+
+Result codes:
+
+| Code | Meaning |
+| --- | --- |
+| `ok` | The call ran |
+| `approval_pending` | Waiting for a one-time approval |
+| `invalid_args` | A required argument is missing or not a string |
+| `unknown_tool` | The action is not one of the four contracts |
+| `blocked_emergency_stop` | Emergency stop is engaged |
+| `denied_unknown_client` | The identity is not a preset demo client |
+| `denied_not_authorized` | No grant covers this device and action |
+| `denied_grant_revoked` | The grant was revoked |
+| `denied_device_not_managed` | The device is not in the managed state |
+| `denied_device_offline` | The device is not reachable |
+| `denied_approval_denied` | The operator denied the request |
+| `denied_grant_revoked` after a revoke | Every pending and unused approved request of that client and device is voided |
+| after an emergency stop | Every pending and unused approved request is voided, and stays void after the stop is released |
+| after a policy change | An approval created under another policy version is voided and a fresh request is opened |
+| `denied_approval_replayed` | The one-time approval was already used |
+| `denied_approval_expired` | The request expired |
+| `not_found` | The mount point or service does not exist on the device |
+| `denied_client_revoked` | The calling client credential was revoked (local mode) |
+| `denied_service_not_allowed` | The service identifier is not on the preset whitelist of the device (local mode) |
+| `denied_mount_not_allowed` | The mount point is not on the preset whitelist of the device (local mode) |
+| `denied_policy_changed` | The approval was created under a policy that is no longer in force (local mode) |
+| `denied_keyring` | No usable secure keyring, so no device credential can be read (local mode) |
+| `denied_host_key_mismatch` | The remote presented a different host key; the connection was aborted (local mode) |
+| `audit_unavailable` | The audit record could not be written, so the call was refused before anything ran (local mode) |
+| `status_unknown` | The call was cut off by the emergency stop; the remote outcome cannot be confirmed (local mode) |
+| `denied_scope` | The client did not opt into the onboarding co-pilot capability this tool requires (local mode) |
+| `denied_emergency_stop` | The emergency stop refused an onboarding co-pilot call (local mode) |
+| `denied_invalid_argument` | An onboarding argument was refused, for example a privileged username (local mode) |
+
+## Argument normalization
+
+Arguments are normalized before an approval is created: values are trimmed
+strings, the remaining keys are serialized in sorted order, and a key the tool
+does not declare is rejected with the result code `invalid_args` and a fixed
+reason (`unknown argument field is not allowed`) that never echoes the
+caller's arbitrary field name. This matches the tool schemas, which all declare
+`additionalProperties: false`. The optional `approval_request_id` selector on
+`service_health` is not part of the approval binding. Two calls with the same
+meaning therefore share one approval, and a call with different arguments can
+never reuse it. An unknown tool name is refused with a fixed message and is
+audited as the fixed action `unknown_tool`; rejected input, arbitrary tool
+names and client display names never enter error text or audit text.
+
+## Sensitive field exclusion
+
+Never returned by any tool, and never written to the audit log:
+
+- network addresses of devices (IPv4 and compressed/full IPv6)
+- MAC addresses (colon- or hyphen-delimited) and MAC OUI prefixes
+- host keys or fingerprints (`SHA256:...` and similar)
+- user names, home directories, POSIX paths and Windows or UNC paths
+- free-form service descriptions and raw filesystem columns
+- raw command lines and raw command output
+- credentials, tokens, keys or environment variables
+- arbitrary rejected argument names or tool names and client display names
+
+The audit record has no field that could hold them. See
+[docs/architecture-and-threat-model.md](architecture-and-threat-model.md).
+
+## No management method on this channel
+
+The adapter has no management method. There is no way for an MCP client to
+approve or deny a request, to open one, to revoke a grant, to engage or release
+the emergency stop, or to read the queue, the audit trail or the console state.
+Every such method is refused with `-32601`.
+
+Those actions belong to the loopback console, which requires the local session
+token. This is the M0 architecture rule: the web console owns approval, policy
+and revocation, and the MCP interface can only ask.
+
+## Local inspection mode (M2)
+
+`hometower-mcp --mode local` forwards every call to the loopback console over a
+client credential. The adapter itself holds no privilege: the console decides
+everything, and the credential is the only thing that identifies the caller.
+The loopback trust boundary has no per-user OS authentication, so v0.1.0 is
+intended for single-user trusted workstations; MCP method isolation is not
+multi-user OS account isolation.
+
+    bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
+
+- `--server` defaults to `HOMETOWER_SERVER` or `http://127.0.0.1:8080` and must
+  be a loopback address; anything else is refused before a request is sent.
+- The token comes from `--token-file` or from `HOMETOWER_CLIENT_TOKEN`. There is
+  deliberately no `--token` flag: a token on the command line would be visible
+  in the process list.
+- The four original tools, their schemas and the refusal of every management
+  method are identical to the demo mode. Local mode additionally registers the
+  three opt-in onboarding co-pilot tools described below.
+
+### Opt-in onboarding co-pilot tools (local mode)
+
+Each MCP client has two independent permissions, both **off by default**:
+`allowDiscoveryRead` and `allowOnboardingRequest`. Existing and newly created
+clients keep both flags false until the operator turns them on in the local
+console (`POST /api/local/agents`, `POST /api/local/agents/{id}/capabilities`,
+with the matching `/api/local/clients` routes as aliases).
+
+A client without the required flag is refused with `denied_scope` and the
+refusal is audited. The JSON-RPC method allowlist does not change: these are
+still `tools/call` entries, and no management RPC is added.
+
+#### `discovered_devices`
+
+Requires `allowDiscoveryRead`. Optional arguments: `filter` (`all`,
+`identified` or `connectable`, default `identified`) and `query` (substring
+match restricted to the already-projected agent-safe device name or vendor
+fields; never matched against raw masked hostnames or names). Unknown arguments
+are rejected. Output data is a `devices` array with strictly projected entries:
+
+```json
+{
+  "lead_ref": "ref-0123456789abcdef01234567",
+  "device_name": "HomeNAS",
+  "vendor": "Synology",
+  "device_kind": "server",
+  "os_hint": "linux",
+  "protocol_hint": "ssh",
+  "services": ["SSH", "SMB"],
+  "ssh_open": true,
+  "adb_open": false,
+  "randomized_mac": false,
+  "onboarding_status": "not_added"
+}
+```
+
+`lead_ref` is a cryptographically random, unguessable token (`ref-` plus 24
+hex characters from `crypto/rand`) bound to the client that requested it and
+expiring after 30 minutes. It is never derived from the device address; two
+clients receive different tokens for the same device. Tokens are invalidated
+when the client is revoked, when `allowDiscoveryRead` is withdrawn, or when
+the underlying lead is gone.
+
+`onboarding_status` is one of `not_added`, `proposal_pending`, `registered`,
+`probed`, `confirmed`, `managed` or `unsupported`. The answer never contains
+an IP address, MAC address, MAC OUI prefix, host key fingerprint, username,
+description text or local file path; free text is sanitized before it leaves
+the gate and projected again at the MCP boundary.
+
+#### `onboarding_guide`
+
+Requires `allowDiscoveryRead`. Arguments: `lead_ref` or `device_name` (or
+`os_family` plus optional `vendor` for generic guidance). Unknown arguments
+are rejected. An unknown, expired or cross-client `lead_ref` is refused
+uniformly with `not_found` and the same opaque message (never revealing whether
+a lead exists). An ambiguous `device_name` returns an `ambiguous: true` object
+with redacted `candidates` and client-bound `lead_refs` instead of guessing.
+Output data contains `device_name`, `vendor`, `os_hint`, `protocol_hint`,
+`ssh_open`, `adb_open`, `onboarding_status`, `summary`, `prerequisites`,
+`console_steps` and `can_request_onboarding` (the client's current
+`allowOnboardingRequest` value). Guides are tailored for Synology DSM, QNAP
+QTS, Linux OpenSSH, macOS Remote Login, Windows OpenSSH and Android Wireless
+Debugging / ADB TLS, and never carry addresses, fingerprints or credentials.
+When Synology SSH is already open, the summary says so and does not ask the
+user to enable it again.
+
+#### `request_onboarding`
+
+Requires `allowOnboardingRequest`. Arguments: required `lead_ref` and
+`suggested_username`, optional `suggested_alias` and `note` (at most 160
+characters). Unknown arguments are rejected. It is refused with
+`denied_emergency_stop` while the emergency stop is engaged, with
+`denied_scope` without the capability, with `not_found` (uniform opaque
+message) for an unknown, expired or cross-client `lead_ref`, and with
+`denied_invalid_argument` for privileged usernames such as `root`,
+`administrator`, `admin` or `system` (case-insensitive), with guidance to use a
+dedicated non-administrator account.
+
+A successful call only creates a 15-minute pending proposal on the local
+ledger. A client that also holds `allowDiscoveryRead` receives:
+
+```json
+{
+  "proposal_id": "prop-0123456789abcdef",
+  "status": "pending_operator_confirmation",
+  "device_name": "HomeNAS",
+  "os_hint": "linux",
+  "protocol_hint": "ssh",
+  "expires_at": "2026-12-18T12:15:00Z",
+  "next_step": "Ask the operator to confirm this onboarding proposal in the local HomeTower Console; nothing connects to the device before confirmation."
+}
+```
+
+A client with `allowOnboardingRequest` but **without** `allowDiscoveryRead`
+receives only the minimal proposal receipt (`proposal_id`, `status`,
+`expires_at`) and no discovery metadata. It never connects to the remote
+device, registers a device, authorizes a call, or returns IP/MAC/key material
+or raw personal paths. A pending proposal is canceled immediately when the
+emergency stop is engaged, when the requesting client is revoked, or when its
+`allowOnboardingRequest` is disabled. Audit records use the generated client
+code, never a client display name.
+
+#### Local-console decisions
+
+Proposal decisions are local-console-only and protected by loopback, Origin
+and CSRF checks (a client credential is refused with `403`):
+
+- `GET /api/local/proposals` lists proposals and expires overdue ones.
+- `POST /api/local/proposals/{id}/approve` with optional `{ "alias", "username" }`
+  registers the device in `pending_verify` from the lead's real local address,
+  port, OS and protocol hints, links `proposal.deviceId`, returns
+  `{ "proposal", "device" }`, and lets the operator continue with probe and
+  fingerprint verification. The host key is still unverified at this point.
+- `POST /api/local/proposals/{id}/reject` marks the proposal rejected.
+
+Every creation, approval, rejection, expiration and cancellation writes a
+redacted audit event with no raw IP, MAC, path or credential.
+
+#### Local-only one-time password key installer
+
+`POST /api/local/devices/{id}/install-key` is a local-console-only optional
+shortcut for the manual restricted-key command. It is never exposed on MCP or
+the agent channel. It is accepted only when the emergency stop is not engaged,
+the device is SSH, and its host key fingerprint has already been confirmed.
+The connection is pinned to the confirmed host key, uses password auth with a
+keyboard-interactive fallback, appends the same
+`restrict,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty` key
+line idempotently, and immediately runs normal key-based verification. The
+one-time password is sent only over that host-key-pinned SSH connection,
+cleared from memory on a best-effort basis after use, and is never stored,
+logged, audited, or passed to any agent. Device private keys never leave the
+OS keyring.
+
+### What changes in the tool answers
+
+| Tool | Local mode |
+| --- | --- |
+| `devices_list` | Returns `deviceId`, `code`, projected `alias` and `label` (both always the `code`), `platform`, `adoption`, `reachability` and the granted `actions`. No address, account, key or host key fingerprint |
+| `device_profile` | Returns the same redacted fields plus the granted actions, the number of whitelisted mount points and services, `readOnly: true` and the output and timeout limits |
+| `disk_usage` | Runs one fixed read-only command on the managed device and returns only the volumes whose mount point is on the preset whitelist. `filesystem` is a closed safe class; only exact standard roots and bare drive roots pass verbatim, and every custom mount subpath is mapped to a deterministic opaque `custom-mount-N` handle. On a Linux device that is `env LC_ALL=C df -B1 -P`; on a macOS device it is `env LC_ALL=C df -k -P`, whose 1024 byte blocks are converted to bytes; on a Windows device it is one fixed PowerShell `Win32_LogicalDisk` command that prints one line per fixed disk with the device id, the filesystem, the size and the free space, from which `usedBytes` is computed as size minus free space; on an Android device it is Toybox `df -k`, whose `1K-blocks` output (including localized headers and `-` capacity) is converted to bytes |
+| `service_health` | Requires the service identifier to be on the preset whitelist first, then a one-time approval, then runs one fixed read-only status command. Output contains only closed safe fields (`name`, `state`, `enabled`, `healthy`); free-form descriptions are omitted. A consumed explicit `approval_request_id` stays rejected, while a fresh inspection opens a new pending request after a terminal prior approval. On a Linux device that is `env LC_ALL=C systemctl show` with a fixed property list; on a macOS device it is `env LC_ALL=C launchctl print system/<label>`; on a Windows device it is one fixed PowerShell `Win32_Service` command that prints the name, the state, the start mode and the display name; on an Android device it is `dumpsys activity services <package>` with a package/service identifier such as `com.example.backup`, parsed into `active` / `inactive` / `unknown` from bounded, untrusted output |
+
+### The OS family of a device
+
+Every managed device carries an OS family (`linux`, `macos`, `windows`,
+`android`) and a transport protocol (`ssh`, `adb-tls`, `adb-tcp`). The
+family decides which of the fixed read-only commands above runs; it never
+decides whether a call may run at all.
+
+- The family is detected from the read-only probe answer during
+  verification: `uname -srm` on Linux and macOS (`Darwin` is `macos`,
+  `Linux` is `linux`) and one fixed PowerShell command on Windows
+  (`Windows <Version> <Arch>`). An Android device is verified over ADB with
+  the single fixed read-only command
+  `getprop ro.build.version.release && getprop ro.product.model` and records
+  `Android <version> (<model>)`. An answer HomeTower does not recognize leaves
+  the recorded family unchanged.
+- `windows` over `ssh`, and `android` over `adb-tls` or `adb-tcp`, are
+  supported. `android` over `ssh`, `linux`/`macos`/`windows` over ADB and
+  every other family or protocol this build cannot inspect are refused at
+  registration with HTTP 400 instead of being silently downgraded.
+- ADB has no SSH account: for `adb-tls` and `adb-tcp` the `username` field is
+  optional and defaults to `adb`. `adb-tcp` defaults to port `5555`;
+  `adb-tls` requires an explicit wireless debugging port because Android 11+
+  assigns dynamic ports.
+- The mount whitelist rule belongs to the family of the device: an absolute
+  POSIX path on Linux, macOS and Android (for example `/`, `/data`,
+  `/storage/emulated`, `/sdcard`), and a single drive letter on Windows, which
+  is normalized so that `c:\` and `C:` are one entry. A subdirectory, a
+  UNC path, a relative segment, a space, a quote, a semicolon and a control
+  character are refused before an approval is opened and before any connection
+  is made.
+- The service identifier passes the same strict character whitelist on every
+  platform: it can never carry a path separator, a space or a shell
+  metacharacter, so neither `systemctl`, `launchctl`, `Win32_Service` nor
+  `dumpsys` can be pointed anywhere else.
+- A `launchctl print` answer is untrusted remote text: only `name`,
+  `state`, `enabled` and a bounded `detail` leave the gate, and a state
+  HomeTower does not know is reported as `unknown` rather than echoed.
+- A Windows service answer is untrusted remote text in the same way:
+  `Running` is `active`, `Stopped` is `inactive`, `Start Pending` is
+  `activating`, `Stop Pending` is `deactivating`, anything else is
+  `unknown`, and `enabled` is true only for an automatic start mode.
+- An Android `dumpsys` answer is untrusted remote text in the same way: a
+  matching `ServiceRecord` with an active process (`app=ProcessRecord{...}`,
+  `isForeground=true` or `createdFromFg`) is `active` and enabled, a record
+  without a process or the literal `(nothing)` is `inactive`, and anything
+  else is `unknown`; `detail` is always sanitized and bounded.
+- Android uses **isolated per-device RSA-2048 keys** stored only in the OS
+  keyring. `adb-tls` pins the server X.509 certificate SHA-256 fingerprint and
+  uses mutual TLS 1.3; `adb-tcp` is an **unencrypted plaintext LAN channel**
+  with an RSA `AUTH` handshake, labeled explicitly in the API, wizard and UI,
+  and is suitable only on trusted local networks such as Android TV or
+  projectors. Revoking an Android device deletes the local key immediately,
+  voids approvals and stays `remoteCleanupPending` until the operator revokes
+  the host in Android Developer Options and confirms the cleanup as
+  `operator_declared`.
+- macOS, Windows and Android support are verified through isolated tests on
+  Linux. No macOS hardware, no real Keychain and no real launchd job were ever
+  used; no Windows host, no real Credential Manager and no real Windows
+  OpenSSH Server were ever used; and no real Android phone, TV, projector,
+  `adbd` or wireless debugging endpoint was ever used; see
+  [docs/compatibility.md](compatibility.md).
+
+Additional local rules:
+
+- A mount point or a service identifier that is not on the preset whitelist of
+  the device is refused **before** an approval is opened and **before** any
+  connection is made.
+- A request that is refused, that times out, that replays an approval, that
+  changes its arguments, that lost its grant, that lost its policy version or
+  that was never configured runs **nothing** on the managed device.
+- An approval is consumed atomically: two concurrent calls with the same
+  approval can succeed at most once.
+- When the audit record cannot be written, every new call is refused with
+  `audit_unavailable` and nothing runs.
+- When the emergency stop cuts a running call, the answer is `status_unknown`,
+  because nobody can tell whether the managed device finished.
+- After a restart of `hometowerd`, every approval left over from the previous
+  process is canceled, so a fresh approval is always required.
+- Two concurrent callers consuming the same approved `approval_request_id`
+  cannot both succeed: exactly one consumes it and the other is rejected as
+  `denied_approval_replayed`.
+
+### The agent channel
+
+The console exposes one agent endpoint, `POST /api/agent/call`, on loopback
+only. It requires the client credential in `X-HomeTower-Client-Token` or in an
+`Authorization: Bearer` header, and it never accepts the management session
+token. The management surface under `/api/local` refuses any request that
+carries a client credential with `403`, so a client can never approve, revoke,
+stop or read the ledger.
+
+The credential is identified only by the SHA-256 hash of a high entropy token.
+The plaintext token is returned once, when the client is created, and is never
+stored, never logged and never audited. A name a client reports about itself
+never takes part in authentication.

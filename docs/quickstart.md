@@ -1,0 +1,233 @@
+# Quickstart
+
+This guide takes you from a clean checkout to a running console. The demo part
+needs no real home network, no private key and no external AI account. The
+local part needs a device you own, a secure system keyring and a restricted
+account on that device.
+
+## 0. Or start from a release archive
+
+A release archive needs no Go, no Node.js and no pnpm. Put the archive, the
+bill of materials and `SHA256SUMS` in one directory, then:
+
+    # Linux
+    sha256sum --check SHA256SUMS
+    tar -xzf hometower-v0.1.0-preview-linux-amd64.tar.gz
+    cd hometower-v0.1.0-preview-linux-amd64
+    ./hometowerd --version
+
+    # macOS
+    shasum -a 256 --check SHA256SUMS
+    tar -xzf hometower-v0.1.0-preview-darwin-arm64.tar.gz
+    cd hometower-v0.1.0-preview-darwin-arm64
+    ./hometowerd --version
+
+    # Windows PowerShell
+    Expand-Archive .\hometower-v0.1.0-preview-windows-amd64.zip -DestinationPath .
+    cd .\hometower-v0.1.0-preview-windows-amd64
+    .\hometowerd.exe --version
+
+Verify the SHA-256 checksums on Windows with `Get-FileHash -Algorithm SHA256`
+against the entries in `SHA256SUMS`. From here the commands are the same as in
+the source path below, with the archive directory in place of `bin/`. The
+archive embeds the built console, so it never serves the placeholder page, and
+includes `THIRD_PARTY_NOTICES.txt` with the third-party license notices.
+
+The bill of materials lists every Go module the binaries link and every
+frontend package the console bundles:
+
+    jq '.components[] | {name, version, purl}' ../hometower-v0.1.0-preview-sbom.cdx.json
+
+## 1. Check the toolchain
+
+    go version        # 1.24 or newer
+    node --version    # 20 or newer
+    pnpm --version    # 12 or newer
+    make --version
+
+## 2. Build
+
+    make build
+
+This installs the frontend dependencies from the npm registry on the first
+run, builds the React console, embeds it into the Go binaries and writes:
+
+    bin/hometowerd
+    bin/hometower-mcp
+
+## 3. Run the checks
+
+    make test
+
+The target runs, in order: gofmt check, `go vet`, `go test ./...`, the
+frontend typecheck and build, the acceptance tests (including the isolated SSH
+takeover tests), the static privacy and credential scan (including its self
+test) and the Markdown relative link check. All of it runs offline once the
+dependencies are installed, and none of it touches a real device or a real
+network.
+
+## 4. Start the demo console
+
+    make demo
+
+Open `http://127.0.0.1:8080` in a browser. To use another loopback port:
+
+    HOMETOWER_ADDR=127.0.0.1:9090 make demo
+
+The console shows a demo banner, the emergency stop state, the keyring probe
+result, three synthetic devices, the approval queue and the redacted audit
+log. Press Ctrl+C to stop it.
+
+## 5. Walk through the first experience
+
+In a second terminal:
+
+    make demo-client
+
+The demo client runs the two channels side by side on one in-memory demo
+engine. The MCP client channel speaks JSON-RPC over stdio and may only call
+the four read-only tools; the operator console channel is a temporary loopback
+console that decides the approvals, revokes a grant, engages the emergency stop
+and reads the audit trail.
+
+## 6. Start the local console
+
+    bin/hometowerd --mode local --addr 127.0.0.1:8080
+
+The local console keeps its ledger outside the repository. The directory is
+chosen in this order: `--data-dir`, then `$XDG_DATA_HOME/hometower`, then the
+default user data directory. The console binds a loopback address only.
+
+> **Trust boundary:** TCP loopback (`127.0.0.1`) has no per-user OS
+> authentication, so any local process running as your user can reach the
+> console. HomeTower v0.1.0 is intended for single-user trusted workstations;
+> the MCP method isolation boundary is not multi-user OS account isolation.
+
+If no secure system keyring is available, the console still starts and says so:
+every real takeover action is refused until a keyring is available. HomeTower
+never falls back to a plaintext credential file.
+
+## 7. Take over one device
+
+1. **Register** the device: alias, address, port (22 by default) and the
+   restricted account name. It starts in `pending_verify`; nothing is probed
+   or trusted.
+2. **Probe** the host key. HomeTower shows the algorithm and the SHA-256
+   fingerprint, and sends no credential.
+3. **Confirm** the fingerprint after you compared it with the device itself,
+   over a channel you trust. HomeTower generates the device key and stores it in
+   the system keyring, and shows the takeover guide.
+4. **Install** the exact public key line the guide shows, in the restricted
+   account of the device. On an SSH device whose host key you already
+   confirmed, you may instead use the local-console-only one-time password key
+   installer: it sends the one-time password only over the host-key-pinned SSH
+   connection, never stores, logs or passes it to agents, and clears it from
+   memory on a best-effort basis. Device private keys never leave the local OS
+   keyring.
+5. **Verify** from the console. The read-only verification pins the host key,
+   authenticates with the device key and runs one read-only command. Only a
+   verified device becomes `managed` and `online`.
+
+Android devices use Wireless ADB instead: `adb-tls` (Android 11+) pins the
+device certificate fingerprint and uses mutual TLS, while legacy `adb-tcp` is
+an explicit opt-in, unencrypted LAN-only exception for trusted devices such as
+Android TV and projectors.
+
+A host key that differs from the binding aborts the connection and shows both
+fingerprints. The binding is never overwritten: probe again and confirm
+explicitly.
+
+## 8. Revoke
+
+Revoking removes the local authorization first, then tries to remove exactly
+the device key from the remote account. If the device is offline or the
+removal cannot be confirmed, the device stays **remote cleanup pending**: the
+console shows the manual removal command, local access stays refused, and the
+pending state is cleared only by the review action that confirms the removal.
+
+## 9. Automatic LAN discovery
+
+Discovery is on by default in local mode and is never reachable in demo mode.
+In local mode:
+
+    bin/hometowerd --mode local
+
+To start with discovery paused:
+
+    bin/hometowerd --mode local --discovery=false
+
+While enabled, HomeTower runs an immediate background scan on startup and a
+gentle refresh every 30 seconds. A scan combines expanded mDNS/DNS-SD answers,
+SSDP/UPnP M-SEARCH with a direct same-sender HTTP description GET (proxy-free,
+redirect-refusing and bound to the responder IP), the operating system's
+existing ARP/neighbor table, reverse DNS, a NetBIOS node status query and short
+TCP connect checks for SSH (22) and ADB (5555). Discovery never sends a
+protocol banner, never authenticates, never pairs and never connects to a
+device automatically.
+
+You can also trigger a scan immediately from the console or with
+`POST /api/local/discovery/scan`. A discovered device is only a hint: it never
+pairs, never connects and never becomes a device on its own. You can ignore a
+device, mark it unsupported, or add it to the device list, which creates a
+device in `pending_verify` and still requires host key confirmation.
+
+## 10. Let an agent inspect a managed device (M2)
+
+The four read-only base tools can now run against a managed device, through a
+per client credential. Demo mode exposes exactly those four tools; local mode
+adds three opt-in onboarding/discovery tools (`discovered_devices`,
+`onboarding_guide`, `request_onboarding`) that stay disabled by default for
+each client, for seven local tools in total. Opt-in tools use random,
+per-client, 30-minute `lead_ref` handles and strict agent-safe projections;
+`service_health` approvals are single-use, a consumed explicit request id
+stays rejected, and a fresh inspection opens a new approval after a previous
+one is consumed, expired, denied or canceled:
+
+1. **Create a client** in the console, under *MCP clients*. The token is shown
+   once and cannot be recovered; store it in a file only you can read.
+2. **Grant actions** for that client on one device, under *Per client, per
+   device grants*. A device without a grant is invisible to the client.
+3. **Set the preset whitelist** of the device, under *Preset inspection
+   whitelists*: the mount points and the service identifiers that may ever be
+   queried. Anything else is refused before an approval is opened and before
+   any connection is made.
+4. **Start the adapter** in local mode:
+
+       bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
+
+   The address must be a loopback address. There is no `--token` flag: the
+   token comes from `--token-file` or from `HOMETOWER_CLIENT_TOKEN`.
+5. **Approve** the `service_health` requests that appear in the *Local
+   approval queue*. Every other tool runs without an approval.
+
+A minimal, dependency free standard MCP client is included:
+
+    python3 examples/standalone-mcp-client/client.py \
+      --bin bin/hometower-mcp --mode local \
+      --server http://127.0.0.1:8080 --token-file /path/to/token --auto
+
+See [examples/standalone-mcp-client/README.md](../examples/standalone-mcp-client/README.md).
+
+## 11. Try the console API by hand
+
+With the console running:
+
+    curl -s http://127.0.0.1:8080/api/status
+    curl -s http://127.0.0.1:8080/api/devices
+    curl -s http://127.0.0.1:8080/api/audit
+
+Mutating calls need the local session token from `/api/session`:
+
+    TOKEN=$(curl -s http://127.0.0.1:8080/api/session | sed -n 's/.*"csrfToken":"\([^"]*\)".*/\1/p')
+    curl -s -X POST http://127.0.0.1:8080/api/emergency-stop \
+      -H "X-HomeTower-CSRF: $TOKEN" -H 'Content-Type: application/json' -d '{}'
+
+The local mode uses the same token and the same guards under `/api/local`.
+
+## 12. Clean up
+
+    make clean      # also removes dist/
+
+See [docs/troubleshooting-and-uninstall.md](troubleshooting-and-uninstall.md)
+if something does not work, and for how to remove the ledger and the keyring
+entries of the local mode.

@@ -1,0 +1,161 @@
+package mcp
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lba0zi/hometower/internal/domain"
+)
+
+type round2PrivacyBackend struct{}
+
+var (
+	round2HomeRoot   = strings.Join([]string{"", "home"}, "/")
+	round2HomePath   = round2HomeRoot + "/" + "Ada Lovelace"
+	round2HomeMarker = round2HomeRoot + "/" + "Ada"
+	round2LabHome    = "Lab " + round2HomePath
+)
+
+func (round2PrivacyBackend) Call(_ domain.ClientID, action domain.Action, _ map[string]any) domain.CallResult {
+	res := domain.CallResult{OK: true, Action: action, Client: "client-a", ResultCode: domain.ResultOK}
+	switch action {
+	case domain.ActionDevicesList:
+		res.Data = map[string]any{"devices": []any{
+			map[string]any{"deviceId": "dev-1", "code": "node-1", "alias": "Ada Lovelace", "label": "Ada Lovelace", "platform": "Linux", "adoption": "managed", "reachability": "online", "actions": []any{"devices_list"}},
+			map[string]any{"deviceId": "dev-2", "code": "node-2", "alias": "/Volumes/Ada", "platform": "Linux", "adoption": "managed", "reachability": "online", "actions": []any{"devices_list"}},
+		}}
+	case domain.ActionDeviceProfile:
+		res.Data = map[string]any{"device": map[string]any{
+			"deviceId": "dev-1", "code": "node-1", "alias": "Ada Lovelace", "platform": round2HomePath,
+			"adoption": "managed", "reachability": "online", "actions": []any{"device_profile"},
+			"allowedMountCount": 1, "allowedServiceCount": 1, "readOnly": true,
+			"limits": map[string]any{"maxOutputBytes": 1024, "timeoutSeconds": 5},
+		}}
+	case domain.ActionDiskUsage:
+		res.Data = map[string]any{"deviceId": "dev-1", "code": "node-1", "volumes": []any{
+			map[string]any{"mount": "/data/ada", "filesystem": "/dev/disk/by-id/example", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+			map[string]any{"mount": "/", "filesystem": "ext4", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+			map[string]any{"mount": "/data/beta", "filesystem": "ext4", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+			map[string]any{"mount": "/Volumes/Ada", "filesystem": "apfs", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+			map[string]any{"mount": `C:\Users\ada`, "filesystem": "NTFS", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+			map[string]any{"mount": "D:", "filesystem": "NTFS", "totalBytes": 100, "usedBytes": 10, "usedPercent": 10},
+		}}
+	case domain.ActionServiceHealth:
+		res.Data = map[string]any{"deviceId": "dev-1", "code": "node-1", "service": map[string]any{
+			"name": "svc-192.0.2.55", "state": "active", "enabled": true, "detail": "Ada Lovelace " + round2HomeMarker,
+		}}
+	case domain.ActionDiscoveredDevices:
+		res.Data = map[string]any{"devices": []any{map[string]any{
+			"lead_ref": "ref-0123456789abcdef01234567", "device_name": round2LabHome, "vendor": "/Volumes/Ada",
+			"device_kind": "server", "os_hint": "linux", "protocol_hint": "ssh", "services": []any{"SSH", "/data/ada"},
+			"ssh_open": true, "adb_open": false, "randomized_mac": false, "onboarding_status": "not_added",
+			"hostname": "hidden-host",
+		}}}
+	case domain.ActionOnboardingGuide:
+		res.Data = map[string]any{
+			"device_name": round2LabHome, "vendor": "/Volumes/Ada", "os_hint": "linux", "protocol_hint": "ssh",
+			"summary": "summary /data/ada", "prerequisites": []any{round2LabHome, "/data/ada"},
+			"console_steps": []any{"safe step"}, "ssh_open": true, "adb_open": false,
+			"onboarding_status": "not_added", "can_request_onboarding": true, "extra": "drop me",
+		}
+	case domain.ActionRequestOnboarding:
+		res.Data = map[string]any{
+			"proposal_id": "prop-0123456789abcdef", "status": "pending_operator_confirmation",
+			"device_name": round2LabHome, "os_hint": "linux", "protocol_hint": "ssh",
+			"expires_at": "2026-12-18T12:15:00Z", "next_step": "safe next step", "vendor": "/Volumes/Ada",
+			"note": "Ada Lovelace",
+		}
+	}
+	return res
+}
+
+func TestRound2MCPProjectionsDropAliasedPathsAndNormalizedApprovalArgs(t *testing.T) {
+	markers := []string{"Ada Lovelace", "Lovelace", "/Volumes/Ada", "/data/ada", `C:\Users\ada`, "192.0.2.55", round2HomeMarker}
+	srv := NewLocal(round2PrivacyBackend{})
+	argsByTool := map[string]map[string]any{
+		string(domain.ActionDevicesList):       {},
+		string(domain.ActionDeviceProfile):     {"device_id": "dev-1"},
+		string(domain.ActionDiskUsage):         {"device_id": "dev-1"},
+		string(domain.ActionServiceHealth):     {"device_id": "dev-1", "service": "svc-192.0.2.55"},
+		string(domain.ActionDiscoveredDevices): {},
+		string(domain.ActionOnboardingGuide):   {"os_family": "linux"},
+		string(domain.ActionRequestOnboarding): {"lead_ref": "ref-0123456789abcdef01234567", "suggested_username": "hometower"},
+	}
+	for name, args := range argsByTool {
+		decoded, encoded := callPayload(t, srv, name, args)
+		assertNoMarkers(t, name, encoded, markers)
+		if name == string(domain.ActionDevicesList) {
+			devices := decoded["data"].(map[string]any)["devices"].([]any)
+			for _, item := range devices {
+				entry := item.(map[string]any)
+				if entry["alias"] != entry["code"] || entry["label"] != entry["code"] {
+					t.Fatalf("alias/label must always be the device code: %v", entry)
+				}
+			}
+		}
+		if name == string(domain.ActionDiskUsage) {
+			volumes := decoded["data"].(map[string]any)["volumes"].([]any)
+			handles := map[string]bool{}
+			for _, item := range volumes {
+				mount := item.(map[string]any)["mount"].(string)
+				if strings.HasPrefix(mount, "custom-mount-") {
+					handles[mount] = true
+				} else if mount != "/" && mount != "D:" {
+					t.Fatalf("unexpected non-standard mount passed verbatim: %q", mount)
+				}
+			}
+			if !handles["custom-mount-1"] || !handles["custom-mount-2"] || !handles["custom-mount-3"] || !handles["custom-mount-4"] {
+				t.Fatalf("custom mounts must map to deterministic opaque handles: %v", volumes)
+			}
+		}
+		if name == string(domain.ActionServiceHealth) {
+			service := decoded["data"].(map[string]any)["service"].(map[string]any)
+			if _, exists := service["detail"]; exists {
+				t.Fatalf("service detail must be dropped: %v", service)
+			}
+		}
+	}
+}
+
+func TestRound2ApprovalReceiptOmitsNormalizedArgs(t *testing.T) {
+	expires := time.Date(2026, 12, 18, 12, 15, 0, 0, time.UTC)
+	srv := NewLocal(approvalReceiptBackend{expires: expires})
+	decoded, encoded := callPayload(t, srv, string(domain.ActionServiceHealth), map[string]any{
+		"device_id": "dev-1", "service": "svc-192.0.2.55",
+	})
+	assertNoMarkers(t, "approval receipt", encoded, []string{"192.0.2.55", "normalizedArgs", "Ada Lovelace"})
+	approval, ok := decoded["approval"].(map[string]any)
+	if !ok {
+		t.Fatalf("pending result must carry an approval receipt: %v", decoded)
+	}
+	if len(approval) != 6 {
+		t.Fatalf("approval receipt must be the closed minimal shape, got %v", approval)
+	}
+	if approval["requestId"] != "req-safe" || approval["deviceCode"] != "node-safe" ||
+		approval["action"] != "service_health" || approval["decision"] != "pending" ||
+		approval["expiresAt"] != expires.Format(time.RFC3339) || approval["singleUse"] != true {
+		t.Fatalf("unexpected minimal approval receipt: %v", approval)
+	}
+}
+
+type approvalReceiptBackend struct {
+	expires time.Time
+}
+
+func (b approvalReceiptBackend) Call(_ domain.ClientID, action domain.Action, _ map[string]any) domain.CallResult {
+	return domain.CallResult{
+		OK: false, Action: action, Client: "client-a",
+		ResultCode: domain.ResultApprovalPending, Decision: domain.AuditDecisionApprovalPending,
+		RequestID: "req-safe",
+		Message:   "waiting for a one-time operator approval near 192.0.2.55",
+		Approval: &domain.Approval{
+			RequestID: "req-safe", Client: domain.ClientA, DeviceID: "dev-1", DeviceCode: "node-safe",
+			Action: domain.ActionServiceHealth, NormalizedArgs: `{"service":"svc-192.0.2.55","note":"Ada Lovelace"}`,
+			PolicyVersion: "m2-local-1", ExpiresAt: b.expires, SingleUse: true, Decision: domain.DecisionPending,
+		},
+	}
+}
+
+var _ = json.Marshal

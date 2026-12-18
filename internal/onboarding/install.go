@@ -1,0 +1,324 @@
+package onboarding
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/sshclient"
+	"github.com/lba0zi/hometower/internal/sshkey"
+)
+
+// zeroBytes overwrites a sensitive byte slice in place.
+func zeroBytes(value []byte) {
+	for index := range value {
+		value[index] = 0
+	}
+}
+
+// appendAuthorizedLine returns content with line appended while preserving
+// every original byte verbatim.
+func appendAuthorizedLine(content []byte, line string) []byte {
+	updated := make([]byte, 0, len(content)+len(line)+2)
+	updated = append(updated, content...)
+	if len(updated) > 0 && updated[len(updated)-1] != '\n' {
+		updated = append(updated, '\n')
+	}
+	updated = append(updated, []byte(line+"\n")...)
+	return updated
+}
+
+// InstallKeyWithPassword is the local-console-only optional key installer.
+//
+// It uses the one-time password only for this single pinned SSH connection to
+// append HomeTower's generated restricted public key, then immediately runs
+// the normal key-based read-only verification. The password is zeroed on
+// return and is never stored, logged, audited or passed to any agent.
+//
+// The account file is never rewritten from an ambiguous read: a missing file
+// is recognized only from the helper's explicit sentinel, an oversized read
+// is refused as truncated, every occurrence of the device key is checked for
+// the exact restricted options, and the resulting file is read back and
+// compared with the exact expected bytes before the install is reported.
+func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, password []byte) (VerifyResult, error) {
+	defer zeroBytes(password)
+	if len(password) == 0 {
+		return VerifyResult{}, fmt.Errorf("%w: a one-time password is required", ErrInvalidInput)
+	}
+	if err := m.requireKeyring(); err != nil {
+		return VerifyResult{}, err
+	}
+
+	m.mu.Lock()
+	device, err := m.load(id)
+	if err != nil {
+		m.mu.Unlock()
+		return VerifyResult{}, err
+	}
+	if deviceProtocol(device) != domain.ProtocolSSH {
+		m.mu.Unlock()
+		m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+			"one-time password key installation refused: the device is not an SSH device")
+		return VerifyResult{Device: device}, fmt.Errorf("%w: one-time password installation is only available for SSH devices", ErrInvalidState)
+	}
+	if !device.Bound() || strings.TrimSpace(device.HostKeyFingerprint) == "" {
+		m.mu.Unlock()
+		m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+			"one-time password key installation refused: the host key is not confirmed yet")
+		return VerifyResult{Device: device}, ErrNotBound
+	}
+	switch device.Adoption {
+	case domain.AdoptionRevoked, domain.AdoptionUnsupported:
+		m.mu.Unlock()
+		return VerifyResult{Device: device}, fmt.Errorf("%w: a %s device cannot install a key", ErrInvalidState, device.Adoption)
+	}
+	if strings.TrimSpace(device.PublicKey) == "" {
+		m.mu.Unlock()
+		return VerifyResult{Device: device}, ErrNoCredential
+	}
+	public, _, _, _, err := sshkeyParse(device.PublicKey)
+	if err != nil {
+		m.mu.Unlock()
+		m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+			"one-time password key installation refused: the stored public key could not be parsed")
+		return VerifyResult{Device: device}, fmt.Errorf("%w: the stored public key could not be parsed", ErrInvalidState)
+	}
+	line := sshkey.AuthorizedKeyLine(public, device.KeyComment)
+	expected := sshclient.HostKey{Algorithm: device.HostKeyAlgorithm, Fingerprint: device.HostKeyFingerprint}
+	address, port, username := device.Address, device.Port, device.Username
+
+	if m.emergencyStopActive() {
+		m.mu.Unlock()
+		m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+			"one-time password key installation refused: the emergency stop is engaged")
+		return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+	}
+	opCtx, finishOp, err := m.registerOperation(ctx)
+	if err != nil {
+		m.mu.Unlock()
+		m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+			"one-time password key installation refused: the emergency stop is engaged")
+		return VerifyResult{Device: device}, err
+	}
+	lease, err := m.newInstallLease(id, opCtx)
+	if err != nil {
+		m.mu.Unlock()
+		finishOp()
+		m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+			"one-time password key installation refused: another operation is changing this device")
+		return VerifyResult{Device: device}, err
+	}
+	m.mu.Unlock()
+
+	defer func() {
+		lease.finish()
+		finishOp()
+	}()
+
+	dialCtx, cancel := context.WithTimeout(lease.ctx, m.networkTimeout())
+	defer cancel()
+	conn, err := sshclient.Dial(dialCtx, sshclient.Config{
+		Address:  address,
+		Port:     port,
+		Username: username,
+		Password: password,
+		Expected: &expected,
+		Timeout:  m.networkTimeout(),
+	})
+	if err != nil {
+		var mismatch *sshclient.MismatchError
+		if errors.As(err, &mismatch) {
+			diff := HostKeyDiff{
+				ExpectedAlgorithm:    mismatch.Expected.Algorithm,
+				ExpectedFingerprint:  mismatch.Expected.Fingerprint,
+				PresentedAlgorithm:   mismatch.Presented.Algorithm,
+				PresentedFingerprint: mismatch.Presented.Fingerprint,
+			}
+			m.audit("device_key_install", &device, domain.AuditDecisionBlocked, domain.ResultError,
+				"host key mismatch: the one-time password connection was aborted and the binding was kept")
+			return VerifyResult{Device: device, HostKeyMismatch: &diff}, &HostKeyMismatchError{Diff: diff}
+		}
+		if m.emergencyStopActive() || errors.Is(err, ErrEmergencyStopEngaged) {
+			m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+				"one-time password key installation was aborted before any command ran: the emergency stop is engaged")
+			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+		}
+		m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+			"one-time password key installation failed before any command ran")
+		return VerifyResult{Device: device}, fmt.Errorf("%w: the device rejected the one-time password or could not be reached", ErrInvalidInput)
+	}
+	defer conn.Close()
+
+	var read func(context.Context) ([]byte, error)
+	write := func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
+		return conn.WriteAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
+	}
+	if deviceOSFamily(device) == domain.OSFamilyWindows {
+		read = conn.ReadWindowsAuthorizedKeys
+		write = func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
+			return conn.WriteWindowsAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
+		}
+	} else {
+		read = conn.ReadAuthorizedKeys
+	}
+	content, readErr := read(dialCtx)
+	present := true
+	if readErr != nil {
+		if errors.Is(readErr, sshclient.ErrOutputTooLarge) {
+			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed: the remote account file was too large and its read was truncated; the existing file was left untouched")
+			return VerifyResult{Device: device}, fmt.Errorf("%w: the remote authorized_keys file is too large and its read was truncated; refusing to modify it", ErrInvalidState)
+		}
+		if errors.Is(readErr, sshclient.ErrAuthorizedKeysNotFound) {
+			content = nil
+			present = false
+		} else {
+			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed while reading the remote account file; the existing file was left untouched")
+			return VerifyResult{Device: device}, fmt.Errorf("%w: the remote account file could not be read safely", ErrInvalidState)
+		}
+	}
+	original := append([]byte(nil), content...)
+	oldSHA := ""
+	if present {
+		oldSHA = sshclient.AuthorizedKeysSHA256(original)
+	}
+
+	state := sshkey.InspectKey(content, public)
+	if state.Unrestricted > 0 {
+		m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+			"one-time password key installation refused: authorized_keys already contains an unrestricted or differently restricted copy of the device key; remove that entry before installing")
+		return VerifyResult{Device: device}, fmt.Errorf("%w: %w: authorized_keys already contains an unrestricted or differently restricted copy of the HomeTower device key; remove that entry manually before installing the restricted key", ErrInvalidState, sshkey.ErrUnrestrictedKeyPresent)
+	}
+	if state.Total == 0 {
+		updated := appendAuthorizedLine(original, line)
+		if err := m.recheckInstallable(id, device); err != nil {
+			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation aborted before writing: the device state changed")
+			return VerifyResult{Device: device}, err
+		}
+		if m.emergencyStopActive() {
+			m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+				"one-time password key installation aborted before writing: the emergency stop is engaged")
+			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+		}
+		if err := lease.ctx.Err(); err != nil {
+			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation aborted before writing: the operation was cancelled")
+			return VerifyResult{Device: device}, err
+		}
+		// Durable start record before any remote write. If the audit record
+		// cannot be written the install fails closed and the remote key is
+		// never touched.
+		startEvent := domain.AuditEvent{
+			ID:            "aud-" + m.newID(),
+			Time:          m.clock(),
+			ClientCode:    "operator",
+			DeviceCode:    device.Code,
+			Action:        "device_key_install_start",
+			Decision:      domain.AuditDecisionAutoAllowed,
+			ResultCode:    domain.ResultOK,
+			PolicyVersion: PolicyVersion,
+			Note:          "durable start record: the operator authorized the one-time password write of the restricted device key; the password is never stored or logged",
+		}
+		if err := m.store.AppendAudit(startEvent); err != nil {
+			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation aborted before writing: the durable start audit record could not be written")
+			return VerifyResult{Device: device}, fmt.Errorf("%w: the durable start audit record could not be written, so the remote key was not written: %v", ErrInvalidState, err)
+		}
+		// Once the compare-and-swap write is dispatched, a concurrent revoke
+		// waits for the write to settle instead of aborting the transport
+		// mid-command: this context follows the caller and the emergency stop.
+		writeCtx, cancelWrite := context.WithTimeout(opCtx, m.networkTimeout())
+		err := write(writeCtx, present, oldSHA, updated)
+		cancelWrite()
+		if err != nil {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed while writing the restricted key; no remote change is confirmed")
+			var base error
+			if errors.Is(err, sshclient.ErrAuthorizedKeysChanged) {
+				base = fmt.Errorf("%w: %w: the remote authorized_keys changed concurrently and was not overwritten", ErrInvalidState, sshclient.ErrAuthorizedKeysChanged)
+			} else if m.emergencyStopActive() {
+				base = ErrEmergencyStopEngaged
+			} else if leaseErr := lease.ctx.Err(); leaseErr != nil {
+				base = leaseErr
+			} else if ctxErr := opCtx.Err(); ctxErr != nil {
+				base = ctxErr
+			} else {
+				base = fmt.Errorf("%w: the restricted key could not be installed", ErrInvalidState)
+			}
+			return VerifyResult{Device: device}, combineAuditErr(base, auditErr)
+		}
+		readbackCtx, cancelReadback := context.WithTimeout(opCtx, m.networkTimeout())
+		verify, err := read(readbackCtx)
+		cancelReadback()
+		if err != nil {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed: the rewritten remote account file could not be read back for verification")
+			return VerifyResult{Device: device}, combineAuditErr(fmt.Errorf("%w: the rewritten remote account file could not be read back for verification", ErrInvalidState), auditErr)
+		}
+		if !bytes.Equal(verify, updated) {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed: the read back account file did not match the expected content; failing closed")
+			return VerifyResult{Device: device}, combineAuditErr(fmt.Errorf("%w: the remote account file did not match the expected content after the rewrite; failing closed", ErrInvalidState), auditErr)
+		}
+		verified := sshkey.InspectKey(verify, public)
+		if verified.Total == 0 || verified.Restricted != verified.Total || verified.Unrestricted > 0 {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"one-time password key installation failed: the read back account file does not carry exactly the restricted device key")
+			return VerifyResult{Device: device}, combineAuditErr(fmt.Errorf("%w: the rewritten remote account file does not carry exactly the restricted device key", ErrInvalidState), auditErr)
+		}
+		if err := lease.ctx.Err(); err != nil {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
+				"the device was revoked while the key write was settling; the installation is aborted so the revocation cleanup can remove the key")
+			return VerifyResult{Device: device}, combineAuditErr(err, auditErr)
+		}
+		if m.emergencyStopActive() {
+			auditErr := m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
+				"the emergency stop was engaged while the key write was settling; verification is aborted")
+			return VerifyResult{Device: device}, combineAuditErr(ErrEmergencyStopEngaged, auditErr)
+		}
+	}
+	_ = conn.Close()
+
+	if err := m.audit("device_key_install", &device, domain.AuditDecisionAutoAllowed, domain.ResultOK,
+		"operator installed the restricted device key with a one-time password over the pinned host key; the password was never stored or logged"); err != nil {
+		return VerifyResult{Device: device}, fmt.Errorf("%w: the key was installed but the final audit record could not be written: %v", ErrInvalidState, err)
+	}
+
+	result, err := m.Verify(opCtx, id)
+	if err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// recheckInstallable verifies right before a remote write that the device is
+// still the same, still bound and has not been revoked or marked unsupported.
+func (m *Manager) recheckInstallable(id string, original domain.OnboardDevice) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current, err := m.load(id)
+	if err != nil {
+		return err
+	}
+	if current.Adoption == domain.AdoptionRevoked || current.Adoption == domain.AdoptionUnsupported {
+		return fmt.Errorf("%w: the device state changed to %s before the key could be written", ErrInvalidState, current.Adoption)
+	}
+	if current.Adoption != original.Adoption {
+		return fmt.Errorf("%w: the device adoption state changed to %s before the key could be written", ErrInvalidState, current.Adoption)
+	}
+	if !current.Bound() {
+		return ErrNotBound
+	}
+	if current.HostKeyAlgorithm != original.HostKeyAlgorithm ||
+		current.HostKeyFingerprint != original.HostKeyFingerprint ||
+		current.PublicKey != original.PublicKey ||
+		current.KeyRef != original.KeyRef {
+		return fmt.Errorf("%w: the device changed before the key could be written", ErrInvalidState)
+	}
+	return nil
+}

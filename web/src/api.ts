@@ -1,0 +1,637 @@
+import type {
+  Action,
+  ActionResult,
+  AgentClient,
+  AgentGrant,
+  Approval,
+  AuditEvent,
+  CreateClientResponse,
+  Device,
+  DevicePolicy,
+  DeviceProtocol,
+  DiscoveryLead,
+  Grant,
+  LocalStatus,
+  OnboardDevice,
+  OnboardingProposal,
+  OSFamily,
+  ProbeResult,
+  RevokeResult,
+  Session,
+  Status,
+  VerifyResult,
+  Wizard,
+} from "./types";
+
+const CSRF_HEADER = "X-HomeTower-CSRF";
+
+let csrfToken = "";
+let sessionMode = "";
+let csrfRefresh: Promise<void> | null = null;
+
+export function hasToken(): boolean {
+  return csrfToken !== "";
+}
+
+/** ApiError carries the structured payload of a refused request. */
+export class ApiError extends Error {
+  readonly payload: Record<string, unknown>;
+
+  constructor(message: string, payload: Record<string, unknown>) {
+    super(message);
+    this.name = "ApiError";
+    this.payload = payload;
+  }
+}
+
+interface RawResponse {
+  ok: boolean;
+  status: number;
+  statusText: string;
+  payload: Record<string, unknown>;
+}
+
+async function send(path: string, init: RequestInit | undefined, token: string): Promise<RawResponse> {
+  const headers = new Headers(init?.headers ?? {});
+  if (init?.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token !== "") {
+    headers.set(CSRF_HEADER, token);
+  }
+  const response = await fetch(path, { ...init, headers });
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = (await response.json()) as Record<string, unknown>;
+  } catch {
+    // Keep an empty payload when the body is not JSON.
+  }
+  return { ok: response.ok, status: response.status, statusText: response.statusText, payload };
+}
+
+function isCSRFRejection(result: RawResponse): boolean {
+  if (result.status !== 403) {
+    return false;
+  }
+  if (result.payload.code === "csrf") {
+    return true;
+  }
+  const message = typeof result.payload.error === "string" ? result.payload.error.toLowerCase() : "";
+  return message.includes("csrf") && (message.includes("header") || message.includes("token"));
+}
+
+/** refreshSessionAfterCSRF exchanges a rejected CSRF token for a fresh one.
+ *  A restart rotates the token; the mode must still match so an open tab can
+ *  never silently follow the server into a different console mode. */
+async function refreshSessionAfterCSRF(): Promise<void> {
+  if (csrfRefresh === null) {
+    csrfToken = "";
+    csrfRefresh = (async () => {
+      const result = await send("/api/session", undefined, "");
+      if (!result.ok) {
+        const message = typeof result.payload.error === "string" ? result.payload.error : result.statusText;
+        throw new ApiError(message, result.payload);
+      }
+      const session = result.payload as unknown as Session;
+      if (sessionMode !== "" && session.mode !== sessionMode) {
+        throw new ApiError("the console mode changed; reload the page", {
+          code: "session_mode_changed",
+          mode: session.mode,
+        });
+      }
+      if (typeof session.csrfToken !== "string" || session.csrfToken === "") {
+        throw new ApiError("the session did not return a CSRF token", {});
+      }
+      sessionMode = typeof session.mode === "string" ? session.mode : sessionMode;
+      csrfToken = session.csrfToken;
+    })().finally(() => {
+      csrfRefresh = null;
+    });
+  }
+  await csrfRefresh;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const mutating = method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+  let result = await send(path, init, csrfToken);
+  if (!result.ok && mutating && isCSRFRejection(result)) {
+    // The server rotated its CSRF token before dispatch. Refresh the session
+    // once and retry this single rejected mutation once with the new token.
+    await refreshSessionAfterCSRF();
+    result = await send(path, init, csrfToken);
+  }
+  if (!result.ok) {
+    const message = typeof result.payload.error === "string" ? result.payload.error : result.statusText;
+    throw new ApiError(message, result.payload);
+  }
+  return result.payload as T;
+}
+
+function asArray<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeKeyring(keyring: Status["keyring"] | null | undefined): Status["keyring"] {
+  const value = keyring ?? ({} as Status["keyring"]);
+  return {
+    available: value.available === true,
+    backend: typeof value.backend === "string" ? value.backend : "",
+    demoOnly: value.demoOnly === true,
+    locked: typeof value.locked === "boolean" ? value.locked : undefined,
+    reason: typeof value.reason === "string" ? value.reason : "",
+    checks: asArray(value.checks),
+  };
+}
+
+function normalizeStatus(status: Status | null | undefined): Status {
+  const value = status ?? ({} as Status);
+  return { ...value, keyring: normalizeKeyring(value.keyring) };
+}
+
+function normalizeLocalStatus(status: LocalStatus | null | undefined): LocalStatus {
+  const value = status ?? ({} as LocalStatus);
+  return { ...value, keyring: normalizeKeyring(value.keyring) };
+}
+
+function normalizeGrant(grant: AgentGrant | null | undefined): AgentGrant {
+  const value = grant ?? ({} as AgentGrant);
+  return { ...value, actions: asArray<Action>(value.actions) };
+}
+
+function normalizeLegacyGrant(grant: Grant | null | undefined): Grant {
+  const value = grant ?? ({} as Grant);
+  return { ...value, actions: asArray<Action>(value.actions) };
+}
+
+function normalizeDevice(device: Device | null | undefined): Device {
+  const value = device ?? ({} as Device);
+  return {
+    ...value,
+    volumes: asArray(value.volumes),
+    services: asArray(value.services),
+    grants: asArray(value.grants).map(normalizeLegacyGrant),
+  };
+}
+
+function normalizeOnboardDevice(device: OnboardDevice | null | undefined): OnboardDevice {
+  return { ...(device ?? ({} as OnboardDevice)) };
+}
+
+function normalizeClient(client: AgentClient | null | undefined): AgentClient {
+  const value = client ?? ({} as AgentClient);
+  return {
+    ...value,
+    allowDiscoveryRead: value.allowDiscoveryRead === true,
+    allowOnboardingRequest: value.allowOnboardingRequest === true,
+  };
+}
+
+function normalizePolicy(policy: DevicePolicy | null | undefined): DevicePolicy {
+  const value = policy ?? ({} as DevicePolicy);
+  return {
+    ...value,
+    allowedMounts: asArray<string>(value.allowedMounts),
+    allowedServices: asArray<string>(value.allowedServices),
+  };
+}
+
+function normalizeLead(lead: DiscoveryLead | null | undefined): DiscoveryLead {
+  const value = lead ?? ({} as DiscoveryLead);
+  return {
+    ...value,
+    services: asArray<string>(value.services),
+    sources: asArray<string>(value.sources),
+  };
+}
+
+function normalizeWizard(wizard: Wizard | null | undefined): Wizard {
+  const value = wizard ?? ({} as Wizard);
+  return { ...value, verifySteps: asArray<string>(value.verifySteps) };
+}
+
+function normalizeVerifyResult(result: VerifyResult | null | undefined): VerifyResult {
+  const value = result ?? ({} as VerifyResult);
+  return { ...value, device: normalizeOnboardDevice(value.device) };
+}
+
+function normalizeProbeResult(result: ProbeResult | null | undefined): ProbeResult {
+  const value = result ?? ({} as ProbeResult);
+  return { ...value, device: normalizeOnboardDevice(value.device) };
+}
+
+function normalizeRevokeResult(result: RevokeResult | null | undefined): RevokeResult {
+  const value = result ?? ({} as RevokeResult);
+  return { ...value, device: normalizeOnboardDevice(value.device) };
+}
+
+export async function loadSession(): Promise<Session> {
+  const payload = await request<Session>("/api/session");
+  if (sessionMode !== "" && typeof payload.mode === "string" && payload.mode !== sessionMode) {
+    throw new ApiError("the console mode changed; reload the page", {
+      code: "session_mode_changed",
+      mode: payload.mode,
+    });
+  }
+  if (typeof payload.csrfToken !== "string" || payload.csrfToken === "") {
+    throw new ApiError("the session did not return a CSRF token", {});
+  }
+  if (typeof payload.mode === "string") {
+    sessionMode = payload.mode;
+  }
+  csrfToken = payload.csrfToken;
+  return payload;
+}
+
+export async function fetchStatus(): Promise<Status> {
+  const payload = await request<Status>("/api/status");
+  return normalizeStatus(payload);
+}
+
+export async function fetchDevices(): Promise<Device[]> {
+  const payload = await request<{ devices: Device[] | null }>("/api/devices");
+  return asArray(payload.devices).map(normalizeDevice);
+}
+
+export async function fetchApprovals(): Promise<Approval[]> {
+  const payload = await request<{ approvals: Approval[] | null }>("/api/approvals");
+  return asArray(payload.approvals);
+}
+
+export async function fetchAudit(): Promise<AuditEvent[]> {
+  const payload = await request<{ events: AuditEvent[] | null }>("/api/audit");
+  return asArray(payload.events);
+}
+
+export async function createApproval(
+  client: string,
+  deviceId: string,
+  service: string,
+): Promise<Approval> {
+  const payload = await request<{ approval: Approval }>("/api/approvals", {
+    method: "POST",
+    body: JSON.stringify({
+      client,
+      deviceId,
+      action: "service_health",
+      args: { service },
+    }),
+  });
+  return payload.approval;
+}
+
+export async function decideApproval(
+  requestId: string,
+  approve: boolean,
+): Promise<Approval> {
+  const verb = approve ? "approve" : "deny";
+  const payload = await request<{ approval: Approval }>(
+    `/api/approvals/${encodeURIComponent(requestId)}/${verb}`,
+    { method: "POST", body: JSON.stringify({}) },
+  );
+  return payload.approval;
+}
+
+export async function revokeGrant(
+  client: string,
+  deviceId: string,
+): Promise<Grant> {
+  const payload = await request<{ grant: Grant }>("/api/grants/revoke", {
+    method: "POST",
+    body: JSON.stringify({ client, deviceId }),
+  });
+  return normalizeLegacyGrant(payload.grant);
+}
+
+export async function setEmergencyStop(engage: boolean): Promise<boolean> {
+  const path = engage ? "/api/emergency-stop" : "/api/emergency-stop/reset";
+  const payload = await request<{ emergencyStop: boolean }>(path, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+  return payload.emergencyStop;
+}
+
+/* ------------------------------------------------------------------ */
+/* M1: local takeover mode                                             */
+/* ------------------------------------------------------------------ */
+
+function post<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function fetchLocalStatus(): Promise<LocalStatus> {
+  const payload = await request<LocalStatus>("/api/status");
+  return normalizeLocalStatus(payload);
+}
+
+export async function fetchLocalDevices(): Promise<OnboardDevice[]> {
+  const payload = await request<{ devices: OnboardDevice[] | null }>("/api/local/devices");
+  return asArray(payload.devices).map(normalizeOnboardDevice);
+}
+
+export async function fetchLocalProposals(): Promise<OnboardingProposal[]> {
+  const payload = await request<{ proposals: OnboardingProposal[] | null }>("/api/local/proposals");
+  return asArray(payload.proposals);
+}
+
+export async function approveLocalProposal(
+  id: string,
+  alias: string,
+  username: string,
+): Promise<{ proposal: OnboardingProposal; device: OnboardDevice }> {
+  const payload = await post<{ proposal: OnboardingProposal; device: OnboardDevice }>(
+    `/api/local/proposals/${encodeURIComponent(id)}/approve`,
+    { alias, username },
+  );
+  return { ...payload, device: normalizeOnboardDevice(payload.device) };
+}
+
+export async function rejectLocalProposal(id: string): Promise<OnboardingProposal> {
+  const payload = await post<{ proposal: OnboardingProposal }>(
+    `/api/local/proposals/${encodeURIComponent(id)}/reject`,
+    {},
+  );
+  return payload.proposal;
+}
+
+export async function installLocalKey(id: string, password: string): Promise<VerifyResult> {
+  const payload = await post<{ result: VerifyResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/install-key`,
+    { password },
+  );
+  return normalizeVerifyResult(payload.result);
+}
+
+export async function fetchLocalLeads(): Promise<DiscoveryLead[]> {
+  const payload = await request<{ leads: DiscoveryLead[] | null }>("/api/local/leads");
+  return asArray(payload.leads).map(normalizeLead);
+}
+
+export async function fetchLocalAudit(): Promise<AuditEvent[]> {
+  const payload = await request<{ events: AuditEvent[] | null }>("/api/local/audit");
+  return asArray(payload.events);
+}
+
+export async function addLocalDevice(
+  alias: string,
+  address: string,
+  port: number,
+  username: string,
+  osFamily: OSFamily,
+  protocol: DeviceProtocol = osFamily === "android" ? "adb-tls" : "ssh",
+): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>("/api/local/devices", {
+    alias,
+    address,
+    port,
+    username,
+    osFamily,
+    protocol,
+  });
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function updateLocalAddress(
+  id: string,
+  address: string,
+  port: number,
+): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}/address`,
+    { address, port },
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function markLocalUnsupported(
+  id: string,
+  reason: string,
+): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}/unsupported`,
+    { reason },
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function probeLocalDevice(id: string): Promise<ProbeResult> {
+  const payload = await post<{ probe: ProbeResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/probe`,
+    {},
+  );
+  return normalizeProbeResult(payload.probe);
+}
+
+export async function confirmLocalHostKey(
+  id: string,
+  algorithm: string,
+  fingerprint: string,
+): Promise<Wizard> {
+  const payload = await post<{ wizard: Wizard }>(
+    `/api/local/devices/${encodeURIComponent(id)}/confirm`,
+    { algorithm, fingerprint },
+  );
+  return normalizeWizard(payload.wizard);
+}
+
+export async function fetchWizard(id: string): Promise<Wizard> {
+  const payload = await request<{ wizard: Wizard }>(
+    `/api/local/devices/${encodeURIComponent(id)}/wizard`,
+  );
+  return normalizeWizard(payload.wizard);
+}
+
+export async function verifyLocalDevice(id: string): Promise<VerifyResult> {
+  const payload = await post<{ result: VerifyResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/verify`,
+    {},
+  );
+  return normalizeVerifyResult(payload.result);
+}
+
+export async function reconnectLocalDevice(id: string): Promise<VerifyResult> {
+  const payload = await post<{ result: VerifyResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/reconnect`,
+    {},
+  );
+  return normalizeVerifyResult(payload.result);
+}
+
+export async function revokeLocalDevice(id: string): Promise<RevokeResult> {
+  const payload = await post<{ result: RevokeResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/revoke`,
+    {},
+  );
+  return normalizeRevokeResult(payload.result);
+}
+
+export async function retryLocalCleanup(id: string): Promise<RevokeResult> {
+  const payload = await post<{ result: RevokeResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/cleanup/retry`,
+    {},
+  );
+  return normalizeRevokeResult(payload.result);
+}
+
+export async function confirmLocalCleanup(
+  id: string,
+  note: string,
+): Promise<RevokeResult> {
+  const payload = await post<{ result: RevokeResult }>(
+    `/api/local/devices/${encodeURIComponent(id)}/cleanup/confirm`,
+    { note },
+  );
+  return normalizeRevokeResult(payload.result);
+}
+
+export async function setLocalDiscovery(enabled: boolean): Promise<boolean> {
+  const payload = await post<{ enabled: boolean }>("/api/local/discovery", { enabled });
+  return payload.enabled;
+}
+
+export async function scanLocalLeads(): Promise<DiscoveryLead[]> {
+  const payload = await post<{ leads: DiscoveryLead[] | null }>("/api/local/discovery/scan", {});
+  return asArray(payload.leads).map(normalizeLead);
+}
+
+export async function ignoreLead(id: string): Promise<DiscoveryLead> {
+  const payload = await post<{ lead: DiscoveryLead }>(
+    `/api/local/leads/${encodeURIComponent(id)}/ignore`,
+    {},
+  );
+  return normalizeLead(payload.lead);
+}
+
+export async function markLeadUnsupported(
+  id: string,
+  reason: string,
+): Promise<DiscoveryLead> {
+  const payload = await post<{ lead: DiscoveryLead }>(
+    `/api/local/leads/${encodeURIComponent(id)}/unsupported`,
+    { reason },
+  );
+  return normalizeLead(payload.lead);
+}
+
+/* ------------------------------------------------------------------ */
+/* M2: agent clients, grants, preset whitelists and the emergency stop */
+/* ------------------------------------------------------------------ */
+
+export async function fetchLocalClients(): Promise<AgentClient[]> {
+  const payload = await request<{ clients: AgentClient[] | null }>("/api/local/clients");
+  return asArray(payload.clients).map(normalizeClient);
+}
+
+export async function createLocalClient(
+  displayName: string,
+  allowDiscoveryRead = false,
+  allowOnboardingRequest = false,
+): Promise<CreateClientResponse> {
+  const payload = await post<CreateClientResponse>("/api/local/clients", {
+    displayName,
+    allowDiscoveryRead,
+    allowOnboardingRequest,
+  });
+  return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function updateLocalClientCapabilities(
+  id: string,
+  capabilities: { allowDiscoveryRead?: boolean; allowOnboardingRequest?: boolean },
+): Promise<{ client: AgentClient; result: ActionResult }> {
+  const payload = await post<{ client: AgentClient; result: ActionResult }>(
+    `/api/local/clients/${encodeURIComponent(id)}/capabilities`,
+    capabilities,
+  );
+  return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function revokeLocalClient(
+  id: string,
+): Promise<{ client: AgentClient; result: ActionResult }> {
+  const payload = await post<{ client: AgentClient; result: ActionResult }>(
+    `/api/local/clients/${encodeURIComponent(id)}/revoke`,
+    {},
+  );
+  return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function fetchLocalGrants(): Promise<AgentGrant[]> {
+  const payload = await request<{ grants: AgentGrant[] | null }>("/api/local/grants");
+  return asArray(payload.grants).map(normalizeGrant);
+}
+
+export async function setLocalGrant(
+  clientId: string,
+  deviceId: string,
+  actions: Action[],
+): Promise<{ grant: AgentGrant; result: ActionResult }> {
+  const payload = await post<{ grant: AgentGrant; result: ActionResult }>("/api/local/grants", {
+    clientId,
+    deviceId,
+    actions,
+  });
+  return { ...payload, grant: normalizeGrant(payload.grant) };
+}
+
+export async function revokeLocalGrant(
+  clientId: string,
+  deviceId: string,
+): Promise<{ grant: AgentGrant; result: ActionResult }> {
+  const payload = await post<{ grant: AgentGrant; result: ActionResult }>("/api/local/grants/revoke", {
+    clientId,
+    deviceId,
+  });
+  return { ...payload, grant: normalizeGrant(payload.grant) };
+}
+
+export async function fetchLocalDevicePolicies(): Promise<DevicePolicy[]> {
+  const payload = await request<{ policies: DevicePolicy[] | null }>("/api/local/device-policies");
+  return asArray(payload.policies).map(normalizePolicy);
+}
+
+export async function setLocalDevicePolicy(
+  deviceId: string,
+  allowedMounts: string[],
+  allowedServices: string[],
+): Promise<{ policy: DevicePolicy; result: ActionResult }> {
+  const payload = await post<{ policy: DevicePolicy; result: ActionResult }>("/api/local/device-policies", {
+    deviceId,
+    allowedMounts,
+    allowedServices,
+  });
+  return { ...payload, policy: normalizePolicy(payload.policy) };
+}
+
+export async function fetchLocalApprovals(): Promise<Approval[]> {
+  const payload = await request<{ approvals: Approval[] | null }>("/api/local/approvals");
+  return asArray(payload.approvals);
+}
+
+export async function decideLocalApproval(
+  requestId: string,
+  approve: boolean,
+): Promise<Approval> {
+  const verb = approve ? "approve" : "deny";
+  const payload = await post<{ approval: Approval }>(
+    `/api/local/approvals/${encodeURIComponent(requestId)}/${verb}`,
+    {},
+  );
+  return payload.approval;
+}
+
+export async function setLocalEmergencyStop(
+  engage: boolean,
+): Promise<{ emergencyStop: boolean; result: ActionResult }> {
+  const path = engage ? "/api/local/emergency-stop" : "/api/local/emergency-stop/reset";
+  return post<{ emergencyStop: boolean; result: ActionResult }>(path, {});
+}
+
+export async function adoptLead(id: string, username: string, alias = ""): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>(
+    `/api/local/leads/${encodeURIComponent(id)}/adopt`,
+    { username, alias },
+  );
+  return normalizeOnboardDevice(payload.device);
+}

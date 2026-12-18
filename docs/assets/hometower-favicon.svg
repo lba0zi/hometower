@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="HomeTower Sapphire Orbit">
+  <ellipse cx="16" cy="22" rx="14" ry="7.5" stroke="#0fc9df" stroke-width="3" fill="none"/>
+  <path fill="#1456b7" d="M12 10L17 12L20 10L25 21L17 26L7 21Z"/>
+  <path fill="#091e4e" d="M17 12L20 10L25 21L17 26Z"/>
+  <path fill="#1456b7" d="M16 3.8L25 9L25 11L16 16.2L7 11L7 9Z"/><path fill="#39c7ff" d="M7 9L16 14.2L16 16.2L7 11Z"/><path fill="#baf5ff" d="M16 3.8L25 9L16 14.2L7 9Z"/>
+  <path fill="#f57512" d="M16 0.96L23 5L23 10L16 14.04L9 10L9 5Z"/><path fill="#ffbd27" d="M9 5L16 9.04L16 14.04L9 10Z"/><path fill="#ffda5d" d="M16 0.96L23 5L16 9.04L9 5Z"/>
+  <path fill="#ffda5d" d="M9 5L16 1L23 5L16 9Z"/>
+  <path fill="#f4fdff" d="M12 14L16 18V20L10 22L11 19L13 18L11 17Z"/>
+  <path fill="#ffbd27" d="M19 19L22 17L23 20L19 22Z"/>
+</svg>

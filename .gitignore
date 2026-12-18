@@ -1,0 +1,39 @@
+# Build output
+/bin/
+/web/dist/
+/internal/webui/assets/index.html
+/internal/webui/assets/favicon.svg
+/internal/webui/assets/assets/
+
+# Dependencies
+node_modules/
+
+# Local runtime data
+/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment files and secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+id_rsa
+id_ed25519
+
+# Python bytecode
+__pycache__/
+*.pyc
+*.pyo
+
+# Temporary files and logs
+/tmp/
+tests/.tmp/
+*.log
+*.tmp
+.DS_Store
+
+# Release output
+/dist/

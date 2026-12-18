@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "m0-demo-1",
+  "note": "Synthetic demo devices only. Hostnames use the reserved .example TLD and addresses use RFC 5737 documentation ranges. No real device, network or credential is represented here.",
+  "devices": [
+    {
+      "id": "dev-demo-1",
+      "code": "demo-node-1",
+      "hostname": "demo-node-1.example",
+      "address": "192.0.2.10",
+      "platform": "Debian 12 (synthetic fixture)",
+      "adoption": "managed",
+      "reachability": "online",
+      "volumes": [
+        { "mount": "/", "filesystem": "ext4", "totalBytes": 107374182400, "usedBytes": 66571993088, "usedPercent": 62 },
+        { "mount": "/var", "filesystem": "ext4", "totalBytes": 53687091200, "usedBytes": 22011707392, "usedPercent": 41 }
+      ],
+      "services": [
+        { "name": "demo-agent", "state": "active", "enabled": true, "detail": "synthetic read-only agent fixture" },
+        { "name": "demo-backup.timer", "state": "inactive", "enabled": true, "detail": "synthetic timer fixture" },
+        { "name": "demo-indexer", "state": "failed", "enabled": false, "detail": "synthetic failing unit fixture" }
+      ]
+    },
+    {
+      "id": "dev-demo-2",
+      "code": "demo-node-2",
+      "hostname": "demo-node-2.example",
+      "address": "198.51.100.20",
+      "platform": "Fedora 41 (synthetic fixture)",
+      "adoption": "managed",
+      "reachability": "online",
+      "volumes": [
+        { "mount": "/", "filesystem": "btrfs", "totalBytes": 214748364800, "usedBytes": 167503724544, "usedPercent": 78 }
+      ],
+      "services": [
+        { "name": "demo-agent", "state": "active", "enabled": true, "detail": "synthetic read-only agent fixture" },
+        { "name": "demo-sync", "state": "active", "enabled": true, "detail": "synthetic sync unit fixture" }
+      ]
+    },
+    {
+      "id": "dev-demo-3",
+      "code": "demo-node-3",
+      "hostname": "demo-node-3.example",
+      "address": "203.0.113.30",
+      "platform": "Alpine 3.20 (synthetic fixture)",
+      "adoption": "managed",
+      "reachability": "offline",
+      "volumes": [
+        { "mount": "/", "filesystem": "ext4", "totalBytes": 68719476736, "usedBytes": 37795712205, "usedPercent": 55 }
+      ],
+      "services": [
+        { "name": "demo-agent", "state": "unknown", "enabled": true, "detail": "synthetic offline unit fixture" }
+      ]
+    }
+  ],
+  "grants": [
+    {
+      "client": "client-a",
+      "deviceId": "dev-demo-1",
+      "actions": ["device_profile", "disk_usage", "service_health"]
+    },
+    {
+      "client": "client-a",
+      "deviceId": "dev-demo-3",
+      "actions": ["device_profile", "disk_usage"]
+    },
+    {
+      "client": "client-b",
+      "deviceId": "dev-demo-2",
+      "actions": ["device_profile", "disk_usage", "service_health"]
+    }
+  ]
+}

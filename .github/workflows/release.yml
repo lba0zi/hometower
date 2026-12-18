@@ -1,0 +1,226 @@
+name: release
+
+# This workflow is deliberately separate from the pull request CI. It only runs
+# for a v* tag, or when a maintainer starts it by hand and names an existing
+# v* tag, and it is the only workflow that may write to the repository.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing v* tag to publish, for example v0.1.0"
+        required: true
+        type: string
+
+# Everything is read only by default. The release job below adds exactly the
+# three permissions it needs: contents to create the release, and the two
+# permissions the build provenance attestation requires.
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: build, attest and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      peeled_sha: ${{ steps.verify.outputs.peeled_sha }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Resolve and validate the release tag
+        id: release
+        shell: bash
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="${DISPATCH_TAG}"
+          fi
+          if [ -z "${tag}" ]; then
+            echo "refusing to publish: no tag was given" >&2
+            exit 1
+          fi
+          # The whole input must be a single line: a multiline workflow_dispatch
+          # value must never slip past an anchored line based match.
+          if [[ "${tag}" == *$'\n'* || "${tag}" == *$'\r'* ]]; then
+            echo "refusing to publish: the tag must be a single line" >&2
+            exit 1
+          fi
+          # Only a v<major>.<minor>.<patch> tag, optionally with a pre-release
+          # suffix, may ever be published. A branch name is refused here.
+          tag_pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if [[ ! "${tag}" =~ ${tag_pattern} ]]; then
+            echo "refusing to publish: ${tag} is not a v* release tag" >&2
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out the repository
+        # actions/checkout v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: refs/tags/${{ steps.release.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the tag ref, peeled commit and ancestry
+        id: verify
+        shell: bash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Fetch the fully qualified tag ref from the remote so a moved or
+          # deleted tag can never fall back to a local ref or a branch.
+          git fetch --no-tags --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          peeled_sha="$(git rev-list -n 1 "refs/tags/${TAG}")"
+          if [ -z "${peeled_sha}" ]; then
+            echo "refusing to publish: ${TAG} did not resolve to a commit" >&2
+            exit 1
+          fi
+          # Check out the exact commit the tag peels to and bind the build to it.
+          git checkout --detach --force "${peeled_sha}"
+          head_sha="$(git rev-parse HEAD)"
+          if [ "${head_sha}" != "${peeled_sha}" ]; then
+            echo "refusing to publish: checkout is ${head_sha}, expected ${peeled_sha}" >&2
+            exit 1
+          fi
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            if [ "${peeled_sha}" != "${GITHUB_SHA}" ]; then
+              echo "refusing to publish: ${TAG} peels to ${peeled_sha}, not the pushed commit ${GITHUB_SHA}" >&2
+              exit 1
+            fi
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "${peeled_sha}" origin/main; then
+            echo "refusing to publish: ${TAG} does not point at a commit on main" >&2
+            exit 1
+          fi
+          echo "peeled_sha=${peeled_sha}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Go
+        # actions/setup-go v6.5.0
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Set up Node.js
+        # actions/setup-node v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Enable pnpm through corepack
+        run: corepack enable pnpm
+
+      # The published artifacts are produced by the same entry point a
+      # maintainer runs locally: the six platform archives, the CycloneDX
+      # SBOM and SHA256SUMS all come from make release.
+      - name: make release
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: make release VERSION="${TAG}"
+
+      # The acceptance suite runs against the artifacts that were just built,
+      # so a published release never ships a tarball that was not tested.
+      - name: make test
+        run: make test
+
+      - name: Verify the checksums again
+        run: cd dist && sha256sum --check SHA256SUMS
+
+      - name: Attest the build provenance
+        # actions/attest-build-provenance v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: |
+            dist/hometower-*.tar.gz
+            dist/hometower-*.zip
+
+      - name: Write the release notes
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes="docs/releases/${TAG}.md"
+          if [ ! -f "${notes}" ]; then
+            notes="docs/releases/v0.1.0.md"
+          fi
+          if [ -f "${notes}" ]; then
+            cp "${notes}" release-notes.md
+          else
+            {
+              echo "Automated release for ${TAG}."
+              echo
+              echo "HomeTower is a public preview: it never contacts a device you did not register, never reads your personal SSH keys and never calls an external model."
+              echo
+              echo "Verify the download before you run it:"
+              echo
+              echo "    sha256sum --check SHA256SUMS"
+              echo
+              echo "CHANGELOG.md lists the changes, docs/compatibility.md states what was and was not verified, and docs/troubleshooting-and-uninstall.md has the rollback and uninstall steps."
+            } > release-notes.md
+          fi
+
+      - name: Publish the release
+        # Only a validated v* tag can reach this step: the resolve step above
+        # fails the job for anything else.
+        if: ${{ steps.release.outputs.tag != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          PEELED_SHA: ${{ steps.verify.outputs.peeled_sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PEELED_SHA}" ]; then
+            echo "refusing to publish: the verified peeled commit is missing" >&2
+            exit 1
+          fi
+          # Re-query the remote immediately before publishing: if the tag
+          # disappeared or moved after the build started, fail closed.
+          remote_refs="$(git ls-remote origin "refs/tags/${TAG}" "refs/tags/${TAG}^{}")"
+          tag_sha=""
+          peeled_remote=""
+          while read -r sha ref; do
+            case "${ref}" in
+              "refs/tags/${TAG}") tag_sha="${sha}" ;;
+              "refs/tags/${TAG}^{}") peeled_remote="${sha}" ;;
+            esac
+          done <<< "${remote_refs}"
+          if [ -z "${tag_sha}" ]; then
+            echo "refusing to publish: ${TAG} no longer exists on the remote" >&2
+            exit 1
+          fi
+          effective_sha="${peeled_remote:-${tag_sha}}"
+          if [ "${effective_sha}" != "${PEELED_SHA}" ]; then
+            echo "refusing to publish: ${TAG} now peels to ${effective_sha}, not the built commit ${PEELED_SHA}" >&2
+            exit 1
+          fi
+          # Every v0.1.* release is a public preview, so it is published as a
+          # pre-release. A later stable line is published as a normal release.
+          prerelease=""
+          case "${TAG}" in
+            v0.1.*) prerelease="--prerelease" ;;
+          esac
+          gh release create "${TAG}" \
+            --verify-tag \
+            --target "${PEELED_SHA}" \
+            --title "${TAG}" \
+            --notes-file release-notes.md \
+            ${prerelease} \
+            dist/hometower-*.tar.gz \
+            dist/hometower-*.zip \
+            dist/hometower-*-sbom.cdx.json \
+            dist/SHA256SUMS

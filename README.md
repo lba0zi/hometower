@@ -1,0 +1,73 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hometower-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/hometower-lockup-light.svg">
+    <img alt="HomeTower" src="docs/assets/hometower-lockup-light.svg" width="380">
+  </picture>
+</p>
+
+# HomeTower
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+**Stop installing bloated AI agent clients on every device at home — HomeTower manages and configures your entire LAN over SSH.**
+
+## The problem and the idea
+
+A home or studio fills up with mismatched machines: a NAS, Linux hosts, Windows PCs, a MacBook, Android TVs and tablets. Letting an AI assistant check disk usage or service health usually means installing an always-on agent client on every device, or handing over private credentials.
+
+HomeTower takes a different route. Run one zero-dependency binary on a single controller machine you keep close by, manage everything through each device's native SSH (and pure-Go Wireless ADB on Android), and connect any AI Agent safely over the standard MCP protocol. Managed devices install nothing, and credentials never leave your controller.
+
+## Core features
+
+1. **Zero installation on managed devices, one cross-platform controller binary**: A single `CGO_ENABLED=0` binary runs out of the box on Linux, macOS and Windows with the Web Console embedded. Managed devices cover Linux, macOS and Windows over OpenSSH, plus Android over pure-Go Wireless ADB — `adb-tls` with a pinned per-device certificate on Android 11+, and legacy `adb-tcp` for Android TV and projectors with an explicit plaintext-LAN warning.
+
+2. **Automatic LAN discovery and device identification**: Local mode gently discovers your LAN by default (pause it with one click or start paused with `-discovery=false`). It combines multi-service mDNS, the local ARP neighbor table, SSDP/UPnP M-SEARCH plus a direct same-sender HTTP description GET, reverse DNS, NetBIOS names and 570+ common vendor OUI prefixes, flags randomized privacy MAC addresses, and pins devices with open SSH/ADB and recognized names to the top. Discovered devices are only hints: discovery never authenticates, never pairs and never connects automatically.
+
+3. **Zero-trust agent onboarding with a human in the loop**: Demo mode exposes exactly four read-only tools; local mode adds three opt-in onboarding/discovery tools (`discovered_devices`, `onboarding_guide`, `request_onboarding`) that stay disabled by default per MCP client, for seven local tools in total. After you opt a client in, an AI Agent can pull strictly projected device profiles without IPs, MACs, paths or fingerprints, receive opaque random per-client expiring `lead_ref` handles, generate tailored setup guides for Synology NAS / Windows / macOS / Linux / Android, and submit onboarding requests that wait for manual confirmation in the local console. Device private keys never leave the local OS keyring. Once you verify the fingerprint, copy a restricted public-key command or use the local-console-only one-time password installer: it sends the one-time password only over the host-key-pinned SSH connection, clears it from memory on a best-effort basis, and never stores, logs or passes it to agents.
+
+4. **A security boundary that holds**: The console is local-only (`127.0.0.1`) and refuses cross-origin requests; each agent client stores only the SHA-256 hash of a high-entropy token; SSH host keys are pinned and Android Wireless ADB uses `adb-tls` certificate pinning (with an explicit opt-in unencrypted LAN-only `adb-tcp` exception for trusted devices such as Android TV). Per-device credentials are generated individually and kept in the native OS credential store (Windows Credential Manager / macOS Keychain / Linux Secret Service via `secret-tool` and `/usr/bin/security`), never touching your personal `~/.ssh`; fixed read-only inspection is the default, sensitive actions need one-time replay-proof approval, and an emergency stop cuts running connections; local SQLite operation logs are fully redacted with no fields for raw commands, output, credentials or network addresses.
+
+5. **Offline Aurora Bento console in 10 languages**: Dark and light themes, zero external links and zero external fonts, ten built-in interface languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `ru`) with automatic browser locale detection plus a top-bar switcher and `?lang=<code>`, and two strictly separated modes — Demo and Local.
+
+> **v0.1.0 public preview**: no tool that changes a device is exposed. See [docs/compatibility.md](docs/compatibility.md) for what is verified and what still awaits real-hardware testing (macOS, Windows, Android devices, and more).
+
+## Quick Start
+
+Requires Go 1.24+, Node.js 20+ and pnpm 12; release archives need none of these. From the repository root:
+
+```sh
+# Start the demo console in one step, then open http://127.0.0.1:8080
+make demo
+
+# Build the Web Console and both binaries: bin/hometowerd and bin/hometower-mcp
+make build
+
+# Run the controller directly (demo mode, or local mode that touches real devices)
+./bin/hometowerd --mode demo --addr 127.0.0.1:8080
+./bin/hometowerd --mode local --addr 127.0.0.1:8080
+
+# MCP stdio smoke test: you should see exactly 4 fixed read-only tools
+echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mode demo
+
+# Point the MCP adapter at the controller in local mode (store the token in a file only you can read)
+./bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
+```
+
+Demo mode uses only synthetic `.example` devices, reads no real credentials and makes no outbound connections; local mode uses the system credential store and a SQLite database outside the repository, with LAN discovery on by default. From a release archive, run `./hometowerd --mode demo --addr 127.0.0.1:8080` directly. See [docs/quickstart.md](docs/quickstart.md) for the full device takeover and MCP walkthrough.
+
+> **Trust boundary:** TCP loopback (`127.0.0.1`) has no per-user OS authentication. HomeTower v0.1.0 is intended for single-user trusted workstations; the MCP method isolation boundary is not multi-user OS account isolation.
+
+## Docs and license
+
+- [docs/quickstart.md](docs/quickstart.md) — quick start and device takeover walkthrough
+- [docs/architecture-and-threat-model.md](docs/architecture-and-threat-model.md) — architecture and threat model
+- [docs/mcp-contract.md](docs/mcp-contract.md) — MCP tool contract
+- [docs/compatibility.md](docs/compatibility.md) — compatibility and verification matrix
+- [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — troubleshooting and full uninstall
+- [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md) — v0.1.0 release notes
+- [CHANGELOG.md](CHANGELOG.md) — changelog
+- [SECURITY.md](SECURITY.md) — vulnerability reporting
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contributing
+
+Licensed under the Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

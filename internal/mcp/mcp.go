@@ -1,0 +1,370 @@
+// Package mcp implements the HomeTower MCP stdio adapter.
+//
+// The adapter speaks newline delimited JSON-RPC 2.0 on stdin and stdout. Demo
+// mode exposes exactly four fixed, read-only tool contracts; local mode adds
+// the three opt-in onboarding co-pilot tools. It never escalates: every call
+// is evaluated by the demo engine or the loopback console under the configured
+// client identity, so an MCP client can never gain a privilege it was not
+// granted.
+//
+// The adapter implements only the standard MCP methods: initialize, ping,
+// tools/list and tools/call, plus notifications as notifications. There is no
+// management method on this channel at all: approving, denying, revoking,
+// creating an approval request, engaging the emergency stop and reading the
+// console state are operator actions that belong to the loopback console. Any
+// other method is answered with CodeMethodNotFound.
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+
+	"github.com/lba0zi/hometower/internal/buildinfo"
+	"github.com/lba0zi/hometower/internal/demo"
+	"github.com/lba0zi/hometower/internal/domain"
+)
+
+// Protocol constants.
+const (
+	ProtocolVersion = "2024-11-05"
+	ServerName      = "hometower-mcp"
+)
+
+// JSON-RPC error codes.
+const (
+	CodeParseError     = -32700
+	CodeInvalidRequest = -32600
+	CodeMethodNotFound = -32601
+	CodeInvalidParams  = -32602
+	CodeInternalError  = -32603
+)
+
+// Request is an incoming JSON-RPC request or notification.
+type Request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+// Error is a JSON-RPC error object.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+// Response is an outgoing JSON-RPC response.
+type Response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *Error          `json:"error,omitempty"`
+}
+
+// Tool is one MCP tool definition.
+type Tool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+// Backend evaluates one tool call for one client identity.
+//
+// The demo engine implements it in memory; the local mode implements it by
+// forwarding the call to the loopback console over a client credential.
+type Backend interface {
+	Call(client domain.ClientID, action domain.Action, args map[string]any) domain.CallResult
+}
+
+const demoInstructions = "HomeTower M0 demo adapter: synthetic devices only, read-only tools, no real network or SSH access."
+
+const localInstructions = "HomeTower local inspection adapter: read-only tools against managed devices you hold a grant for, " +
+	"service_health needs a one-time operator approval; opt-in onboarding co-pilot tools are available only after the operator enables them for this client; " +
+	"no management method exists on this channel."
+
+// Server is the MCP adapter bound to one client identity.
+type Server struct {
+	backend      Backend
+	client       domain.ClientID
+	tools        []Tool
+	instructions string
+	local        bool
+}
+
+// New builds an adapter for one demo client identity.
+func New(engine *demo.Engine, client domain.ClientID) *Server {
+	return &Server{backend: engine, client: client, tools: toolDefinitions(), instructions: demoInstructions}
+}
+
+// NewLocal builds an adapter that forwards every call to the loopback console
+// over a client credential. There is no client identity here: the credential
+// decides who the caller is. Local mode registers the three opt-in onboarding
+// co-pilot tools alongside the four original read-only tools.
+func NewLocal(backend Backend) *Server {
+	return &Server{backend: backend, tools: localToolDefinitions(), instructions: localInstructions, local: true}
+}
+
+// Client returns the identity every call is evaluated under.
+func (s *Server) Client() domain.ClientID { return s.client }
+
+// Tools returns the fixed tool contracts.
+func (s *Server) Tools() []Tool { return append([]Tool(nil), s.tools...) }
+
+func objectSchema(properties map[string]any, required []string) map[string]any {
+	if properties == nil {
+		properties = map[string]any{}
+	}
+	schema := map[string]any{
+		"type":                 "object",
+		"properties":           properties,
+		"additionalProperties": false,
+	}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+
+func toolDefinitions() []Tool {
+	deviceID := map[string]any{"device_id": map[string]any{
+		"type":        "string",
+		"description": "Device identifier as returned by devices_list.",
+	}}
+	return []Tool{
+		{
+			Name:        string(domain.ActionDevicesList),
+			Description: "List the devices this client is authorized to see. Read-only, no approval required.",
+			InputSchema: objectSchema(nil, nil),
+		},
+		{
+			Name:        string(domain.ActionDeviceProfile),
+			Description: "Return a redacted profile of one authorized device. Read-only, no approval required.",
+			InputSchema: objectSchema(deviceID, []string{"device_id"}),
+		},
+		{
+			Name:        string(domain.ActionDiskUsage),
+			Description: "Return filesystem usage for one authorized device, optionally filtered by mount point. Read-only, no approval required.",
+			InputSchema: objectSchema(map[string]any{
+				"device_id": deviceID["device_id"],
+				"mount": map[string]any{
+					"type":        "string",
+					"description": "Optional mount point such as /var.",
+				},
+			}, []string{"device_id"}),
+		},
+		{
+			Name:        string(domain.ActionServiceHealth),
+			Description: "Return the health of one service on one authorized device. Read-only, but requires a one-time operator approval.",
+			InputSchema: objectSchema(map[string]any{
+				"device_id": deviceID["device_id"],
+				"service": map[string]any{
+					"type":        "string",
+					"description": "Service unit name.",
+				},
+				"approval_request_id": map[string]any{
+					"type":        "string",
+					"description": "Optional explicit one-time approval request id; a consumed, expired, denied or canceled id is refused.",
+				},
+			}, []string{"device_id", "service"}),
+		},
+	}
+}
+
+func localToolDefinitions() []Tool {
+	tools := toolDefinitions()
+	tools = append(tools,
+		Tool{
+			Name:        string(domain.ActionDiscoveredDevices),
+			Description: "List redacted LAN discovery leads. Requires the per-client discovery-read opt-in. Never returns IP addresses, MAC addresses, fingerprints, usernames or paths.",
+			InputSchema: objectSchema(map[string]any{
+				"filter": map[string]any{
+					"type":        "string",
+					"enum":        []string{"all", "identified", "connectable"},
+					"description": "Optional filter; defaults to identified.",
+				},
+				"query": map[string]any{
+					"type":        "string",
+					"description": "Optional case-insensitive substring match on device name or vendor.",
+				},
+			}, nil),
+		},
+		Tool{
+			Name:        string(domain.ActionOnboardingGuide),
+			Description: "Return a device-specific, redacted onboarding guide. Requires the per-client discovery-read opt-in. Never returns IP addresses, MAC addresses, fingerprints, usernames or credentials.",
+			InputSchema: objectSchema(map[string]any{
+				"lead_ref": map[string]any{
+					"type":        "string",
+					"description": "Opaque lead reference returned by discovered_devices.",
+				},
+				"device_name": map[string]any{
+					"type":        "string",
+					"description": "Optional device name to look up; ambiguous matches return candidate lead_ref values.",
+				},
+				"os_family": map[string]any{
+					"type":        "string",
+					"enum":        []string{"linux", "macos", "windows", "android"},
+					"description": "Optional OS family for generic guidance when no lead is selected.",
+				},
+				"vendor": map[string]any{
+					"type":        "string",
+					"description": "Optional vendor such as Synology or QNAP for generic guidance.",
+				},
+			}, nil),
+		},
+		Tool{
+			Name:        string(domain.ActionRequestOnboarding),
+			Description: "Submit a pending onboarding proposal for operator confirmation in the local console. Requires the per-client onboarding-request opt-in. Never connects to the device and never registers or authorizes anything by itself.",
+			InputSchema: objectSchema(map[string]any{
+				"lead_ref": map[string]any{
+					"type":        "string",
+					"description": "Opaque lead reference returned by discovered_devices.",
+				},
+				"suggested_username": map[string]any{
+					"type":        "string",
+					"description": "Dedicated non-administrator account name; privileged names such as root, administrator, admin and system are refused.",
+				},
+				"suggested_alias": map[string]any{
+					"type":        "string",
+					"description": "Optional device alias suggested to the operator.",
+				},
+				"note": map[string]any{
+					"type":        "string",
+					"description": "Optional short note, at most 160 characters.",
+				},
+			}, []string{"lead_ref", "suggested_username"}),
+		},
+	)
+	return tools
+}
+
+func result(id json.RawMessage, payload any) *Response {
+	return &Response{JSONRPC: "2.0", ID: id, Result: payload}
+}
+
+func failure(id json.RawMessage, code int, message string) *Response {
+	return &Response{JSONRPC: "2.0", ID: id, Error: &Error{Code: code, Message: message}}
+}
+
+// Handle evaluates one request. It returns nil for notifications.
+func (s *Server) Handle(req Request) *Response {
+	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
+		return failure(req.ID, CodeInvalidRequest, "jsonrpc must be 2.0")
+	}
+	isNotification := len(req.ID) == 0
+
+	switch req.Method {
+	case "initialize":
+		return result(req.ID, map[string]any{
+			"protocolVersion": ProtocolVersion,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": ServerName, "version": buildinfo.Version},
+			"instructions":    s.instructions,
+		})
+	case "ping":
+		return result(req.ID, map[string]any{})
+	case "tools/list":
+		return result(req.ID, map[string]any{"tools": s.tools})
+	case "tools/call":
+		return s.handleToolCall(req)
+	}
+
+	// A JSON-RPC notification never gets a response. Only the standard
+	// notification methods are accepted silently; everything else, including
+	// every former demo/* management method, is refused explicitly so that a
+	// client can never learn that a management method once existed here.
+	if isNotification && strings.HasPrefix(req.Method, "notifications/") {
+		return nil
+	}
+	return failure(req.ID, CodeMethodNotFound, "unknown method")
+}
+
+type callParams struct {
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments"`
+}
+
+func (s *Server) handleToolCall(req Request) *Response {
+	var params callParams
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return failure(req.ID, CodeInvalidParams, "params must be an object with name and arguments")
+		}
+	}
+	action := domain.Action(params.Name)
+	if !action.Known() && !(s.local && action.KnownOnboarding()) {
+		return failure(req.ID, CodeInvalidParams, "unknown tool")
+	}
+
+	outcome := s.backend.Call(s.client, action, params.Arguments)
+	payload := projectCallResultPayload(action, outcome)
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return failure(req.ID, CodeInternalError, "the call result could not be encoded")
+	}
+	return result(req.ID, map[string]any{
+		"content": []any{map[string]any{"type": "text", "text": string(encoded)}},
+		"isError": !outcome.OK,
+	})
+}
+
+type lineResult struct {
+	line []byte
+	err  error
+}
+
+// Serve reads newline delimited JSON-RPC messages from in and writes responses
+// to out until in is exhausted or ctx is cancelled.
+func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+	results := make(chan lineResult)
+	go func() {
+		defer close(results)
+		reader := bufio.NewReader(in)
+		for {
+			line, err := reader.ReadBytes('\n')
+			if len(bytes.TrimSpace(line)) > 0 {
+				results <- lineResult{line: bytes.TrimSpace(line)}
+			}
+			if err != nil {
+				if !errors.Is(err, io.EOF) {
+					results <- lineResult{err: err}
+				}
+				return
+			}
+		}
+	}()
+
+	encoder := json.NewEncoder(out)
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case res, ok := <-results:
+			if !ok {
+				return nil
+			}
+			if res.err != nil {
+				return res.err
+			}
+			var req Request
+			if err := json.Unmarshal(res.line, &req); err != nil {
+				if err := encoder.Encode(failure(json.RawMessage("null"), CodeParseError, "invalid JSON")); err != nil {
+					return err
+				}
+				continue
+			}
+			resp := s.Handle(req)
+			if resp == nil {
+				continue
+			}
+			if err := encoder.Encode(resp); err != nil {
+				return err
+			}
+		}
+	}
+}
