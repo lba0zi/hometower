@@ -1,0 +1,106 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# The CI workflow only ever reads the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: make test, make build and make release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        # actions/checkout v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        # actions/setup-go v6.5.0
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Set up Node.js
+        # actions/setup-node v7.2.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+          cache: false
+
+      - name: Enable pnpm through corepack
+        run: corepack enable pnpm
+
+      # make test runs gofmt, go vet, go test, the frontend checks, the
+      # acceptance suite, the dependency license check, the privacy scan and
+      # the documentation link check.
+      - name: make test
+        run: make test
+
+      - name: go test -race
+        run: go test -race -count=1 ./...
+
+      - name: Cross-OS go vet
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go vet ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./...
+
+      - name: make build
+        run: make build
+
+      # The packaging path is exercised on every pull request, so a release
+      # tag never discovers a broken archive, SBOM or checksum file.
+      - name: make release
+        run: make release VERSION=v0.1.0-preview
+
+      - name: make pre-public-check
+        run: make pre-public-check
+
+  cross-os:
+    name: native ${{ matrix.os }} vet, test and build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-latest
+          - windows-latest
+    steps:
+      - name: Check out the repository
+        # actions/checkout v6.1.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        # actions/setup-go v6.5.0
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: go vet
+        shell: bash
+        run: go vet ./...
+
+      - name: go test
+        shell: bash
+        run: go test ./...
+
+      - name: Build the binaries
+        shell: bash
+        run: CGO_ENABLED=0 go build ./cmd/hometowerd ./cmd/hometower-mcp

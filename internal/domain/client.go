@@ -1,0 +1,98 @@
+package domain
+
+import "time"
+
+// Client is a local agent credential of the M2 inspection mode.
+//
+// A client is identified only by the SHA-256 hash of a high entropy local
+// token. The plaintext token exists exactly once, in the response that created
+// the client: it is never stored, never logged and never audited. Code is the
+// pseudonymous label used in the audit trail and in the console.
+//
+// The display name is free text for the operator. It never takes part in
+// authentication.
+type Client struct {
+	ID          string    `json:"id"`
+	Code        string    `json:"code"`
+	DisplayName string    `json:"displayName"`
+	TokenHash   string    `json:"-"`
+	Revoked     bool      `json:"revoked"`
+	CreatedAt   time.Time `json:"createdAt"`
+	RevokedAt   time.Time `json:"revokedAt,omitempty"`
+}
+
+// Clone returns a copy of the client.
+func (c Client) Clone() Client { return c }
+
+// AgentGrant authorizes one client for a fixed set of actions on one device.
+//
+// The grant records the policy version that last changed it, so an approval
+// created under an older policy can never authorize a call.
+type AgentGrant struct {
+	ClientID      string    `json:"clientId"`
+	DeviceID      string    `json:"deviceId"`
+	Actions       []Action  `json:"actions"`
+	Revoked       bool      `json:"revoked"`
+	PolicyVersion string    `json:"policyVersion"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+// Allows reports whether the grant currently permits action a.
+func (g AgentGrant) Allows(a Action) bool {
+	if g.Revoked {
+		return false
+	}
+	for _, granted := range g.Actions {
+		if granted == a {
+			return true
+		}
+	}
+	return false
+}
+
+// Clone returns a deep copy of the grant.
+func (g AgentGrant) Clone() AgentGrant {
+	out := g
+	out.Actions = append([]Action(nil), g.Actions...)
+	return out
+}
+
+// DevicePolicy is the preset, operator owned whitelist of one managed device.
+//
+// It is the only source of mount points and service identifiers an inspection
+// may ever touch. A value that is not listed here is refused before any
+// approval is opened and before any connection is made.
+type DevicePolicy struct {
+	DeviceID        string    `json:"deviceId"`
+	AllowedMounts   []string  `json:"allowedMounts"`
+	AllowedServices []string  `json:"allowedServices"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+}
+
+// AllowsMount reports whether mount is on the preset whitelist.
+func (p DevicePolicy) AllowsMount(mount string) bool {
+	for _, allowed := range p.AllowedMounts {
+		if allowed == mount {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowsService reports whether service is on the preset whitelist.
+func (p DevicePolicy) AllowsService(service string) bool {
+	for _, allowed := range p.AllowedServices {
+		if allowed == service {
+			return true
+		}
+	}
+	return false
+}
+
+// Clone returns a deep copy of the policy.
+func (p DevicePolicy) Clone() DevicePolicy {
+	out := p
+	out.AllowedMounts = append([]string(nil), p.AllowedMounts...)
+	out.AllowedServices = append([]string(nil), p.AllowedServices...)
+	return out
+}

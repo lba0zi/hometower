@@ -1,0 +1,511 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/lba0zi/hometower/internal/control"
+	"github.com/lba0zi/hometower/internal/discovery"
+	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/keyring"
+	"github.com/lba0zi/hometower/internal/onboarding"
+)
+
+func (s *Server) localRoutes() {
+	s.mux.HandleFunc("GET /api/local/devices", s.localDevices)
+	s.mux.HandleFunc("POST /api/local/devices", s.localAddDevice)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/address", s.localUpdateAddress)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/unsupported", s.localUnsupported)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/probe", s.localProbe)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/confirm", s.localConfirm)
+	s.mux.HandleFunc("GET /api/local/devices/{id}/wizard", s.localWizard)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/verify", s.localVerify)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/reconnect", s.localReconnect)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/revoke", s.localRevoke)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/retry", s.localCleanupRetry)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
+
+	s.mux.HandleFunc("GET /api/local/leads", s.localLeads)
+	s.mux.HandleFunc("POST /api/local/leads/scan", s.localScan)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/ignore", s.localLeadIgnore)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/unsupported", s.localLeadUnsupported)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/adopt", s.localLeadAdopt)
+
+	s.mux.HandleFunc("GET /api/local/discovery", s.localDiscoveryStatus)
+	s.mux.HandleFunc("POST /api/local/discovery", s.localDiscoverySet)
+
+	s.mux.HandleFunc("GET /api/local/audit", s.localAudit)
+	s.mux.HandleFunc("GET /api/local/approvals", s.localApprovals)
+	s.mux.HandleFunc("POST /api/local/approvals", s.localApprovalCreate)
+	s.mux.HandleFunc("POST /api/local/approvals/{id}/approve", s.localApprove)
+	s.mux.HandleFunc("POST /api/local/approvals/{id}/deny", s.localDeny)
+}
+
+// localStatus maps a takeover error to an HTTP status and a stable code.
+func localStatus(err error) (int, string) {
+	switch {
+	case errors.Is(err, onboarding.ErrDeviceNotFound):
+		return http.StatusNotFound, "not_found"
+	case errors.Is(err, onboarding.ErrInvalidInput):
+		return http.StatusBadRequest, "invalid_input"
+	case errors.Is(err, keyring.ErrKeyringUnavailable):
+		return http.StatusServiceUnavailable, "keyring_unavailable"
+	case errors.Is(err, keyring.ErrKeyringLocked):
+		return http.StatusServiceUnavailable, "keyring_locked"
+	case errors.Is(err, onboarding.ErrCredentialDeleteFailed):
+		return http.StatusConflict, "credential_delete_failed"
+	case errors.Is(err, domain.ErrApprovalNotPending),
+		errors.Is(err, domain.ErrApprovalExpired),
+		errors.Is(err, domain.ErrApprovalCanceled),
+		errors.Is(err, domain.ErrApprovalConsumed):
+		return http.StatusConflict, "approval_conflict"
+	case errors.Is(err, control.ErrClientNotFound),
+		errors.Is(err, control.ErrDeviceNotFound),
+		errors.Is(err, control.ErrGrantNotFound),
+		errors.Is(err, control.ErrApprovalNotFound):
+		return http.StatusNotFound, "not_found"
+	case errors.Is(err, control.ErrInvalidInput):
+		return http.StatusBadRequest, "invalid_input"
+	case errors.Is(err, control.ErrEmergencyStopState),
+		errors.Is(err, control.ErrEmergencyStopEngaged),
+		errors.Is(err, control.ErrNotAnAgentApproval),
+		errors.Is(err, control.ErrNoCredential),
+		errors.Is(err, control.ErrClientRevoked),
+		errors.Is(err, control.ErrPolicyChanged):
+		return http.StatusConflict, "conflict"
+	case errors.Is(err, discovery.ErrDisabled):
+		return http.StatusConflict, "discovery_disabled"
+	case errors.Is(err, discovery.ErrNoProvider):
+		return http.StatusConflict, "discovery_unavailable"
+	case errors.Is(err, onboarding.ErrInvalidState),
+		errors.Is(err, onboarding.ErrNotBound),
+		errors.Is(err, onboarding.ErrNotObserved),
+		errors.Is(err, onboarding.ErrObservationMismatch),
+		errors.Is(err, onboarding.ErrHostKeyMismatch),
+		errors.Is(err, onboarding.ErrNoCredential),
+		errors.Is(err, onboarding.ErrCleanupNotPending),
+		errors.Is(err, keyring.ErrSecretNotFound):
+		return http.StatusConflict, "conflict"
+	default:
+		var argErr *domain.ArgError
+		if errors.As(err, &argErr) {
+			return http.StatusBadRequest, "invalid_args"
+		}
+		return http.StatusInternalServerError, "error"
+	}
+}
+
+func (s *Server) writeLocalError(w http.ResponseWriter, err error, extra map[string]any) {
+	status, code := localStatus(err)
+	payload := map[string]any{"error": err.Error(), "code": code}
+	for key, value := range extra {
+		payload[key] = value
+	}
+	writeJSON(w, status, payload)
+}
+
+func (s *Server) localHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "mode": ModeLocal})
+}
+
+func (s *Server) localSession(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":          ModeLocal,
+		"csrfToken":     s.token,
+		"policyVersion": onboarding.PolicyVersion,
+		"loopbackOnly":  true,
+	})
+}
+
+func (s *Server) localStatusPayload(w http.ResponseWriter, _ *http.Request) {
+	devices, err := s.cfg.Onboarding.Devices()
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	pendingCleanup := 0
+	for _, device := range devices {
+		if device.RemoteCleanupPending {
+			pendingCleanup++
+		}
+	}
+	emergencyStop := false
+	auditWritable := true
+	policyVersion := onboarding.PolicyVersion
+	if s.cfg.Control != nil {
+		emergencyStop = s.cfg.Control.EmergencyStopActive()
+		auditWritable = s.cfg.Control.AuditWritable()
+		policyVersion = s.cfg.Control.PolicyVersion()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":              ModeLocal,
+		"demoOnly":          false,
+		"emergencyStop":     emergencyStop,
+		"auditWritable":     auditWritable,
+		"policyVersion":     policyVersion,
+		"keyring":           s.cfg.Onboarding.KeyringStatus(),
+		"webBuilt":          s.cfg.WebBuilt,
+		"deviceCount":       len(devices),
+		"pendingCleanups":   pendingCleanup,
+		"discoveryEnabled":  s.cfg.Onboarding.DiscoveryEnabled(),
+		"networkProbing":    s.cfg.Onboarding.DiscoveryEnabled(),
+		"sshKeysRead":       false,
+		"externalModelCall": false,
+	})
+}
+
+func (s *Server) localKeyring(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.cfg.Onboarding.KeyringStatus())
+}
+
+func (s *Server) localDevices(w http.ResponseWriter, _ *http.Request) {
+	devices, err := s.cfg.Onboarding.Devices()
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": devices})
+}
+
+type addDeviceRequest struct {
+	Alias    string `json:"alias"`
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Username string `json:"username"`
+	// OSFamily and Protocol are optional. An empty value means linux over
+	// ssh; an unknown or unsupported combination is refused with 400.
+	OSFamily string `json:"osFamily"`
+	Protocol string `json:"protocol"`
+}
+
+func (s *Server) localAddDevice(w http.ResponseWriter, r *http.Request) {
+	var body addDeviceRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	device, err := s.cfg.Onboarding.AddDevice(onboarding.AddRequest{
+		Alias: body.Alias, Address: body.Address, Port: body.Port, Username: body.Username,
+		OSFamily: body.OSFamily, Protocol: body.Protocol,
+	})
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"device": device})
+}
+
+type addressRequest struct {
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+}
+
+func (s *Server) localUpdateAddress(w http.ResponseWriter, r *http.Request) {
+	var body addressRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	id := r.PathValue("id")
+	device, err := s.cfg.Onboarding.UpdateAddress(id, body.Address, body.Port)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	if s.cfg.Control != nil {
+		if _, policyErr := s.cfg.Control.NoteDeviceChange(id); policyErr != nil {
+			s.writeLocalError(w, policyErr, map[string]any{"device": device})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
+type reasonRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (s *Server) localUnsupported(w http.ResponseWriter, r *http.Request) {
+	var body reasonRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	device, err := s.cfg.Onboarding.MarkUnsupported(r.PathValue("id"), body.Reason)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
+func (s *Server) localProbe(w http.ResponseWriter, r *http.Request) {
+	result, err := s.cfg.Onboarding.Probe(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"probe": result})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"probe": result})
+}
+
+type confirmRequest struct {
+	Algorithm   string `json:"algorithm"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+func (s *Server) localConfirm(w http.ResponseWriter, r *http.Request) {
+	var body confirmRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	wizard, err := s.cfg.Onboarding.ConfirmHostKey(r.Context(), r.PathValue("id"), body.Algorithm, body.Fingerprint)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"wizard": wizard})
+}
+
+func (s *Server) localWizard(w http.ResponseWriter, r *http.Request) {
+	wizard, err := s.cfg.Onboarding.Wizard(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"wizard": wizard})
+}
+
+func (s *Server) localVerify(w http.ResponseWriter, r *http.Request) {
+	result, err := s.cfg.Onboarding.Verify(r.Context(), r.PathValue("id"))
+	s.writeConnectResult(w, result, err)
+}
+
+func (s *Server) localReconnect(w http.ResponseWriter, r *http.Request) {
+	result, err := s.cfg.Onboarding.Reconnect(r.Context(), r.PathValue("id"))
+	s.writeConnectResult(w, result, err)
+}
+
+func (s *Server) writeConnectResult(w http.ResponseWriter, result onboarding.VerifyResult, err error) {
+	if err != nil {
+		extra := map[string]any{"result": result}
+		if result.HostKeyMismatch != nil {
+			extra["hostKeyMismatch"] = result.HostKeyMismatch
+		}
+		s.writeLocalError(w, err, extra)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+func (s *Server) localRevoke(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	result, err := s.cfg.Onboarding.Revoke(r.Context(), id)
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"result": result})
+		return
+	}
+	// A revoked device must never keep an approval that was granted for it,
+	// and the local policy version moves so an old approval stays void.
+	if s.cfg.Control != nil {
+		if _, policyErr := s.cfg.Control.NoteDeviceChange(id); policyErr != nil {
+			s.writeLocalError(w, policyErr, map[string]any{"result": result})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+func (s *Server) localCleanupRetry(w http.ResponseWriter, r *http.Request) {
+	result, err := s.cfg.Onboarding.ReviewCleanup(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"result": result})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+type cleanupConfirmRequest struct {
+	Note string `json:"note"`
+}
+
+func (s *Server) localCleanupConfirm(w http.ResponseWriter, r *http.Request) {
+	var body cleanupConfirmRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	result, err := s.cfg.Onboarding.ConfirmManualCleanup(r.Context(), r.PathValue("id"), body.Note)
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"result": result})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result})
+}
+
+func (s *Server) localLeads(w http.ResponseWriter, _ *http.Request) {
+	leads, err := s.cfg.Onboarding.Leads()
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"leads": leads})
+}
+
+func (s *Server) localScan(w http.ResponseWriter, r *http.Request) {
+	leads, err := s.cfg.Onboarding.Scan(r.Context())
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"leads": leads})
+}
+
+func (s *Server) localLeadIgnore(w http.ResponseWriter, r *http.Request) {
+	lead, err := s.cfg.Onboarding.IgnoreLead(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lead": lead})
+}
+
+func (s *Server) localLeadUnsupported(w http.ResponseWriter, r *http.Request) {
+	var body reasonRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	lead, err := s.cfg.Onboarding.MarkLeadUnsupported(r.PathValue("id"), body.Reason)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lead": lead})
+}
+
+type adoptRequest struct {
+	Username string `json:"username"`
+}
+
+func (s *Server) localLeadAdopt(w http.ResponseWriter, r *http.Request) {
+	var body adoptRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	device, err := s.cfg.Onboarding.AdoptLead(r.PathValue("id"), body.Username)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"device": device})
+}
+
+func (s *Server) localDiscoveryStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.cfg.Onboarding.DiscoveryEnabled()})
+}
+
+type discoveryRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
+func (s *Server) localDiscoverySet(w http.ResponseWriter, r *http.Request) {
+	var body discoveryRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	s.cfg.Onboarding.SetDiscovery(body.Enabled)
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.cfg.Onboarding.DiscoveryEnabled()})
+}
+
+func (s *Server) localAudit(w http.ResponseWriter, _ *http.Request) {
+	events, err := s.cfg.Onboarding.AuditEvents(200)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+}
+
+func (s *Server) localApprovals(w http.ResponseWriter, _ *http.Request) {
+	approvals, err := s.cfg.Onboarding.Approvals()
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"approvals": approvals})
+}
+
+type localApprovalRequest struct {
+	Client   string         `json:"client"`
+	DeviceID string         `json:"deviceId"`
+	Action   string         `json:"action"`
+	Args     map[string]any `json:"args"`
+}
+
+func (s *Server) localApprovalCreate(w http.ResponseWriter, r *http.Request) {
+	var body localApprovalRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	args := body.Args
+	if args == nil {
+		args = map[string]any{}
+	}
+	args["device_id"] = body.DeviceID
+	approval, err := s.cfg.Onboarding.CreateApproval(
+		domain.ClientID(body.Client), body.DeviceID, domain.Action(body.Action), args)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"approval": approval})
+}
+
+func (s *Server) localApprove(w http.ResponseWriter, r *http.Request) {
+	s.decideLocal(w, r, true)
+}
+
+func (s *Server) localDeny(w http.ResponseWriter, r *http.Request) {
+	s.decideLocal(w, r, false)
+}
+
+// decideLocal routes a decision to the M2 gate when the approval belongs to an
+// agent client, and to the takeover manager otherwise.
+func (s *Server) decideLocal(w http.ResponseWriter, r *http.Request, approve bool) {
+	requestID := r.PathValue("id")
+	if s.cfg.Control != nil && s.cfg.Control.IsAgentApproval(requestID) {
+		var (
+			approval domain.Approval
+			err      error
+		)
+		if approve {
+			approval, err = s.cfg.Control.Approve(requestID)
+		} else {
+			approval, err = s.cfg.Control.Deny(requestID)
+		}
+		s.writeApproval(w, approval, err)
+		return
+	}
+	var (
+		approval domain.Approval
+		err      error
+	)
+	if approve {
+		approval, err = s.cfg.Onboarding.Approve(requestID)
+	} else {
+		approval, err = s.cfg.Onboarding.Deny(requestID)
+	}
+	s.writeApproval(w, approval, err)
+}
+
+func (s *Server) writeApproval(w http.ResponseWriter, approval domain.Approval, err error) {
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"approval": approval})
+}

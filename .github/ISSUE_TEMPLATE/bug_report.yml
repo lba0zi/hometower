@@ -1,0 +1,70 @@
+name: Bug report
+description: Report a problem in the HomeTower M0 demo foundation
+title: "[bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report.
+
+        Please describe the problem with synthetic demo data only.
+        Do not paste credentials, private keys, host identifiers, real device
+        logs or real network addresses. The privacy scan in this repository
+        rejects them, and a public issue is the wrong place for them.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Output of bin/hometowerd --version, or the commit you tested.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Local console (hometowerd)
+        - MCP adapter (hometower-mcp)
+        - Demo engine and approvals
+        - Audit recorder
+        - Keyring probe
+        - Web console
+        - Documentation
+        - Build, Makefile or CI
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Demo mode only. Include the exact command you ran.
+      placeholder: |
+        1. make build
+        2. make demo
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the error text. Redact anything that is not synthetic.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I ran make test and included the relevant output.
+          required: true
+        - label: My report contains no credential, private key, host identifier or real log.
+          required: true

@@ -1,0 +1,291 @@
+export type AdoptionState =
+  | "pending_verify"
+  | "pairable"
+  | "managed"
+  | "revoked"
+  | "unsupported";
+
+export type Reachability = "online" | "offline" | "unknown";
+
+/** OSFamily is the operating system family of a managed device. It decides
+ *  which fixed read-only inspection command runs against that device. */
+export type OSFamily = "linux" | "macos" | "windows" | "android";
+
+/** DeviceProtocol is the transport HomeTower uses to reach a device. */
+export type DeviceProtocol = "ssh" | "adb-tls" | "adb-tcp";
+
+export type Action =
+  | "devices_list"
+  | "device_profile"
+  | "disk_usage"
+  | "service_health";
+
+export interface Volume {
+  mount: string;
+  filesystem: string;
+  totalBytes: number;
+  usedBytes: number;
+  usedPercent: number;
+}
+
+export interface Service {
+  name: string;
+  state: string;
+  enabled: boolean;
+  detail: string;
+}
+
+export interface Grant {
+  client: string;
+  deviceId: string;
+  actions: Action[];
+  revoked: boolean;
+  revokedAt?: string;
+  remoteCleanupPending: boolean;
+}
+
+export interface Device {
+  id: string;
+  code: string;
+  hostname: string;
+  address: string;
+  platform: string;
+  adoption: AdoptionState;
+  reachability: Reachability;
+  remoteCleanupPending: boolean;
+  lastSeen: string;
+  volumes: Volume[];
+  services: Service[];
+  grants: Grant[];
+}
+
+export type Decision = "pending" | "approved" | "denied" | "canceled";
+
+export interface Approval {
+  requestId: string;
+  client: string;
+  deviceId: string;
+  action: Action;
+  normalizedArgs: string;
+  policyVersion: string;
+  createdAt: string;
+  expiresAt: string;
+  singleUse: boolean;
+  decision: Decision;
+  decidedAt?: string;
+  consumedAt?: string;
+  canceledAt?: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  time: string;
+  clientCode: string;
+  deviceCode: string;
+  action: string;
+  decision: string;
+  resultCode: string;
+  requestId?: string;
+  policyVersion: string;
+  durationMs: number;
+  note?: string;
+}
+
+export interface KeyringCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface KeyringStatus {
+  available: boolean;
+  backend: string;
+  demoOnly: boolean;
+  locked?: boolean;
+  reason: string;
+  checks: KeyringCheck[];
+}
+
+export interface Status {
+  mode: string;
+  demoOnly: boolean;
+  policyVersion: string;
+  emergencyStop: boolean;
+  keyring: KeyringStatus;
+  webBuilt: boolean;
+  deviceCount: number;
+  pendingApprovals: number;
+  networkProbing: boolean;
+  sshKeysRead: boolean;
+  externalModelCall: boolean;
+}
+
+export interface Session {
+  mode: string;
+  csrfToken: string;
+  policyVersion: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* M1: real takeover mode                                              */
+/* ------------------------------------------------------------------ */
+
+export interface OnboardDevice {
+  id: string;
+  code: string;
+  alias: string;
+  address: string;
+  port: number;
+  username: string;
+  platform?: string;
+  /* The family decides which fixed read-only command an inspection runs; the
+     protocol is the transport. Both are detected or defaulted by the backend. */
+  osFamily: OSFamily;
+  protocol: DeviceProtocol;
+  adoption: AdoptionState;
+  reachability: Reachability;
+  hostKeyAlgorithm?: string;
+  hostKeyFingerprint?: string;
+  hostKeyConfirmedAt?: string;
+  observedAlgorithm?: string;
+  observedFingerprint?: string;
+  observedAt?: string;
+  keyRef?: string;
+  publicKey?: string;
+  keyComment?: string;
+  unsupportedReason?: string;
+  remoteCleanupPending: boolean;
+  cleanupNote?: string;
+  /* How the removal of the device key from the remote account was confirmed:
+     HomeTower read the account file back (remote_verified) or an operator
+     declared a manual removal (operator_declared). */
+  cleanupVerification?: "remote_verified" | "operator_declared";
+  source: string;
+  createdAt: string;
+  updatedAt: string;
+  lastSeen?: string;
+}
+
+export interface Wizard {
+  deviceId: string;
+  code: string;
+  alias: string;
+  address: string;
+  port: number;
+  username: string;
+  osFamily: OSFamily;
+  protocol: DeviceProtocol;
+  hostKeyAlgorithm: string;
+  hostKeyFingerprint: string;
+  keyComment: string;
+  authorizedKeyLine: string;
+  installCommand: string;
+  /* The one platform specific step, for example the macOS Remote Login
+     switch. It is absent for a device that needs no preparation. */
+  setupHint?: string;
+  verifySteps: string[];
+  removalCommand: string;
+  removalMarkerHint: string;
+}
+
+export interface ProbeResult {
+  device: OnboardDevice;
+  algorithm: string;
+  fingerprint: string;
+  observedAt: string;
+}
+
+export interface HostKeyDiff {
+  expectedAlgorithm: string;
+  expectedFingerprint: string;
+  presentedAlgorithm: string;
+  presentedFingerprint: string;
+}
+
+export interface VerifyResult {
+  device: OnboardDevice;
+  online: boolean;
+  hostKeyMismatch?: HostKeyDiff;
+  message?: string;
+}
+
+export interface RevokeResult {
+  device: OnboardDevice;
+  remoteCleanupPending: boolean;
+  cleaned: boolean;
+  detail?: string;
+  voidedApprovals: number;
+  cleanupVerification?: "remote_verified" | "operator_declared";
+}
+
+/* ------------------------------------------------------------------ */
+/* M2: local agent inspection                                          */
+/* ------------------------------------------------------------------ */
+
+export interface AgentClient {
+  id: string;
+  code: string;
+  displayName: string;
+  revoked: boolean;
+  createdAt: string;
+  revokedAt?: string;
+}
+
+export interface AgentGrant {
+  clientId: string;
+  deviceId: string;
+  actions: Action[];
+  revoked: boolean;
+  policyVersion: string;
+  updatedAt: string;
+}
+
+export interface DevicePolicy {
+  deviceId: string;
+  allowedMounts: string[];
+  allowedServices: string[];
+  updatedAt: string;
+}
+
+/** What an operator action did, including whether the audit record was written. */
+export interface ActionResult {
+  policyVersion: string;
+  voidedApprovals: number;
+  cutCalls: number;
+  auditWritten: boolean;
+  auditError?: string;
+}
+
+export interface CreateClientResponse {
+  client: AgentClient;
+  token: string;
+  result: ActionResult;
+}
+
+export interface DiscoveryLead {
+  id: string;
+  hostname: string;
+  address: string;
+  port: number;
+  serviceType: string;
+  source: string;
+  state: string;
+  note?: string;
+  discoveredAt: string;
+}
+
+export interface LocalStatus {
+  mode: string;
+  demoOnly: boolean;
+  policyVersion: string;
+  emergencyStop?: boolean;
+  auditWritable?: boolean;
+  keyring: KeyringStatus;
+  webBuilt: boolean;
+  deviceCount: number;
+  pendingCleanups: number;
+  discoveryEnabled: boolean;
+  networkProbing: boolean;
+  sshKeysRead: boolean;
+  externalModelCall: boolean;
+}

@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest an improvement for HomeTower
+title: "[feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please keep the request scoped and do not include credentials, host
+        identifiers or real logs.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve
+      description: Describe the situation you are in, not the solution yet.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: If it touches authorization, approvals, audit or the MCP contract, describe the refusal path too.
+    validations:
+      required: true
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Which milestone does it belong to
+      options:
+        - M0 demo foundation (current)
+        - M1 real device takeover
+        - M2 persistence and multi user
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: This request does not assume a feature that M0 already documents as planned.
+          required: true
+        - label: My request contains no credential, private key, host identifier or real log.
+          required: true

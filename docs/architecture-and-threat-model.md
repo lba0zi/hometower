@@ -1,0 +1,297 @@
+# Architecture and threat model
+
+## Two modes, one console binary
+
+`hometowerd` serves exactly one of two modes, and the two never share a code
+path:
+
+- **demo** (the default) runs the in-memory demo engine. It does not open the
+  ledger, does not touch the system keyring, does not probe a network and
+  cannot speak SSH: the packages that do those things are not imported by
+  `internal/demo`, and a demo instance registers no local route at all.
+- **local** runs the real takeover manager against a SQLite ledger outside the
+  repository, the system keyring and, only when the operator asks for it,
+  optional local mDNS discovery.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Machine["Your machine (trust boundary)"]
+    Browser["Browser console"]
+    Daemon["hometowerd (loopback only)"]
+    Adapter["hometower-mcp (stdio)"]
+    Engine["demo engine (in memory)"]
+    Manager["onboarding manager"]
+    Ledger["SQLite ledger"]
+    Keyring["system keyring"]
+    Discovery["optional mDNS provider"]
+    Audit["redacted audit recorder"]
+  end
+
+  Client["MCP client"]
+  Device["Your device (restricted account)"]
+
+  Browser -->|"HTTP, loopback, CSRF token"| Daemon
+  Client -->|"JSON-RPC over stdio"| Adapter
+  Daemon --> Engine
+  Adapter --> Engine
+  Engine --> Audit
+  Daemon --> Manager
+  Manager --> Ledger
+  Manager --> Keyring
+  Manager --> Discovery
+  Manager --> Audit
+  Manager -->|"SSH, pinned host key"| Device
+```
+
+The demo path opens no outbound connection at all. The local path opens
+exactly three kinds of outbound connection: an SSH connection to a device the
+operator registered and confirmed, an ADB connection (`adb-tls` with pinned
+mutual TLS 1.3, or the explicitly labeled plaintext `adb-tcp` channel) to a
+confirmed Android device, and, only when discovery is switched on, one
+multicast mDNS query per supported service type.
+
+## Trust boundaries
+
+| Boundary | Inside | Outside | Control |
+| --- | --- | --- | --- |
+| Machine | hometowerd, hometower-mcp, console, ledger, keyring | other users, remote hosts | loopback only console, no system service, no root |
+| Loopback socket | the console API | any process on the machine | loopback bind, Host check, exact Origin check, no CORS, session token on mutating calls |
+| Ledger | device records, leads, redacted audit events, approvals | credentials | the ledger has no column for a private key; a device row holds a keyRef and the public key |
+| Keyring | per device Ed25519 SSH keys and per-device RSA-2048 ADB keys | everything else | OS keyring only; no plaintext fallback, ever; `~/.android/adbkey` and `~/.ssh` are never read or written |
+| SSH transport | one pinned connection to one confirmed device | the network | host key pinning, per device key, read-only probe command |
+| adb-tls transport | one pinned connection to one confirmed Android 11+ device | the network | server X.509 certificate SHA-256 pinning, mutual TLS 1.3, per-device client certificate, no system `adb` daemon |
+| adb-tcp transport | legacy Android TV / projector ADB over TCP :5555 | the LAN | **explicit plaintext channel**: RSA `AUTH` handshake only, suitable only on a trusted local network, labeled as plaintext everywhere |
+| MCP stdio | the adapter and its parent client | other clients | one identity per process, fixed tool set, no management method |
+
+## Demo and real execution are separated in code
+
+`internal/demo` is the only implementation of the tool semantics. It has no
+transport, no SSH client, no file access outside its embedded fixture and no
+socket. The real takeover lives in `internal/onboarding`, `internal/store`,
+`internal/sshkey`, `internal/sshclient`, `internal/adbclient` and
+`internal/discovery`, and none of them is reachable from a demo instance: the
+demo server does not register a single `/api/local` route, and an acceptance
+test asserts that `internal/demo` imports none of those packages.
+
+## MCP does not escalate privileges
+
+The adapter exposes exactly four read-only tools and adds no capability of its
+own:
+
+- Every call is evaluated by the demo engine under the identity the process was
+  started with.
+- A device without a grant is not even visible in `devices_list`.
+- An action outside the grant is refused, even if the device is visible.
+- `service_health` requires a one-time approval bound to the request ID, the
+  client, the device, the action, the normalized arguments and the policy
+  version. A consumed approval cannot be replayed.
+- The adapter has no method that changes anything: it implements only
+  `initialize`, `notifications/initialized`, `ping`, `tools/list` and
+  `tools/call`. Every other method is refused with method not found.
+
+M1 does not change this: the adapter still talks to the demo engine only.
+
+## M2: per client credentials and the fixed inspection executor
+
+In M2 the adapter can run in `--mode local`. It then holds no policy of its
+own: it forwards each call to `POST /api/agent/call` on the loopback console
+and presents a client credential.
+
+- **Identity is the token hash.** `internal/store` keeps only the SHA-256 hash
+  of a high entropy token. The plaintext token exists once, in the response
+  that created the client, and is never stored, logged or audited. A display
+  name never takes part in authentication.
+- **The two channels are separated by construction.** The agent endpoint
+  requires the client credential and never accepts the management session
+  token; every `/api/local` route refuses a request that carries a client
+  credential with `403`.
+- **Grants are per client and per device.** A device without a grant is
+  invisible and unusable; an action outside the grant is refused even when the
+  device is visible.
+- **Whitelists come first.** A mount point or a service identifier must be on
+  the preset whitelist of the device before an approval is opened and before
+  any connection is made.
+- **The executor is fixed.** `internal/executor` runs exactly two commands,
+  `env LC_ALL=C df -B1 -P` and one `env LC_ALL=C systemctl show` with a fixed
+  property list. The forced C locale keeps the parsed shape independent of the
+  locale of the managed device. The only
+  variable part is a service identifier that passed a strict character
+  whitelist and the preset enumeration. Every remote answer is bounded,
+  parsed strictly and sanitized before it leaves the package.
+- **Every connection is pinned.** The executor only dials through
+  `sshclient.Dial` with the confirmed host key and the per device key from the
+  system keyring; there is no plaintext fallback and no way to skip the
+  fingerprint check.
+
+## M2: fail closed on the audit, never on the stop
+
+The audit sink is checked before a call is allowed to reach a managed device:
+`store.AuditWritable` performs a real write, so a read only ledger, a full
+disk or an injected fault is detected. When it fails:
+
+- every new tool call is refused with `audit_unavailable` and nothing runs on
+  the managed device;
+- the emergency stop, a client revocation, a grant revocation and a device
+  revocation still take effect, and their result says that the audit record
+  could not be written.
+
+## M2: the emergency stop cuts running connections
+
+Engaging the emergency stop, in this order: blocks every new call, voids every
+pending and every not yet consumed approval, and cancels and closes every
+controlled SSH connection that is currently running. A call that was cut off
+cannot be confirmed, so it is answered and audited as `status_unknown`.
+Releasing the stop never resurrects a voided approval. Revocation stays
+available while the stop is engaged.
+
+## P3: Android managed devices (Wireless ADB)
+
+Android support is implemented as a pure-Go ADB client in `internal/adbclient`
+using only the Go standard library: packet framing (`CNXN`, `AUTH`, `OPEN`,
+`OKAY`, `WRTE`, `CLSE`, `STLS`), the 524-byte AOSP RSA public key encoding and
+RSA PKCS#1 v1.5 SHA-1 `AUTH` token signing. HomeTower never spawns the system
+`adb` daemon and never touches `~/.android/adbkey`, and every device gets its
+own isolated RSA-2048 key pair and self-signed client certificate stored only
+in the OS keyring under `keyring.DeviceRef(deviceID)`.
+
+- **adb-tls (Android 11+).** `ProbeTLS` performs STLS and observes the server
+  certificate SHA-256 fingerprint without authenticating. `DialTLS` pins that
+  certificate on every later connection, presents the per-device TLS 1.3
+  client certificate and completes `CNXN`. A rotated certificate aborts with
+  the structured mismatch diff and never overwrites the binding.
+- **adb-tcp (legacy Android TV / projector :5555).** `ProbeTCP` verifies TCP
+  reachability and returns `adb-tcp-plaintext` / `PLAINTEXT-LAN-ONLY`.
+  `DialTCP` signs the `AUTH_TOKEN` with the per-device RSA key (PKCS#1 v1.5
+  SHA-1 as required by ADB) and offers the AOSP public key when the device
+  asks for first-time trust. **This channel is unencrypted and suitable only
+  on a trusted local network**: the protocol, wizard, device card and API
+  label it explicitly as plaintext, and it must not be used across an
+  untrusted network.
+- **Fixed read-only inspection.** `disk_usage` runs Toybox `df -k` and reads
+  1024-byte blocks into bytes; `service_health` validates the identifier and
+  runs `dumpsys activity services <name>`, parsing active / inactive /
+  unknown from bounded, untrusted output. Mount whitelists use the POSIX
+  path rule. The same per-client isolation, one-time approvals, replay denial,
+  fail-closed audit and emergency stop cut-off (closing the live ADB
+  connection and returning `status_unknown`) apply to Android.
+- **Revocation limitation.** Android offers no protocol for a client to
+  delete its own ADB authorization from the device. Revoke therefore deletes
+  the local keyring key immediately and voids approvals, but the device stays
+  `remoteCleanupPending` with an honest note until the operator revokes the
+  host in Android Developer Options and confirms the cleanup, which is
+  recorded as `operator_declared` and never as `remote_verified`.
+- **Verification status.** Verified against isolated loopback ADB mock
+  servers only; real Android phone, TV and projector hardware is pending.
+
+## SSH host key pinning against man-in-the-middle attacks
+
+This is the control M1 ships:
+
+1. **Probe.** `sshclient.Probe` performs the key exchange and returns the
+   presented algorithm and its SHA-256 fingerprint. The handshake is aborted
+   from the host key callback, so no username and no credential is ever sent to
+   a host the operator has not confirmed.
+2. **Confirmation.** The operator compares the fingerprint out of band and
+   confirms it. The confirmed value must be exactly the one the last probe
+   observed, so a binding can never be created for a key HomeTower has not seen.
+   Only then does the device become pairable and get its own Ed25519 key.
+3. **Every later connection** compares the presented key with the binding. A
+   mismatch aborts the connection before authentication, returns the structured
+   difference (expected and presented algorithm and fingerprint) and **never**
+   overwrites the binding. An explicit new probe and confirmation is required.
+4. **Endpoint change.** Changing the address or the port drops the binding and
+   returns the device to `pending_verify`. Trust is never carried over from
+   the old endpoint.
+
+## Per device keys, never the operator's keys
+
+Every device gets its own Ed25519 key pair, generated at runtime and stored in
+the system keyring under `hometower:device:<id>`. HomeTower never reads, imports or
+derives anything from the operator's own `~/.ssh` keys.
+
+The public half is installed with a restricted option prefix
+(`restrict,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty`)
+and a unique marker comment, so the line can be installed precisely and removed
+precisely. A cleanup removes only a line whose key material is byte for byte
+the device key; every other line of the account file is preserved.
+
+## Offline revocation and remote cleanup pending
+
+Revocation is ordered so that a failure can never leave local access open:
+
+1. The device is marked `revoked` and every pending or unused approval is
+   voided. This happens before any network work.
+2. HomeTower then tries to remove exactly the device key from the remote
+   `authorized_keys`.
+3. Only a confirmed removal deletes the local credential and clears
+   `remoteCleanupPending`.
+4. If the device is unreachable, the keyring is locked or the remote file
+   cannot be read or rewritten, the device stays **remote cleanup pending**.
+   The console shows the manual removal command, and local access stays refused
+   even after the device comes back. The pending state is cleared only by the
+   review action that confirms the removal, or by an explicit, audited operator
+   confirmation of a manual removal.
+
+## Same account isolation limitation
+
+Clients are isolated by identity, not by operating system account. Two MCP
+clients that run as the same user on the same machine can both reach the
+loopback console and can both read the demo fixture. The identity is selected
+with a flag, so it is a fixture, not authentication. Treat the user account as
+the trust boundary and do not run untrusted code on the machine.
+
+## Threats and mitigations
+
+| Threat | Mitigation | Status |
+| --- | --- | --- |
+| Binding the console to a routable interface | `ValidateLoopbackAddr` refuses non loopback addresses, and `Serve` re-checks the listener | Implemented and tested |
+| DNS rebinding | The Host header must be a loopback host | Implemented and tested |
+| Cross site request forgery from a browser | Origin check, no CORS header, session token on mutating calls, JSON content type | Implemented and tested |
+| Credential leakage into logs | The audit record has no field for commands, output, keys, paths or addresses; free text is sanitized | Implemented and tested |
+| Private key material in the ledger | The ledger stores a keyRef and the public key only; a test reads the raw ledger file and asserts no key material | Implemented and tested |
+| Silent trust of a host key | Probe never authenticates; binding requires an explicit confirmation of the observed fingerprint | Implemented and tested |
+| Man in the middle on a later connection | Pinned host key, connection aborted on mismatch, binding never overwritten | Implemented and tested |
+| Trust carried over from an old address | A changed address or port drops the binding | Implemented and tested |
+| Plaintext credential storage | Secret Service only; `ErrKeyringUnavailable` and `ErrKeyringLocked` block every takeover action, with no file fallback | Implemented and tested |
+| Deleting an unrelated key during cleanup | Only a line whose key material equals the device key is removed | Implemented and tested |
+| Access surviving a failed revocation | The device is revoked and approvals are voided before any network work; a revoked device refuses every connection | Implemented and tested |
+| Replaying an approval | Single use approvals, bound to normalized arguments | Implemented and tested |
+| An approval outliving the authorization it was granted under | Revoking voids every pending and unused approval; a policy version change voids an approval created under the old policy | Implemented and tested |
+| An MCP client escalating to an operator action | The adapter exposes no management method | Implemented and tested |
+| A page on another loopback port reaching the console | The Origin must match the request Host exactly | Implemented and tested |
+| Reading the user SSH keys | No code path reads them; the demo path has no file access at all | Implemented by construction |
+| Accidental LAN scanning | Discovery is off by default, refuses to scan until switched on, and is unreachable in demo mode | Implemented and tested |
+| A client credential calling a management endpoint | `/api/local` refuses any request that carries a client credential; the agent endpoint never accepts the management session token | Implemented and tested |
+| A stolen or reused client token | Only the SHA-256 hash is stored; a revoked credential is refused with 403; the plaintext token is never written anywhere | Implemented and tested |
+| A client reading a device it was not granted | Grants are per client and per device; an ungranted device is invisible and every call against it is refused before any connection | Implemented and tested |
+| A client querying an arbitrary path or unit | The preset whitelist is checked before an approval is opened and before any connection; the service identifier must also pass a strict character whitelist | Implemented and tested |
+| A huge or hostile remote answer | The output of one command is bounded, parsed strictly and sanitized; an address glued to other text is redacted too | Implemented and tested |
+| An approval replayed concurrently | The approval is consumed by a conditional update, so at most one caller can win | Implemented and tested |
+| An approval surviving a restart | Every leftover approval is canceled when the gate starts | Implemented and tested |
+| A call running without an audit record | The audit sink is probed with a real write before the call is allowed; a failure refuses the call | Implemented and tested |
+| A running call surviving the emergency stop | The stop cancels the context and closes the connection of every running call (SSH or ADB); the answer is `status_unknown` | Implemented and tested |
+| Android device key leaking into the ledger or a shared key | Per-device RSA-2048 key stored only in the OS keyring and never in SQLite; `~/.android/adbkey` and the system `adb` daemon are never used | Implemented and tested |
+| Man in the middle on adb-tls | Server certificate SHA-256 pinning and mutual TLS 1.3 with the per-device client certificate | Implemented and tested against an isolated mock |
+| Plaintext adb-tcp channel | Explicit `PLAINTEXT-LAN-ONLY` observation, prominent wizard and UI warnings, POSIX whitelist and approval gates; residual risk is accepted only on trusted LANs such as Android TV / projectors | Implemented and labelled; hardware pending |
+| Android ADB authorization surviving revocation | Local key deleted and approvals voided immediately; device stays `remoteCleanupPending` until an operator confirms the on-device revocation as `operator_declared` | Implemented and tested |
+
+## Threats not yet addressed
+
+- No authentication on the local console.
+- The ledger is not encrypted at rest; it holds no credential, but it does hold
+  device addresses and host key fingerprints.
+- No protection against a malicious process running as the same user.
+- A remote account whose shell refuses the three fixed commands cannot be
+  verified or cleaned up automatically.
+- `adb-tcp` is unencrypted: anyone on the same untrusted LAN path can observe
+  or tamper with the plaintext ADB session, so it is deliberately limited to
+  trusted local networks such as Android TV and projectors and is labeled as
+  plaintext. `adb-tls` pins the server certificate on every connection after
+  the operator confirms the observed fingerprint.
+- Android never lets a client delete its own ADB authorization remotely, so
+  revocation relies on the operator revoking the host in Developer Options
+  and confirming the cleanup as `operator_declared`.
+- Android support has only been verified against isolated loopback ADB mock
+  servers; real Android phones, TVs and projectors are pending.

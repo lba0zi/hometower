@@ -1,0 +1,6 @@
+# pnpm settings for the HomeTower console.
+# esbuild is the only dependency that needs a build script; every other
+# dependency is plain JavaScript or TypeScript. pnpm refuses to run a build
+# script that is not listed here.
+allowBuilds:
+  esbuild: true

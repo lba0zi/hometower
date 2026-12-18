@@ -1,0 +1,157 @@
+// Package domain holds the core HomeTower domain model: devices, client
+// grants, one-time approvals and redacted audit events.
+//
+// The model is deliberately transport agnostic. The demo engine, the loopback
+// web server and the MCP stdio adapter all speak in these types, which keeps
+// the authorization rules in one place.
+package domain
+
+import "time"
+
+// AdoptionState describes how far a device has been taken over by HomeTower.
+type AdoptionState string
+
+const (
+	// AdoptionPendingVerify means the device was seen but its host identity
+	// has not been verified yet. No tool may run against it.
+	AdoptionPendingVerify AdoptionState = "pending_verify"
+	// AdoptionPairable means the device is known and can be paired, but no
+	// client grant exists yet.
+	AdoptionPairable AdoptionState = "pairable"
+	// AdoptionManaged means the device is adopted and may serve read-only
+	// tools to clients that hold a grant.
+	AdoptionManaged AdoptionState = "managed"
+	// AdoptionRevoked means the takeover was revoked. No tool may run.
+	AdoptionRevoked AdoptionState = "revoked"
+	// AdoptionUnsupported means the platform or protocol is not supported.
+	AdoptionUnsupported AdoptionState = "unsupported"
+)
+
+// Valid reports whether s is one of the known adoption states.
+func (s AdoptionState) Valid() bool {
+	switch s {
+	case AdoptionPendingVerify, AdoptionPairable, AdoptionManaged, AdoptionRevoked, AdoptionUnsupported:
+		return true
+	default:
+		return false
+	}
+}
+
+// Executable reports whether a device in this state may serve tool calls.
+func (s AdoptionState) Executable() bool { return s == AdoptionManaged }
+
+// Reachability describes whether HomeTower can currently reach a device.
+type Reachability string
+
+const (
+	ReachabilityOnline  Reachability = "online"
+	ReachabilityOffline Reachability = "offline"
+	ReachabilityUnknown Reachability = "unknown"
+)
+
+// Valid reports whether r is one of the known reachability states.
+func (r Reachability) Valid() bool {
+	switch r {
+	case ReachabilityOnline, ReachabilityOffline, ReachabilityUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Action is a fixed, read-only tool contract exposed over MCP.
+type Action string
+
+const (
+	ActionDevicesList   Action = "devices_list"
+	ActionDeviceProfile Action = "device_profile"
+	ActionDiskUsage     Action = "disk_usage"
+	ActionServiceHealth Action = "service_health"
+)
+
+// Actions lists every action in a stable order.
+func Actions() []Action {
+	return []Action{ActionDevicesList, ActionDeviceProfile, ActionDiskUsage, ActionServiceHealth}
+}
+
+// Known reports whether a is one of the four fixed tool contracts.
+func (a Action) Known() bool {
+	switch a {
+	case ActionDevicesList, ActionDeviceProfile, ActionDiskUsage, ActionServiceHealth:
+		return true
+	default:
+		return false
+	}
+}
+
+// RequiresApproval reports whether a call must be covered by a one-time
+// approval before it may run.
+func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
+
+// ReadOnly reports whether the action only reads state. All four M0 contracts
+// are read-only; HomeTower never exposes a mutating tool.
+func (a Action) ReadOnly() bool { return a.Known() }
+
+// Volume is a filesystem summary reported by disk_usage.
+type Volume struct {
+	Mount       string `json:"mount"`
+	Filesystem  string `json:"filesystem"`
+	TotalBytes  int64  `json:"totalBytes"`
+	UsedBytes   int64  `json:"usedBytes"`
+	UsedPercent int    `json:"usedPercent"`
+}
+
+// Service is a unit summary reported by service_health.
+type Service struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Enabled bool   `json:"enabled"`
+	Detail  string `json:"detail"`
+}
+
+// Device is a device known to HomeTower.
+//
+// Code is the pseudonymous identifier used in the UI and in audit records;
+// Address is only ever a documentation address in demo mode and is never
+// written to the audit log.
+type Device struct {
+	ID                   string        `json:"id"`
+	Code                 string        `json:"code"`
+	Hostname             string        `json:"hostname"`
+	Address              string        `json:"address"`
+	Platform             string        `json:"platform"`
+	Adoption             AdoptionState `json:"adoption"`
+	Reachability         Reachability  `json:"reachability"`
+	RemoteCleanupPending bool          `json:"remoteCleanupPending"`
+	LastSeen             time.Time     `json:"lastSeen"`
+	Volumes              []Volume      `json:"volumes"`
+	Services             []Service     `json:"services"`
+}
+
+// Clone returns a deep copy so callers cannot mutate engine state.
+func (d Device) Clone() Device {
+	out := d
+	out.Volumes = append([]Volume(nil), d.Volumes...)
+	out.Services = append([]Service(nil), d.Services...)
+	return out
+}
+
+// VolumeByMount returns the volume mounted at mount.
+func (d Device) VolumeByMount(mount string) (Volume, bool) {
+	for _, v := range d.Volumes {
+		if v.Mount == mount {
+			return v, true
+		}
+	}
+	return Volume{}, false
+}
+
+// ServiceByName returns the service called name.
+func (d Device) ServiceByName(name string) (Service, bool) {
+	for _, s := range d.Services {
+		if s.Name == name {
+			return s, true
+		}
+	}
+	return Service{}, false
+}
