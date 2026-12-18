@@ -176,6 +176,39 @@ func TestKeyboardInteractiveOnlyAnswersPasswordPrompts(t *testing.T) {
 	}
 }
 
+func TestRound3KeyboardInteractiveStrictPasswordPromptAllowlist(t *testing.T) {
+	const password = "One-Time-Pass-42"
+	allowed := []string{
+		"Password:", "Password: ", "Enter password:", "ssh password:",
+		"Login password:", "System password:", "User password:",
+		"Passphrase:", "Enter passphrase:",
+		"alice's password:", "alice@host.example's password:",
+		"ALICE@HOST.EXAMPLE'S PASSWORD :",
+	}
+	for _, prompt := range allowed {
+		srv, host, port := startKeyboardServer(t, password, testssh.Options{
+			KeyboardQuestions: []string{prompt}, KeyboardEchos: []bool{false},
+		})
+		if err := dialPassword(t, srv, host, port, password); err != nil {
+			t.Fatalf("allowed password prompt %q must be accepted: %v", prompt, err)
+		}
+	}
+	refused := []string{
+		"One-time password:", "New password:", "Retype new password:",
+		"Password or PIN:", "Verification code:", "OTP:",
+		"One-time password token:", "Authenticator code:", "2FA code:",
+		"Password token:", "Enter your password:", "Passphrase again:",
+	}
+	for _, prompt := range refused {
+		srv, host, port := startKeyboardServer(t, password, testssh.Options{
+			KeyboardQuestions: []string{prompt}, KeyboardEchos: []bool{false},
+		})
+		if err := dialPassword(t, srv, host, port, password); err == nil {
+			t.Fatalf("non-password prompt %q must be refused without sending the password", prompt)
+		}
+	}
+}
+
 func TestSilentChannelOpenRespectsContextTimeout(t *testing.T) {
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

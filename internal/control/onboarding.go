@@ -224,7 +224,7 @@ func (m *Manager) onboardingCallLocked(client domain.Client, action domain.Actio
 		}
 		alias := strings.TrimSpace(stringArg(args, "suggested_alias"))
 		if alias == "" {
-			alias = redactedText(lead.DeviceName)
+			alias = audit.SanitizeDiscoveryLabel(lead.DeviceName)
 		}
 		if alias == "" {
 			return deny(domain.ResultDeniedInvalidArgument, domain.AuditDecisionDenied,
@@ -236,7 +236,7 @@ func (m *Manager) onboardingCallLocked(client domain.Client, action domain.Actio
 			ClientName:        clientDisplayName(client),
 			LeadID:            lead.ID,
 			LeadRef:           leadRef,
-			DeviceName:        redactedText(lead.DeviceName),
+			DeviceName:        audit.SanitizeDiscoveryLabel(lead.DeviceName),
 			Vendor:            redactedText(lead.Vendor),
 			DeviceKind:        redactedText(lead.DeviceKind),
 			OSHint:            lead.OSHint,
@@ -280,7 +280,7 @@ func (m *Manager) onboardingCallLocked(client domain.Client, action domain.Actio
 		// holds the discovery-read permission. A request-only client gets the
 		// minimal proposal receipt and nothing about the discovered device.
 		if client.AllowDiscoveryRead {
-			receipt["device_name"] = redactedText(lead.DeviceName)
+			receipt["device_name"] = audit.SanitizeDiscoveryLabel(lead.DeviceName)
 			receipt["os_hint"] = string(proposal.OSHint)
 			receipt["protocol_hint"] = string(proposal.ProtocolHint)
 			receipt["next_step"] = "Ask the operator to confirm this onboarding proposal in the local HomeTower Console; nothing connects to the device before confirmation."
@@ -491,7 +491,7 @@ func safeServices(lead domain.DiscoveryLead) []string {
 func (m *Manager) projectedLeadEntryLocked(client domain.Client, lead domain.DiscoveryLead, status string, now time.Time) map[string]any {
 	return map[string]any{
 		"lead_ref":          m.issueLeadRefLocked(client.ID, lead.ID, now),
-		"device_name":       redactedText(lead.DeviceName),
+		"device_name":       audit.SanitizeDiscoveryLabel(lead.DeviceName),
 		"vendor":            redactedText(lead.Vendor),
 		"device_kind":       redactedText(lead.DeviceKind),
 		"os_hint":           string(lead.OSHint),
@@ -551,8 +551,9 @@ func (m *Manager) guideLocked(client domain.Client, args map[string]any, now tim
 		partial := make([]domain.DiscoveryLead, 0, 4)
 		for _, lead := range leads {
 			// Match only the already-projected agent-safe display name, never
-			// a raw hostname that may carry personal text.
-			name := strings.ToLower(redactedText(lead.DeviceName))
+			// a raw hostname that may carry personal text. A path-bearing
+			// label is replaced as a whole by the neutral label first.
+			name := strings.ToLower(audit.SanitizeDiscoveryLabel(lead.DeviceName))
 			switch {
 			case name != "" && name == query:
 				exact = append(exact, lead)
@@ -572,7 +573,7 @@ func (m *Manager) guideLocked(client domain.Client, args map[string]any, now tim
 				refs = append(refs, ref)
 				candidates = append(candidates, map[string]any{
 					"lead_ref":    ref,
-					"device_name": redactedText(lead.DeviceName),
+					"device_name": audit.SanitizeDiscoveryLabel(lead.DeviceName),
 					"vendor":      redactedText(lead.Vendor),
 					"os_hint":     string(lead.OSHint),
 					"device_kind": redactedText(lead.DeviceKind),
@@ -603,7 +604,7 @@ func (m *Manager) guideLocked(client domain.Client, args map[string]any, now tim
 			}
 		}
 		return buildOnboardingGuide(
-			redactedText(chosen.DeviceName),
+			audit.SanitizeDiscoveryLabel(chosen.DeviceName),
 			redactedText(chosen.Vendor),
 			osHint,
 			protocol,

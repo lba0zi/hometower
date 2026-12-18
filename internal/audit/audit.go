@@ -30,12 +30,13 @@ var (
 	secretValueRe = regexp.MustCompile(`(?i)\b(?:pass(?:word|phrase)?|secret|token|api[_-]?key|authorization|credential)\b\s*[:=]\s*\S+`)
 	fingerprintRe = regexp.MustCompile(`(?i)\b(?:SHA256|SHA1|MD5):[A-Za-z0-9+/=_.:-]{4,}`)
 	// A personal path prefix redacts the rest of the label or path segment,
-	// including words after a space, so a name after /home, /Users, /Volumes
-	// or C:\Users can never survive as a trailing word.
-	personalPathRe = regexp.MustCompile(`(?i)(?:/(?:home|Users|Volumes|root)/|[a-z]:\\users\\|\\\\[^\\\s]+\\users\\)[^\s"',;)]*(?:\s+[^/\[\]\s"',;)]+)*`)
-	homePathRe     = regexp.MustCompile(`/(?:home|Users|root|Volumes)/[^\s"',;)]+`)
-	otherPathRe    = regexp.MustCompile(`/(?:srv|mnt|var|etc|data|opt|boot|usr|storage|sdcard)/[^\s"',;)]+`)
-	winPathRe      = regexp.MustCompile(`(?i)(?:[a-z]:|\\\\[a-z0-9._-]+)[\\/][^\s"']+`)
+	// including words after a space and nested slash components, so a name
+	// after /home, /Users, /Volumes or C:\Users, including an apostrophe or
+	// a trailing /Private/Journal segment, can never survive.
+	personalPathRe = regexp.MustCompile(`(?i)(?:/(?:home|Users|Volumes|root)/|[a-z]:\\users\\|\\\\[^\\\s]+\\users\\)[^\s",;)\]]*(?:\s+[^\s/",;)\]][^\s",;)\]]*)*`)
+	homePathRe     = regexp.MustCompile(`/(?:home|Users|root|Volumes)/[^\s",;)\]]+`)
+	otherPathRe    = regexp.MustCompile(`/(?:srv|mnt|var|etc|data|opt|boot|usr|storage|sdcard|media|tmp|proc|private)/[^\s",;)\]]*(?:\s+[^\s/",;)\]][^\s",;)\]]*)*`)
+	winPathRe      = regexp.MustCompile(`(?i)(?:[a-z]:|\\\\[a-z0-9._-]+)[\\/][^\s",;)\]]+(?:\s+[^\s/",;)\]][^\s",;)\]]*)*`)
 	userAtHostRe   = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\b`)
 	macRe          = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}[:-]){2,5}[0-9a-f]{2}\b`)
 	// The address pattern deliberately carries no word boundary: an address
@@ -45,6 +46,45 @@ var (
 	ipv6Re      = regexp.MustCompile(`(?i)(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}`)
 	longTokenRe = regexp.MustCompile(`\b[A-Za-z0-9+/=_-]{40,}\b`)
 )
+
+const (
+	// NeutralDiscoveryLabel is the single safe label used for a discovery
+	// device name that carries any path-like fragment.
+	NeutralDiscoveryLabel = "LAN device"
+)
+
+var (
+	discoveryUnixPathRe     = regexp.MustCompile(`/(?:[^/\s"'()\[\]{},;]+/)+`)
+	discoveryKnownRootRe    = regexp.MustCompile(`(?i)(^|[\s"'(\[=:,;{])/(?:home|Users|Volumes|root|media|data|srv|mnt|var|etc|opt|tmp|storage|sdcard|usr|proc|boot|Library|System|private)(?:/|$|[\s"')\]}:,;])`)
+	discoveryRelativePathRe = regexp.MustCompile(`(^|[\s"'(\[=:,;{])(?:~|\.\.?)/`)
+	discoveryWindowsPathRe  = regexp.MustCompile(`(?i)(^|[\s"'(\[=:,;{])[a-z]:[\\/]`)
+	discoveryUNCPathRe      = regexp.MustCompile(`\\\\[^\\\s]+\\`)
+)
+
+// ContainsPath reports whether a free-text label carries any Unix, relative,
+// Windows drive or UNC path-like fragment, including nested path components
+// with spaces or apostrophes.
+func ContainsPath(value string) bool {
+	if value == "" {
+		return false
+	}
+	return discoveryUnixPathRe.MatchString(value) ||
+		discoveryKnownRootRe.MatchString(value) ||
+		discoveryRelativePathRe.MatchString(value) ||
+		discoveryWindowsPathRe.MatchString(value) ||
+		discoveryUNCPathRe.MatchString(value)
+}
+
+// SanitizeDiscoveryLabel returns a neutral safe label for a discovery device
+// name that contains any path-like fragment and otherwise sanitizes it as
+// free text. The whole label is replaced so no partial path fragment or
+// personal name survives.
+func SanitizeDiscoveryLabel(value string) string {
+	if ContainsPath(value) {
+		return NeutralDiscoveryLabel
+	}
+	return SanitizeText(value)
+}
 
 // redactIPv6Candidate replaces a colon-hex candidate only when it really is a
 // valid IPv6 address. This keeps ordinary clock times such as 12:15:00 while

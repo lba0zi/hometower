@@ -178,6 +178,13 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 	case domain.AdoptionRevoked, domain.AdoptionUnsupported:
 		return Wizard{}, fmt.Errorf("%w: a %s device cannot be bound", ErrInvalidState, device.Adoption)
 	}
+	lease, err := m.newInstallLease(id, ctx)
+	if err != nil {
+		m.audit("host_key_confirm", &device, domain.AuditDecisionBlocked, domain.ResultError,
+			"host key confirmation refused: another install or device mutation is in flight for this device")
+		return Wizard{}, err
+	}
+	defer lease.finish()
 	if device.ObservedFingerprint == "" {
 		return Wizard{}, ErrNotObserved
 	}
@@ -589,6 +596,22 @@ func (m *Manager) deleteCredential(ctx context.Context, device domain.OnboardDev
 	return nil
 }
 
+const approvalCleanupPendingNote = "local authorization is revoked, but open approvals could not be canceled because the ledger write failed; local access stays refused and approval cleanup stays pending"
+
+// retryRevokedApprovalCleanupLocked cancels any remaining open approvals or
+// pending proposals bound to a revoked device. The caller holds m.mu.
+func (m *Manager) retryRevokedApprovalCleanupLocked(device *domain.OnboardDevice, now time.Time) error {
+	if device == nil || device.Adoption != domain.AdoptionRevoked {
+		return nil
+	}
+	if _, _, err := m.store.CancelDeviceApprovalsAndProposals(device.ID, now); err != nil {
+		device.CleanupNote = approvalCleanupPendingNote
+		_ = m.save(*device)
+		return err
+	}
+	return nil
+}
+
 // Revoke removes the local authorization of a device immediately and then
 // tries to remove exactly the device key from the remote account.
 //
@@ -604,6 +627,11 @@ func (m *Manager) Revoke(ctx context.Context, id string) (RevokeResult, error) {
 	}
 	if device.Adoption == domain.AdoptionRevoked {
 		pending := device.RemoteCleanupPending
+		if err := m.retryRevokedApprovalCleanupLocked(&device, m.clock()); err != nil {
+			m.mu.Unlock()
+			return RevokeResult{Device: device, RemoteCleanupPending: pending, Detail: device.CleanupNote}, err
+		}
+		pending = device.RemoteCleanupPending
 		m.mu.Unlock()
 		return RevokeResult{Device: device, RemoteCleanupPending: pending, Detail: "already revoked"}, nil
 	}
@@ -613,8 +641,10 @@ func (m *Manager) Revoke(ctx context.Context, id string) (RevokeResult, error) {
 	device.CleanupNote = "remote cleanup has not been confirmed yet"
 	now := m.clock()
 	device.UpdatedAt = now
-	voided, err := m.store.SaveDeviceAndCancelApprovals(device, now)
-	if err != nil {
+	// Persist the durable local denial first in its own transaction. A
+	// downstream approval-cleanup fault can then never roll the device back
+	// to managed, so every subsequent call stays refused.
+	if err := m.store.SaveDevice(device); err != nil {
 		m.mu.Unlock()
 		if current, loadErr := m.store.Device(id); loadErr == nil {
 			device = current
@@ -627,6 +657,21 @@ func (m *Manager) Revoke(ctx context.Context, id string) (RevokeResult, error) {
 	// cancelled and awaited below, or it will load the revoked device and
 	// refuse to start.
 	leases := m.beginRevokeInstalls(device.ID)
+	voided, _, cancelErr := m.store.CancelDeviceApprovalsAndProposals(device.ID, now)
+	if cancelErr != nil {
+		device.CleanupNote = approvalCleanupPendingNote
+		saveErr := m.save(device)
+		m.mu.Unlock()
+		defer m.endRevokeInstalls(device.ID)
+		waitInstallLeases(leases)
+		auditErr := m.audit("device_revoke", &device, domain.AuditDecisionBlocked, domain.ResultError,
+			"local authorization revoked, but open approvals could not be canceled; local access stays refused and approval cleanup stays pending")
+		resultErr := combineAuditErr(cancelErr, auditErr)
+		if saveErr != nil {
+			resultErr = fmt.Errorf("%w (saving the cleanup note also failed: %v)", resultErr, saveErr)
+		}
+		return RevokeResult{Device: device, RemoteCleanupPending: true, Detail: device.CleanupNote}, resultErr
+	}
 	m.mu.Unlock()
 	defer m.endRevokeInstalls(device.ID)
 
@@ -747,6 +792,9 @@ func (m *Manager) ReviewCleanup(ctx context.Context, id string) (RevokeResult, e
 	if device.Adoption != domain.AdoptionRevoked {
 		return RevokeResult{Device: device}, fmt.Errorf("%w: only a revoked device has a cleanup to review", ErrInvalidState)
 	}
+	if err := m.retryRevokedApprovalCleanupLocked(&device, m.clock()); err != nil {
+		return RevokeResult{Device: device, RemoteCleanupPending: device.RemoteCleanupPending, Detail: device.CleanupNote}, err
+	}
 	if !device.RemoteCleanupPending {
 		return RevokeResult{
 			Device:              device,
@@ -825,6 +873,9 @@ func (m *Manager) ConfirmManualCleanup(ctx context.Context, id, note string) (Re
 	}
 	if device.Adoption != domain.AdoptionRevoked {
 		return RevokeResult{Device: device}, fmt.Errorf("%w: only a revoked device has a cleanup to confirm", ErrInvalidState)
+	}
+	if err := m.retryRevokedApprovalCleanupLocked(&device, m.clock()); err != nil {
+		return RevokeResult{Device: device, RemoteCleanupPending: device.RemoteCleanupPending, Detail: device.CleanupNote}, err
 	}
 	if !device.RemoteCleanupPending {
 		return RevokeResult{

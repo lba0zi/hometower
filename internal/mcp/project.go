@@ -106,7 +106,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 			devices := make([]any, 0, len(items))
 			for _, item := range items {
 				if entry, ok := item.(map[string]any); ok {
-					devices = append(devices, projectDeviceEntry(entry))
+					devices = append(devices, projectDeviceListEntry(entry))
 				}
 			}
 			out["devices"] = devices
@@ -115,7 +115,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 	case domain.ActionDeviceProfile:
 		out := map[string]any{}
 		if entry, ok := mapField(data, "device"); ok {
-			out["device"] = projectDeviceEntry(entry)
+			out["device"] = projectDeviceProfileEntry(entry)
 		}
 		return out
 	case domain.ActionDiskUsage:
@@ -200,9 +200,10 @@ func projectActions(value any) ([]string, bool) {
 	return out, true
 }
 
-// projectDeviceEntry rebuilds a device list/profile entry from a closed
-// allowlist. Alias and label always equal the device code.
-func projectDeviceEntry(entry map[string]any) map[string]any {
+// projectDeviceIdentity rebuilds the shared agent-safe identity fields of a
+// device entry from a closed allowlist. Alias and label always equal the
+// device code; raw addresses, hostnames and operator aliases never pass.
+func projectDeviceIdentity(entry map[string]any) map[string]any {
 	out := map[string]any{}
 	if value, ok := stringFieldOf(entry, "deviceId"); ok {
 		out["deviceId"] = audit.SanitizeText(value)
@@ -214,12 +215,27 @@ func projectDeviceEntry(entry map[string]any) map[string]any {
 		out["alias"] = code
 		out["label"] = code
 	}
-	for _, key := range []string{"hostname", "platform", "adoption", "reachability", "lastSeen"} {
+	for _, key := range []string{"platform", "adoption", "reachability"} {
 		putSanitizedString(out, entry, key)
 	}
 	if actions, ok := projectActions(entry["actions"]); ok {
 		out["actions"] = actions
 	}
+	return out
+}
+
+// projectDeviceListEntry outputs only the documented devices_list fields.
+// Profile-only fields such as allowedServiceCount or readOnly and a local
+// hostname are dropped even if a backend injects them.
+func projectDeviceListEntry(entry map[string]any) map[string]any {
+	return projectDeviceIdentity(entry)
+}
+
+// projectDeviceProfileEntry outputs only the documented device_profile fields.
+// Raw addresses, hostnames and operator aliases are never returned.
+func projectDeviceProfileEntry(entry map[string]any) map[string]any {
+	out := projectDeviceIdentity(entry)
+	putSanitizedString(out, entry, "lastSeen")
 	for _, key := range []string{"volumeCount", "serviceCount", "allowedMountCount", "allowedServiceCount"} {
 		putNumber(out, entry, key)
 	}
@@ -291,7 +307,10 @@ func projectDiscoveredDevicesData(data map[string]any) map[string]any {
 			continue
 		}
 		projected := map[string]any{}
-		for _, key := range []string{"lead_ref", "device_name", "vendor", "device_kind", "os_hint", "protocol_hint", "onboarding_status"} {
+		if value, ok := stringFieldOf(entry, "device_name"); ok {
+			projected["device_name"] = audit.SanitizeDiscoveryLabel(value)
+		}
+		for _, key := range []string{"lead_ref", "vendor", "device_kind", "os_hint", "protocol_hint", "onboarding_status"} {
 			putSanitizedString(projected, entry, key)
 		}
 		if services, ok := sanitizedStrings(entry["services"]); ok {
@@ -318,7 +337,10 @@ func projectOnboardingGuideData(data map[string]any) map[string]any {
 					continue
 				}
 				projected := map[string]any{}
-				for _, key := range []string{"lead_ref", "device_name", "vendor", "os_hint", "device_kind"} {
+				if value, ok := stringFieldOf(entry, "device_name"); ok {
+					projected["device_name"] = audit.SanitizeDiscoveryLabel(value)
+				}
+				for _, key := range []string{"lead_ref", "vendor", "os_hint", "device_kind"} {
 					putSanitizedString(projected, entry, key)
 				}
 				candidates = append(candidates, projected)
@@ -330,7 +352,10 @@ func projectOnboardingGuideData(data map[string]any) map[string]any {
 		}
 		return out
 	}
-	for _, key := range []string{"device_name", "vendor", "os_hint", "protocol_hint", "onboarding_status", "summary"} {
+	if value, ok := stringFieldOf(data, "device_name"); ok {
+		out["device_name"] = audit.SanitizeDiscoveryLabel(value)
+	}
+	for _, key := range []string{"vendor", "os_hint", "protocol_hint", "onboarding_status", "summary"} {
 		putSanitizedString(out, data, key)
 	}
 	for _, key := range []string{"ssh_open", "adb_open", "can_request_onboarding"} {
@@ -346,8 +371,11 @@ func projectOnboardingGuideData(data map[string]any) map[string]any {
 
 func projectRequestOnboardingData(data map[string]any) map[string]any {
 	out := map[string]any{}
-	for _, key := range []string{"proposal_id", "status", "expires_at", "device_name", "os_hint", "protocol_hint", "next_step"} {
+	for _, key := range []string{"proposal_id", "status", "expires_at", "os_hint", "protocol_hint", "next_step"} {
 		putSanitizedString(out, data, key)
+	}
+	if value, ok := stringFieldOf(data, "device_name"); ok {
+		out["device_name"] = audit.SanitizeDiscoveryLabel(value)
 	}
 	return out
 }

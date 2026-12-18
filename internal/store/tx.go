@@ -377,6 +377,84 @@ func (s *Store) SaveDeviceAndCancelApprovals(device domain.OnboardDevice, now ti
 	return voided, nil
 }
 
+// CancelDeviceApprovalsAndProposals voids every open approval of one device
+// and cancels every pending onboarding proposal bound to that device in one
+// SQLite transaction. It is deliberately separate from the device state write
+// so a revocation can durably deny local access even when approval cleanup
+// fails.
+func (s *Store) CancelDeviceApprovalsAndProposals(deviceID string, now time.Time) (int, []domain.OnboardingProposal, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return 0, nil, errors.New("store: the ledger is closed")
+	}
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return 0, nil, errors.New("store: a device id is required")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, nil, fmt.Errorf("store: begin the device approval cleanup transaction: %w", err)
+	}
+	voided, err := cancelOpenApprovalsExec(tx, deviceID, "", now)
+	if err != nil {
+		_ = tx.Rollback()
+		return 0, nil, err
+	}
+	canceled, err := cancelPendingProposalsForDeviceTx(tx, deviceID, now)
+	if err != nil {
+		_ = tx.Rollback()
+		return 0, nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, nil, fmt.Errorf("store: commit the device approval cleanup transaction: %w", err)
+	}
+	return voided, canceled, nil
+}
+
+func cancelPendingProposalsForDeviceTx(tx *sql.Tx, deviceID string, now time.Time) ([]domain.OnboardingProposal, error) {
+	rows, err := tx.Query("SELECT "+proposalColumns+" FROM onboarding_proposals WHERE status = ? AND device_id = ? ORDER BY created_at, id",
+		string(domain.ProposalPending), deviceID)
+	if err != nil {
+		return nil, fmt.Errorf("store: list pending device proposals: %w", err)
+	}
+	proposals := make([]domain.OnboardingProposal, 0, 4)
+	for rows.Next() {
+		proposal, err := scanProposal(rows)
+		if err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("store: scan proposal: %w", err)
+		}
+		proposals = append(proposals, proposal)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	canceled := make([]domain.OnboardingProposal, 0, len(proposals))
+	for _, proposal := range proposals {
+		result, err := tx.Exec(`UPDATE onboarding_proposals
+			SET status = ?, decided_at = ?
+			WHERE id = ? AND status = ?`,
+			string(domain.ProposalCanceled), formatTime(now), proposal.ID, string(domain.ProposalPending))
+		if err != nil {
+			return nil, fmt.Errorf("store: cancel the pending device proposal: %w", err)
+		}
+		affected, err := result.RowsAffected()
+		if err != nil {
+			return nil, fmt.Errorf("store: cancel the pending device proposal: %w", err)
+		}
+		if affected != 1 {
+			continue
+		}
+		proposal.Status = domain.ProposalCanceled
+		proposal.DecidedAt = now
+		canceled = append(canceled, proposal)
+	}
+	return canceled, nil
+}
+
 // CancelOpenApprovalsAndProposals cancels every open approval and every
 // pending onboarding proposal matching the filter in one SQLite transaction.
 // An empty filter matches everything.

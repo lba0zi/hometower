@@ -88,6 +88,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-user OS authentication, so HomeTower v0.1.0 targets single-user trusted
   workstations and MCP method isolation is not multi-user OS account isolation.
 
+## [0.1.1] - 2026-12-18
+
+### Security
+
+- **Stage-first `authorized_keys` compare-and-swap and parent checks.** The
+  POSIX and Windows CAS helpers now refuse a symlinked or reparse-point `.ssh`
+  parent directory, stage standard input into a mode-0600 temporary file and
+  verify its exact length and SHA-256 digest before taking the account lock,
+  and repeat the parent/directory and old-digest checks immediately before the
+  final replacement, so an edit made while input is streaming is preserved and
+  reported as `HOMETOWER_AK_CONFLICT`. `ConfirmHostKey` now shares the
+  exclusive per-device mutation lease, so a binding cannot commit while an
+  install, revoke or device mutation is in flight.
+- **Whole-label neutralization and split MCP device schemas.** A discovery
+  device name containing any Unix, relative, Windows drive or UNC path
+  fragment is replaced as a whole with the neutral `LAN device` label before
+  query filtering and output projection in `discovered_devices`,
+  `onboarding_guide`, `request_onboarding` and the MCP adapter. Free-text
+  sanitization now redacts nested path components and names containing spaces
+  or apostrophes, and `devices_list` and `device_profile` use separate closed
+  schemas so profile-only fields and local hostnames cannot leak into the list.
+- **Durable fail-closed device revocation.** Revocation persists
+  `adoption = revoked` first and cancels open approvals and proposals in a
+  separate SQLite transaction. If approval cleanup fails, the device stays
+  durably revoked with a clear cleanup-pending note and the error is returned;
+  cancellation is retried on startup and on the next cleanup retry, and every
+  subsequent agent call is immediately denied with zero remote inspections.
+- **Strict keyboard-interactive password prompt allowlist.** The one-time
+  password is sent only for exact normalized password or passphrase prompts on
+  a closed allowlist, including the OpenSSH `<user>'s password` and
+  `<user>@<host>'s password` forms. Substring prompts such as one-time
+  password, new password, password or PIN, OTP and verification code are
+  refused.
+
 ## [v0.1.0-preview] - 2026-12-18
 
 ### Public preview

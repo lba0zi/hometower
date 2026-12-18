@@ -1,6 +1,7 @@
 package acceptance
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ func TestRound2ExclusiveInstallLeaseBlocksDuplicateAndBindingChanges(t *testing.
 	c := startLocalConsole(t, t.TempDir(), keyring.NewMemory(), discovery.NewStatic())
 	defer c.stop()
 	id, _ := onboard(t, c, target)
+	probe := c.mustPost("/api/local/devices/"+id+"/probe", map[string]any{}, http.StatusOK)["probe"].(map[string]any)
 
 	target.server.SetDelay(testssh.CommandReadKeys, 600*time.Millisecond)
 	defer target.server.SetDelay(testssh.CommandReadKeys, 0)
@@ -55,6 +57,15 @@ func TestRound2ExclusiveInstallLeaseBlocksDuplicateAndBindingChanges(t *testing.
 	status, payload = c.do(http.MethodPost, "/api/local/devices/"+id+"/unsupported", map[string]any{"reason": "changed mind"})
 	if status == http.StatusOK {
 		t.Fatalf("MarkUnsupported must be refused while an install is in flight: %v", payload)
+	}
+	status, payload = c.do(http.MethodPost, "/api/local/devices/"+id+"/confirm", map[string]any{
+		"algorithm": stringOf(t, probe, "algorithm"), "fingerprint": stringOf(t, probe, "fingerprint"),
+	})
+	if status == http.StatusOK {
+		t.Fatalf("ConfirmHostKey must be refused while an install is in flight: %v", payload)
+	}
+	if message, _ := payload["error"].(string); !strings.Contains(message, "another install") {
+		t.Fatalf("ConfirmHostKey refusal must name the in-flight mutation, got %v", payload)
 	}
 
 	select {
@@ -302,17 +313,20 @@ func TestRound2RejectAuditFailureRollsBackTheRejection(t *testing.T) {
 	}
 }
 
-func TestRound2DeviceRevokeCancelFailureIsNotClaimed(t *testing.T) {
+func TestRound2DeviceRevokeCancelFailureKeepsLocalDenialDurable(t *testing.T) {
+	target, _ := newIsolatedSSH(t)
 	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
 	defer c.stop()
-	added := c.mustPost("/api/local/devices", map[string]any{
-		"alias": "nas", "address": "192.0.2.60", "port": 22, "username": "hometower",
-	}, http.StatusCreated)
-	deviceID := stringOf(t, deviceOf(t, added), "id")
+	id := managedDevice(t, c, target)
+
+	clientID, token := c.newClient("round2 revoke agent")
+	c.grant(clientID, id, "devices_list", "device_profile", "disk_usage")
+	c.whitelist(id, []string{"/"}, []string{})
+
 	now := time.Now().UTC()
 	if err := c.ledger.SaveApproval(domain.Approval{
 		RequestID: "req-round2-revoke", Client: domain.ClientA,
-		DeviceID: deviceID, Action: domain.ActionServiceHealth, NormalizedArgs: "{}",
+		DeviceID: id, Action: domain.ActionServiceHealth, NormalizedArgs: "{}",
 		PolicyVersion: "m2-local-1", CreatedAt: now, ExpiresAt: now.Add(time.Hour),
 		SingleUse: true, Decision: domain.DecisionPending,
 	}); err != nil {
@@ -323,19 +337,112 @@ func TestRound2DeviceRevokeCancelFailureIsNotClaimed(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'forced approval cancel failure'); END`); err != nil {
 		t.Fatalf("install trigger: %v", err)
 	}
-	status, payload := c.do(http.MethodPost, "/api/local/devices/"+deviceID+"/revoke", map[string]any{})
+	status, payload := c.do(http.MethodPost, "/api/local/devices/"+id+"/revoke", map[string]any{})
 	if status == http.StatusOK {
 		t.Fatalf("a revoke whose approval cancellation fails must be refused: %v", payload)
 	}
-	device, err := c.ledger.Device(deviceID)
+	device, err := c.ledger.Device(id)
 	if err != nil {
 		t.Fatalf("read device: %v", err)
 	}
-	if device.Adoption == domain.AdoptionRevoked {
-		t.Fatalf("the device must not be saved revoked when the atomic approval cancellation failed: %+v", device)
+	if device.Adoption != domain.AdoptionRevoked || !device.RemoteCleanupPending {
+		t.Fatalf("local revocation must stay durable despite approval cleanup failure: %+v", device)
+	}
+	if !strings.Contains(device.CleanupNote, "approval") {
+		t.Fatalf("the cleanup note must explain the pending approval cleanup: %q", device.CleanupNote)
 	}
 	approval, err := c.ledger.ApprovalByID("req-round2-revoke")
 	if err != nil || approval.Canceled() {
-		t.Fatalf("the approval must not be canceled when the transaction rolled back: %+v %v", approval, err)
+		t.Fatalf("the aborted approval cancellation transaction must roll back: %+v %v", approval, err)
+	}
+	beforeInspections := inspectionExecs(target.server)
+	if code := c.callCode(token, "disk_usage", map[string]any{"device_id": id, "mount": "/"}); code == "ok" {
+		t.Fatal("a revoked device must refuse disk_usage even when approval cleanup failed")
+	}
+	if after := inspectionExecs(target.server); after != beforeInspections {
+		t.Fatalf("a refused disk_usage must execute zero SSH inspections, got %d", after-beforeInspections)
+	}
+
+	if _, err := db.Exec("DROP TRIGGER fail_revoke_approval_cancel"); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+	retry := c.mustPost("/api/local/devices/"+id+"/cleanup/retry", map[string]any{}, http.StatusOK)["result"].(map[string]any)
+	if retry["remoteCleanupPending"] != false || retry["cleaned"] != true {
+		t.Fatalf("the cleanup retry must succeed after the trigger is dropped: %v", retry)
+	}
+	approval, err = c.ledger.ApprovalByID("req-round2-revoke")
+	if err != nil || !approval.Canceled() {
+		t.Fatalf("the cleanup retry must cancel the remaining open approval: %+v %v", approval, err)
+	}
+}
+
+func TestRound3DiscoveryToolsNeutralizePathBearingLabels(t *testing.T) {
+	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
+	defer c.stop()
+	backslash := string([]byte{92})
+	names := []string{
+		"Lab " + strings.Join([]string{"", "Volumes", "Ada Lovelace", "Private", "Journal"}, "/"),
+		strings.Join([]string{"", "data", "Ada Lovelace"}, "/"),
+		strings.Join([]string{"", "media", "Ada Lovelace"}, "/"),
+		"C:" + backslash + "Users" + backslash + "O'Connor" + backslash + "Secret Docs",
+	}
+	addresses := []string{"192.0.2.71", "192.0.2.72", "192.0.2.73", "192.0.2.74"}
+	for index, name := range names {
+		if err := c.ledger.SaveLead(domain.DiscoveryLead{
+			ID: "lead-round3-path-" + strings.Repeat("a", index+1), DeviceName: name,
+			Address: addresses[index], Port: 22, Source: "mdns",
+			Vendor: "Synology", OSHint: domain.OSFamilyLinux, ProtocolHint: domain.ProtocolSSH,
+			Services: []string{"SSH"}, State: domain.LeadPending, DiscoveredAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("seed lead: %v", err)
+		}
+	}
+	created := c.mustPost("/api/local/clients", map[string]any{
+		"displayName": "round3 path reader", "allowDiscoveryRead": true, "allowOnboardingRequest": true,
+	}, http.StatusCreated)
+	token := stringOf(t, created, "token")
+	forbidden := []string{"Journal", "Lovelace", "O'Connor", "Secret", "Private", "/Volumes/", "/data/", "/media/", "C:" + backslash + "Users"}
+	listed := c.mustCall(token, "discovered_devices", nil)
+	encoded, _ := json.Marshal(listed)
+	for _, marker := range forbidden {
+		if strings.Contains(string(encoded), marker) {
+			t.Fatalf("discovered_devices leaked %q: %s", marker, encoded)
+		}
+	}
+	entries := listed["data"].(map[string]any)["devices"].([]any)
+	if len(entries) != len(names) {
+		t.Fatalf("expected %d neutralized leads, got %v", len(names), entries)
+	}
+	for _, rawQuery := range []string{"Journal", "Lovelace", "O'Connor", "Secret"} {
+		filtered := c.mustCall(token, "discovered_devices", map[string]any{"query": rawQuery})
+		if got := filtered["data"].(map[string]any)["devices"].([]any); len(got) != 0 {
+			t.Fatalf("query %q must return zero matches, got %v", rawQuery, got)
+		}
+	}
+	for _, item := range entries {
+		entry := item.(map[string]any)
+		if entry["device_name"] != "LAN device" {
+			t.Fatalf("path-bearing discovery label must be neutralized: %v", entry)
+		}
+		leadRef := stringOf(t, entry, "lead_ref")
+		guide := c.mustCall(token, "onboarding_guide", map[string]any{"lead_ref": leadRef})
+		guideJSON, _ := json.Marshal(guide)
+		for _, marker := range forbidden {
+			if strings.Contains(string(guideJSON), marker) {
+				t.Fatalf("onboarding_guide leaked %q: %s", marker, guideJSON)
+			}
+		}
+		requested := c.mustCall(token, "request_onboarding", map[string]any{
+			"lead_ref": leadRef, "suggested_username": "hometower",
+		})
+		requestJSON, _ := json.Marshal(requested)
+		for _, marker := range forbidden {
+			if strings.Contains(string(requestJSON), marker) {
+				t.Fatalf("request_onboarding leaked %q: %s", marker, requestJSON)
+			}
+		}
+		if requested["data"].(map[string]any)["device_name"] != "LAN device" {
+			t.Fatalf("request_onboarding device_name must be neutral: %v", requested)
+		}
 	}
 }

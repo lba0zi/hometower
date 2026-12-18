@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -61,20 +62,29 @@ const AtomicWriteCommandPrefix = AuthorizedKeysCASMarker
 // authorized_keys file of the restricted account.
 //
 // The expected old state and new content length/digest are supplied as shell
-// variables by the caller. The helper acquires an account-scoped mkdir lock,
-// re-verifies the old state and digest before touching anything, stages the
-// new content in a 0600 temporary file in the same directory, verifies its
-// exact length and SHA-256 digest, and only then renames it over the target.
-// A concurrent edit fails closed with AuthorizedKeysConflictMarker; an
+// variables by the caller. The helper refuses a symlinked .ssh directory,
+// stages the new content in a 0600 temporary file in the same directory and
+// verifies its exact length and SHA-256 digest BEFORE taking the lock and
+// before the final compare-and-swap check. A concurrent edit made while stdin
+// was streaming therefore fails closed with AuthorizedKeysConflictMarker; an
 // existing inaccessible .ssh directory is never chmodded or overwritten.
-const AtomicWriteCommand = `d=~/.ssh; f="$d/authorized_keys"; ` +
+const AtomicWriteCommand = `d=~/.ssh; f="$d/authorized_keys"; tmp=""; lock="$d/.hometower-ak.lock"; locked=0; ` +
+	`cleanup() { if [ -n "$tmp" ]; then rm -f "$tmp"; fi; if [ "$locked" = "1" ]; then rmdir "$lock" 2>/dev/null || true; fi; }; ` +
+	`trap cleanup EXIT HUP INT TERM; ` +
+	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
 	`if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -m 700 "$d" || { printf 'hometower: cannot create the .ssh directory\n' >&2; exit 1; }; fi; ` +
-	`if [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then printf 'hometower: the .ssh directory is not an accessible directory\n' >&2; exit 1; fi; ` +
-	`lock="$d/.hometower-ak.lock"; n=0; ` +
-	`while ! mkdir "$lock" 2>/dev/null; do n=$((n+1)); if [ "$n" -ge 10 ]; then printf 'hometower: the authorized_keys lock is busy\n' >&2; exit 1; fi; sleep 0.1; done; ` +
-	`tmp=""; cleanup() { if [ -n "$tmp" ]; then rm -f "$tmp"; fi; rmdir "$lock" 2>/dev/null || true; }; trap cleanup EXIT HUP INT TERM; ` +
+	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
 	`if [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then printf 'hometower: the .ssh directory is not an accessible directory\n' >&2; exit 1; fi; ` +
 	`sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'; else return 1; fi; }; ` +
+	`umask 077; tmp=$(mktemp "$d/.hometower-ak.XXXXXX") || { printf 'hometower: cannot create a temporary file\n' >&2; exit 1; }; ` +
+	`cat > "$tmp" || { printf 'hometower: cannot stage the content\n' >&2; exit 1; }; ` +
+	`size=$(wc -c < "$tmp" | tr -d ' '); if [ "$size" != "$HOMETOWER_EXPECT_NEW_LEN" ]; then printf 'hometower: staged content length mismatch\n' >&2; exit 1; fi; ` +
+	`newsha=$(sha_of "$tmp") || { printf 'hometower: cannot hash the staged content\n' >&2; exit 1; }; ` +
+	`if [ "$newsha" != "$HOMETOWER_EXPECT_NEW_SHA" ]; then printf 'hometower: staged content digest mismatch\n' >&2; exit 1; fi; ` +
+	`chmod 600 "$tmp" || { printf 'hometower: cannot set the temporary file permissions\n' >&2; exit 1; }; ` +
+	`n=0; while ! mkdir "$lock" 2>/dev/null; do n=$((n+1)); if [ "$n" -ge 10 ]; then printf 'hometower: the authorized_keys lock is busy\n' >&2; exit 1; fi; sleep 0.1; done; locked=1; ` +
+	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
+	`if [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then printf 'hometower: the .ssh directory is not an accessible directory\n' >&2; exit 1; fi; ` +
 	`if [ "$HOMETOWER_EXPECT_PRESENT" = "1" ]; then ` +
 	`if [ ! -f "$f" ] || [ -L "$f" ] || [ ! -r "$f" ]; then printf 'HOMETOWER_AK_CONFLICT: expected authorized_keys to exist as a readable regular file\n' >&2; exit 1; fi; ` +
 	`cur=$(sha_of "$f") || { printf 'hometower: cannot hash authorized_keys\n' >&2; exit 1; }; ` +
@@ -82,12 +92,6 @@ const AtomicWriteCommand = `d=~/.ssh; f="$d/authorized_keys"; ` +
 	`else ` +
 	`if [ -e "$f" ] || [ -L "$f" ]; then printf 'HOMETOWER_AK_CONFLICT: authorized_keys appeared concurrently\n' >&2; exit 1; fi; ` +
 	`fi; ` +
-	`umask 077; tmp=$(mktemp "$d/.hometower-ak.XXXXXX") || { printf 'hometower: cannot create a temporary file\n' >&2; exit 1; }; ` +
-	`cat > "$tmp" || { printf 'hometower: cannot stage the content\n' >&2; exit 1; }; ` +
-	`size=$(wc -c < "$tmp" | tr -d ' '); if [ "$size" != "$HOMETOWER_EXPECT_NEW_LEN" ]; then printf 'hometower: staged content length mismatch\n' >&2; exit 1; fi; ` +
-	`newsha=$(sha_of "$tmp") || { printf 'hometower: cannot hash the staged content\n' >&2; exit 1; }; ` +
-	`if [ "$newsha" != "$HOMETOWER_EXPECT_NEW_SHA" ]; then printf 'hometower: staged content digest mismatch\n' >&2; exit 1; fi; ` +
-	`chmod 600 "$tmp" || { printf 'hometower: cannot set the temporary file permissions\n' >&2; exit 1; }; ` +
 	`mv -f "$tmp" "$f" || { printf 'hometower: cannot replace authorized_keys\n' >&2; exit 1; }; tmp=""; exit 0`
 
 // WindowsAuthorizedKeysPath is the account file of a Windows OpenSSH target,
@@ -108,6 +112,7 @@ const MissingAuthorizedKeysSentinel = "HOMETOWER_AUTHORIZED_KEYS_MISSING_SENTINE
 // MISSING. The digest is recomputed by the client, so a file that changes
 // between the two reads yields a mismatched frame and fails closed.
 const POSIXReadAuthorizedKeysCommand = `d=~/.ssh; f="$d/authorized_keys"; ` +
+	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
 	`if [ ! -e "$d" ] && [ ! -L "$d" ]; then printf 'BEGIN_HOMETOWER_AK_V1\nMISSING\n-\n-\nEND_HOMETOWER_AK_V1\n'; exit 0; fi; ` +
 	`if [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then printf 'hometower: the .ssh directory is not an accessible directory\n' >&2; exit 1; fi; ` +
 	`if [ ! -e "$f" ] && [ ! -L "$f" ]; then printf 'BEGIN_HOMETOWER_AK_V1\nMISSING\n-\n-\nEND_HOMETOWER_AK_V1\n'; exit 0; fi; ` +
@@ -122,6 +127,7 @@ const windowsReadAuthorizedKeysBody = `$ErrorActionPreference = 'Stop'; ` +
 	`[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); ` +
 	`$d=Join-Path $env:USERPROFILE '.ssh'; $p=Join-Path $d 'authorized_keys'; ` +
 	`if (Test-Path -LiteralPath $d) { ` +
+	`if (([System.IO.File]::GetAttributes($d) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'hometower: .ssh is a reparse point' }; ` +
 	`if (-not (Test-Path -LiteralPath $d -PathType Container)) { throw 'hometower: .ssh exists and is not a directory' }; ` +
 	`$null=[System.IO.Directory]::GetFileSystemEntries($d); ` +
 	`if (Test-Path -LiteralPath $p) { ` +
@@ -143,31 +149,21 @@ const WindowsReadAuthorizedKeysCommand = "powershell -NoProfile -NonInteractive 
 // WindowsAtomicWriteCommand is the Windows compare-and-swap replacement body.
 //
 // $expectPresent, $expectSha, $expectNewLen and $expectNewSha are supplied by
-// the caller. The script checks the existing directory is accessible before
-// touching ACLs, takes an account-scoped lock file, re-verifies the old state
-// and digest, stages the content in a temporary file, verifies its exact
-// length and SHA-256 digest, applies the restrictive ACL to the staged file
-// BEFORE Move-Item, then verifies the directory and target ACLs.
+// the caller. The script refuses a reparse-point .ssh directory, stages the
+// content in a temporary file, verifies its exact length and SHA-256 digest,
+// applies the restrictive ACL to the staged file, and only then takes the
+// account-scoped lock, re-verifies the old state and digest immediately before
+// Move-Item, and verifies the directory and target ACLs.
 const WindowsAtomicWriteCommand = `$ErrorActionPreference = 'Stop'; ` +
 	`$d=Join-Path $env:USERPROFILE '.ssh'; $p=Join-Path $d 'authorized_keys'; $lockStream=$null; $tmp=$null; $lockPath=$null; ` +
 	`try { ` +
 	`if (Test-Path -LiteralPath $d) { ` +
+	`if (([System.IO.File]::GetAttributes($d) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'hometower: .ssh is a reparse point' }; ` +
 	`if (-not (Test-Path -LiteralPath $d -PathType Container)) { throw 'hometower: .ssh exists and is not a directory' }; ` +
 	`$null=[System.IO.Directory]::GetFileSystemEntries($d) ` +
-	`} else { $null=New-Item -ItemType Directory -Path $d -Force }; ` +
-	`$lockPath=Join-Path $d '.hometower-ak.lock'; ` +
-	`$null=[System.IO.Directory]::GetFileSystemEntries($d); for ($i=0; $i -lt 10 -and $null -eq $lockStream; $i++) { ` +
-	`try { $lockStream=[System.IO.File]::Open($lockPath,'CreateNew','ReadWrite','None') } ` +
-	`catch [System.IO.IOException] { Start-Sleep -Milliseconds 100 } }; ` +
-	`if ($null -eq $lockStream) { throw 'hometower: authorized_keys lock is busy' }; ` +
-	`if ($expectPresent) { ` +
-	`if (-not (Test-Path -LiteralPath $p) -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { throw 'HOMETOWER_AK_CONFLICT: expected authorized_keys to exist as a regular file' }; ` +
-	`$attrs=[System.IO.File]::GetAttributes($p); ` +
-	`if (($attrs -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys is a reparse point' }; ` +
-	`$cur=[System.IO.File]::ReadAllBytes($p); ` +
-	`$curHash=([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($cur))).Replace('-','').ToLowerInvariant(); ` +
-	`if ($curHash -ne $expectSha) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys changed concurrently' } ` +
-	`} else { if (Test-Path -LiteralPath $p) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys appeared concurrently' } }; ` +
+	`} else { $null=New-Item -ItemType Directory -Path $d -Force; ` +
+	`if (([System.IO.File]::GetAttributes($d) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'hometower: .ssh is a reparse point' } }; ` +
+	`$null=[System.IO.Directory]::GetFileSystemEntries($d); ` +
 	`$inputStream=[Console]::OpenStandardInput(); $ms=New-Object System.IO.MemoryStream; $inputStream.CopyTo($ms); $bytes=$ms.ToArray(); ` +
 	`if ($bytes.Length -ne $expectNewLen) { throw 'hometower: staged content length mismatch' }; ` +
 	`$newHash=([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($bytes))).Replace('-','').ToLowerInvariant(); ` +
@@ -180,6 +176,22 @@ const WindowsAtomicWriteCommand = `$ErrorActionPreference = 'Stop'; ` +
 	`if ($stagedHash -ne $expectNewSha) { throw 'hometower: staged file digest mismatch' }; ` +
 	`$me=[System.Security.Principal.WindowsIdentity]::GetCurrent().Name; $g1=$me + ':(F)'; $g2='SYSTEM:(F)'; ` +
 	`$null=& icacls $tmp /inheritance:r /grant:r $g1 /grant:r $g2; if ($LASTEXITCODE -ne 0) { throw 'icacls failed for the staged authorized_keys' }; ` +
+	`$lockPath=Join-Path $d '.hometower-ak.lock'; ` +
+	`$null=[System.IO.Directory]::GetFileSystemEntries($d); for ($i=0; $i -lt 10 -and $null -eq $lockStream; $i++) { ` +
+	`try { $lockStream=[System.IO.File]::Open($lockPath,'CreateNew','ReadWrite','None') } ` +
+	`catch [System.IO.IOException] { Start-Sleep -Milliseconds 100 } }; ` +
+	`if ($null -eq $lockStream) { throw 'hometower: authorized_keys lock is busy' }; ` +
+	`if (([System.IO.File]::GetAttributes($d) -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'hometower: .ssh is a reparse point' }; ` +
+	`if (-not (Test-Path -LiteralPath $d -PathType Container)) { throw 'hometower: .ssh is not a directory' }; ` +
+	`$null=[System.IO.Directory]::GetFileSystemEntries($d); ` +
+	`if ($expectPresent) { ` +
+	`if (-not (Test-Path -LiteralPath $p) -or -not (Test-Path -LiteralPath $p -PathType Leaf)) { throw 'HOMETOWER_AK_CONFLICT: expected authorized_keys to exist as a regular file' }; ` +
+	`$attrs=[System.IO.File]::GetAttributes($p); ` +
+	`if (($attrs -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys is a reparse point' }; ` +
+	`$cur=[System.IO.File]::ReadAllBytes($p); ` +
+	`$curHash=([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash($cur))).Replace('-','').ToLowerInvariant(); ` +
+	`if ($curHash -ne $expectSha) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys changed concurrently' } ` +
+	`} else { if (Test-Path -LiteralPath $p) { throw 'HOMETOWER_AK_CONFLICT: authorized_keys appeared concurrently' } }; ` +
 	`Move-Item -LiteralPath $tmp -Destination $p -Force; $tmp=$null; ` +
 	`$null=& icacls $d /inheritance:r /grant:r $g1 /grant:r $g2; if ($LASTEXITCODE -ne 0) { throw 'icacls failed for the .ssh directory' }; ` +
 	`$null=& icacls $p /inheritance:r /grant:r $g1 /grant:r $g2; if ($LASTEXITCODE -ne 0) { throw 'icacls failed for authorized_keys' } ` +
@@ -404,6 +416,28 @@ func zeroSensitiveBytes(value []byte) {
 	}
 }
 
+// pamPasswordPromptPattern matches the exact OpenSSH/PAM password prompt
+// that names the account and optionally the host, after lowercasing and
+// trimming an optional trailing colon.
+var pamPasswordPromptPattern = regexp.MustCompile(`^[a-z0-9._-]+(?:@[a-z0-9._:-]+)?'s password$`)
+
+// allowedPasswordPrompt reports whether a keyboard-interactive question is one
+// of the exact normalized password or passphrase prompts. It deliberately
+// refuses substrings such as "one-time password", "new password",
+// "password or PIN" or "verification code".
+func allowedPasswordPrompt(question string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(question))
+	if strings.HasSuffix(normalized, ":") {
+		normalized = strings.TrimSpace(strings.TrimSuffix(normalized, ":"))
+	}
+	switch normalized {
+	case "password", "enter password", "ssh password", "login password",
+		"system password", "user password", "passphrase", "enter passphrase":
+		return true
+	}
+	return pamPasswordPromptPattern.MatchString(normalized)
+}
+
 // Dial opens an authenticated connection whose host key must match the
 // confirmed binding.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
@@ -463,16 +497,12 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 			if prompt == "" {
 				return nil, errors.New("sshclient: refusing an empty keyboard-interactive challenge")
 			}
-			// The one-time password may only answer a single prompt that
-			// clearly asks for a password or passphrase. A second-factor or
-			// verification question is never answered with it.
-			for _, denied := range []string{"verification", "code", "otp", "token", "authenticator", "2fa", "mfa"} {
-				if strings.Contains(prompt, denied) {
-					return nil, fmt.Errorf("sshclient: refusing a non-password keyboard-interactive challenge %q", prompt)
-				}
-			}
-			if !strings.Contains(prompt, "password") && !strings.Contains(prompt, "passphrase") {
-				return nil, fmt.Errorf("sshclient: refusing an ambiguous keyboard-interactive challenge %q", prompt)
+			// The one-time password may only answer a single prompt whose
+			// entire normalized text is on the strict password allowlist.
+			// One-time passwords, new-password prompts, PIN or verification
+			// questions and any other ambiguous challenge are refused.
+			if !allowedPasswordPrompt(questions[0]) {
+				return nil, fmt.Errorf("sshclient: refusing a non-password keyboard-interactive challenge %q", prompt)
 			}
 			supplied = true
 			return []string{password}, nil

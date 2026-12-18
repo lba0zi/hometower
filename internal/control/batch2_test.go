@@ -271,15 +271,25 @@ func TestAgentProjectionsHideAliasPathsFilesystemsAndQueryRawText(t *testing.T) 
 	}
 
 	// discovered_devices query matching uses only the already-projected
-	// agent-safe fields, never the raw hostname or name.
-	lead := domain.DiscoveryLead{
-		ID: "lead-query-test", DeviceName: "Printer " + homeMarker, Hostname: "hidden-alice-host",
+	// agent-safe fields, never the raw hostname or name. A path-bearing
+	// discovery label is replaced as a whole before query filtering.
+	safeLead := domain.DiscoveryLead{
+		ID: "lead-query-safe", DeviceName: "Printer Alpha", Hostname: "hidden-alice-host",
 		Address: "192.0.2.90", Port: 22, Source: "mdns", Vendor: "Synology",
 		ProtocolHint: domain.ProtocolSSH, Services: []string{"SSH"}, State: domain.LeadPending,
 		DiscoveredAt: time.Now().UTC(),
 	}
-	if err := ledger.SaveLead(lead); err != nil {
-		t.Fatalf("save lead: %v", err)
+	pathLead := domain.DiscoveryLead{
+		ID: "lead-query-path", DeviceName: "Printer " + homeMarker, Hostname: "hidden-alice-host",
+		Address: "192.0.2.91", Port: 22, Source: "mdns", Vendor: "Synology",
+		ProtocolHint: domain.ProtocolSSH, Services: []string{"SSH"}, State: domain.LeadPending,
+		DiscoveredAt: time.Now().UTC(),
+	}
+	if err := ledger.SaveLead(safeLead); err != nil {
+		t.Fatalf("save safe lead: %v", err)
+	}
+	if err := ledger.SaveLead(pathLead); err != nil {
+		t.Fatalf("save path lead: %v", err)
 	}
 	reader, _, _, err := gate.CreateClientWithCapabilities("reader", true, false)
 	if err != nil {
@@ -297,10 +307,15 @@ func TestAgentProjectionsHideAliasPathsFilesystemsAndQueryRawText(t *testing.T) 
 	matched := gate.Call(context.Background(), reader, domain.ActionDiscoveredDevices, map[string]any{"query": "printer"})
 	entries := matched.Data["devices"].([]map[string]any)
 	if !matched.OK || len(entries) != 1 {
-		t.Fatalf("projected safe name must still match: %+v", matched)
+		t.Fatalf("only the safe name may match: %+v", matched)
 	}
 	entryJSON, _ := json.Marshal(entries[0])
-	if strings.Contains(string(entryJSON), homeMarker) || !strings.Contains(string(entryJSON), "[redacted-home]") {
-		t.Fatalf("projected device name must be redacted: %s", entryJSON)
+	if strings.Contains(string(entryJSON), homeMarker) || !strings.Contains(string(entryJSON), "Printer Alpha") {
+		t.Fatalf("safe projected device name must survive: %s", entryJSON)
+	}
+	neutral := gate.Call(context.Background(), reader, domain.ActionDiscoveredDevices, map[string]any{"query": "lan device"})
+	neutralEntries := neutral.Data["devices"].([]map[string]any)
+	if !neutral.OK || len(neutralEntries) != 1 || neutralEntries[0]["device_name"] != "LAN device" {
+		t.Fatalf("a path-bearing name must become the neutral label: %+v", neutral)
 	}
 }

@@ -289,7 +289,7 @@ func New(cfg Config) (*Manager, error) {
 	if newID == nil {
 		newID = randomID
 	}
-	return &Manager{
+	manager := &Manager{
 		store:     cfg.Store,
 		keyring:   cfg.Keyring,
 		discovery: cfg.Discovery,
@@ -298,7 +298,19 @@ func New(cfg Config) (*Manager, error) {
 		newID:     newID,
 		installs:  map[string]map[*installLease]struct{}{},
 		revoking:  map[string]bool{},
-	}, nil
+	}
+	// Best-effort startup retry: any open approvals left for a device that is
+	// already durably revoked are canceled again. A failure leaves the device
+	// revoked and its cleanup note pending for the next retry.
+	if devices, err := cfg.Store.Devices(); err == nil {
+		startedAt := manager.clock()
+		for _, device := range devices {
+			if device.Adoption == domain.AdoptionRevoked {
+				_, _, _ = cfg.Store.CancelDeviceApprovalsAndProposals(device.ID, startedAt)
+			}
+		}
+	}
+	return manager, nil
 }
 
 func randomID() string {

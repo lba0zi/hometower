@@ -976,7 +976,7 @@ func (s *Server) serveReadFramed(channel ssh.Channel) int {
 		return 1
 	}
 	dir := filepath.Dir(s.opts.AuthorizedKeysPath)
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		_, _ = io.WriteString(channel.Stderr(), "hometower: the .ssh directory is not an accessible directory\n")
 		return 1
 	}
@@ -1027,12 +1027,30 @@ func (s *Server) casWriteAuthorizedKeys(channel ssh.Channel, meta casMeta) int {
 		return 1
 	}
 	dir := filepath.Dir(s.opts.AuthorizedKeysPath)
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		_, _ = io.WriteString(channel.Stderr(), "hometower: the .ssh directory is not an accessible directory\n")
 		return 1
 	}
 	if _, err := os.ReadDir(dir); err != nil {
 		_, _ = io.WriteString(channel.Stderr(), "hometower: the .ssh directory is not an accessible directory\n")
+		return 1
+	}
+	// Stage and validate stdin before the final compare-and-swap check, the
+	// same order as the shipped POSIX and Windows helpers.
+	content, err := io.ReadAll(channel)
+	if err != nil {
+		_, _ = io.WriteString(channel.Stderr(), "write failed\n")
+		return 1
+	}
+	if s.truncateWriteStdin() && len(content) > 0 {
+		content = content[:len(content)-1]
+	}
+	if len(content) != meta.NewLen {
+		_, _ = io.WriteString(channel.Stderr(), "hometower: staged content length mismatch\n")
+		return 1
+	}
+	if sshclient.AuthorizedKeysSHA256(content) != meta.NewSHA {
+		_, _ = io.WriteString(channel.Stderr(), "hometower: staged content digest mismatch\n")
 		return 1
 	}
 	var (
@@ -1062,22 +1080,6 @@ func (s *Server) casWriteAuthorizedKeys(channel ssh.Channel, meta casMeta) int {
 		}
 	} else if curPresent {
 		_, _ = io.WriteString(channel.Stderr(), sshclient.AuthorizedKeysConflictMarker+": authorized_keys appeared concurrently\n")
-		return 1
-	}
-	content, err := io.ReadAll(channel)
-	if err != nil {
-		_, _ = io.WriteString(channel.Stderr(), "write failed\n")
-		return 1
-	}
-	if s.truncateWriteStdin() && len(content) > 0 {
-		content = content[:len(content)-1]
-	}
-	if len(content) != meta.NewLen {
-		_, _ = io.WriteString(channel.Stderr(), "hometower: staged content length mismatch\n")
-		return 1
-	}
-	if sshclient.AuthorizedKeysSHA256(content) != meta.NewSHA {
-		_, _ = io.WriteString(channel.Stderr(), "hometower: staged content digest mismatch\n")
 		return 1
 	}
 	if s.failWriteBeforeReplace() {
