@@ -9,7 +9,7 @@ env -u GOOS -u GOARCH GOBIN="$scanner" "${GO:-go}" install "$tool"
 for platform; do
   echo "dependency-audit: $platform"
   if CGO_ENABLED=0 GOOS="${platform%-*}" GOARCH="${platform#*-}" \
-    GOVULNDB="${GOVULNDB:-https://vuln.go.dev}" "$scanner/govulncheck" -scan=package ./...; then
+    "$scanner/govulncheck" -db "${GOVULNDB:-https://vuln.go.dev}" -scan=package ./...; then
     continue
   else
     status=$?

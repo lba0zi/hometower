@@ -121,7 +121,7 @@ fi
 # 4. the whole commit history
 # ---------------------------------------------------------------------------
 if bash tests/scripts/privacy-scan.sh --history > /dev/null; then
-  ok "no privacy or credential pattern in any commit tree or message"
+  ok "no privacy or credential pattern in reachable Git contents or scanned metadata"
 else
   fail "the complete commit history did not pass the privacy scan"
 fi

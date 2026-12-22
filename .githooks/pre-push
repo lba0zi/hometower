@@ -25,6 +25,7 @@ while read -r local_ref local_oid remote_ref remote_oid; do
   (
     # Resolve Git metadata relative to the detached tree during the checks.
     while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
+    unset HOMETOWER_DIST_DIR HOMETOWER_VERSION_INPUT VERSION
     cd "$prepared"
     GIT_NO_REPLACE_OBJECTS=1 make pre-push </dev/null
   )

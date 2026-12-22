@@ -8,6 +8,7 @@ changes.
 
 - Go 1.26 or newer. CI uses Go 1.27.5.
 - Node.js 22.13 or newer on the Node 22 line, or Node.js 24 or newer. The frontend uses pnpm 12.11.2, pinned in `web/package.json`.
+- Use a current Corepack if you use it to install the pinned pnpm version.
 - GNU make, Bash and GNU tar for release packaging
 
 Clone the repository and run `make build` once to fetch the frontend
