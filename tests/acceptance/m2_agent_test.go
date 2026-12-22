@@ -320,6 +320,7 @@ func TestM2ClientCredentialCannotCallManagementEndpoints(t *testing.T) {
 	c.grant(clientID, deviceID, "device_profile")
 
 	paths := []string{
+		"/api/local/changes", "/api/local/changes/chg-test/approve", "/api/local/changes/chg-test/restore",
 		"/api/local/approvals",
 		"/api/local/audit",
 		"/api/local/devices",

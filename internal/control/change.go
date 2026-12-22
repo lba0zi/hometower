@@ -13,6 +13,8 @@ import (
 	"github.com/lba0zi/hometower/internal/sshclient"
 )
 
+var ErrChangeUncertain = errors.New("file change outcome unknown")
+
 func pilotFile(f domain.RegisteredFile) bool {
 	name := path.Base(f.Path)
 	return f.AllowChange && path.Base(path.Dir(f.Path)) == "hometower-pilot" && !strings.HasPrefix(name, ".") && (strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".txt"))
@@ -26,14 +28,32 @@ func binding(c domain.ChangeRequest, d domain.OnboardDevice, f domain.Registered
 }
 
 func changeData(c domain.ChangeRequest) map[string]any {
-	return map[string]any{"requestId": c.RequestID, "status": c.Status, "resultCode": c.ResultCode, "expiresAt": c.ExpiresAt, "readBackVerified": c.ReadBackVerified, "serviceEffect": c.ServiceEffect}
+	return map[string]any{
+		"requestId":        c.RequestID,
+		"status":           c.Status,
+		"resultCode":       c.ResultCode,
+		"expiresAt":        c.ExpiresAt,
+		"readBackVerified": c.ReadBackVerified,
+		"serviceEffect":    c.ServiceEffect,
+	}
 }
 
 func (m *Manager) saveChange(c *domain.ChangeRequest, status string, code domain.ResultCode, decision domain.AuditDecision) error {
 	c.Status = status
 	c.ResultCode = string(code)
 	c.UpdatedAt = m.clock()
-	return m.store.SaveChangeWithAudit(*c, domain.AuditEvent{ID: "aud-" + m.newID(), Time: c.UpdatedAt, Action: "config_" + c.Kind, ClientCode: c.ClientCode, DeviceCode: c.DeviceCode, RequestID: c.RequestID, PolicyVersion: c.PolicyVersion, Decision: decision, ResultCode: code, Note: "File change: " + status + " (" + c.FileRef + ")"})
+	return m.store.SaveChangeWithAudit(*c, domain.AuditEvent{
+		ID:            "aud-" + m.newID(),
+		Time:          c.UpdatedAt,
+		Action:        "config_" + c.Kind,
+		ClientCode:    c.ClientCode,
+		DeviceCode:    c.DeviceCode,
+		RequestID:     c.RequestID,
+		PolicyVersion: c.PolicyVersion,
+		Decision:      decision,
+		ResultCode:    code,
+		Note:          "File change: " + status + " (" + c.FileRef + ")",
+	})
 }
 
 func (m *Manager) cancelPendingChanges() error {
@@ -98,7 +118,25 @@ func (m *Manager) stage(p *plan, base sshclient.FileSnapshot, restore string) (d
 	defer m.mu.Unlock()
 	f := p.file
 	now := m.clock()
-	c := domain.ChangeRequest{RequestID: "chg-" + m.newID(), DeviceID: p.device.ID, DeviceCode: p.device.Code, FileRef: f.Ref, FileLabel: f.Label, RequesterKind: "client", ClientID: p.client.ID, ClientCode: p.client.Code, BaseSHA256: base.SHA256, BaseSize: base.Size, NewSHA256: domain.ContentSHA256(p.content), NewSize: int64(len(p.content)), PolicyVersion: p.policy, CreatedAt: now, ExpiresAt: now.Add(m.ttl), Kind: "update", ServiceEffect: "unverified"}
+	c := domain.ChangeRequest{
+		RequestID:     "chg-" + m.newID(),
+		DeviceID:      p.device.ID,
+		DeviceCode:    p.device.Code,
+		FileRef:       f.Ref,
+		FileLabel:     f.Label,
+		RequesterKind: "client",
+		ClientID:      p.client.ID,
+		ClientCode:    p.client.Code,
+		BaseSHA256:    base.SHA256,
+		BaseSize:      base.Size,
+		NewSHA256:     domain.ContentSHA256(p.content),
+		NewSize:       int64(len(p.content)),
+		PolicyVersion: p.policy,
+		CreatedAt:     now,
+		ExpiresAt:     now.Add(m.ttl),
+		Kind:          "update",
+		ServiceEffect: "unverified",
+	}
 	if c.ClientID == "" {
 		c.RequesterKind = "operator"
 		c.ClientCode = "operator"
@@ -229,7 +267,17 @@ func (m *Manager) DecideChange(ctx context.Context, id, decision string) (domain
 	signer, err := m.signer(p.ctx, d)
 	status, code, verdict := "failed", domain.ResultDeniedKeyring, domain.AuditDecisionFailed
 	if err == nil {
-		target := executor.Target{Address: d.Address, Port: d.Port, Username: d.Username, OSFamily: d.OSFamily, Protocol: deviceProtocolOf(d), Expected: sshclient.HostKey{Algorithm: d.HostKeyAlgorithm, Fingerprint: d.HostKeyFingerprint}, Signer: signer}
+		target := executor.Target{
+			Address:  d.Address,
+			Port:     d.Port,
+			Username: d.Username,
+			OSFamily: d.OSFamily,
+			Protocol: deviceProtocolOf(d),
+			Expected: sshclient.HostKey{Algorithm: d.HostKeyAlgorithm,
+				Fingerprint: d.HostKeyFingerprint,
+			},
+			Signer: signer,
+		}
 		hooks := executor.Hooks{OnConn: func(conn io.Closer) { m.attach(p.running, conn) }}
 		snapshot, err := m.exec.ApplyRegisteredFile(p.ctx, target, f, c.BaseSHA256, []byte(content), hooks, func() bool {
 			m.mu.Lock()
@@ -255,8 +303,14 @@ func (m *Manager) DecideChange(ctx context.Context, id, decision string) (domain
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err = m.saveChange(&c, status, code, verdict); err != nil {
+		// Keep the consumed state even when audit finalization fails. Any
+		// later lookup must report uncertainty instead of suggesting a retry.
+		_ = m.store.MarkChangeUnknown(c.RequestID)
 		c.Status = "status_unknown"
-		return c, err
+		c.ResultCode = string(domain.ResultStatusUnknown)
+		c.ReadBackVerified = false
+		c.FileWritten = false
+		return c, ErrChangeUncertain
 	}
 	return c, nil
 }

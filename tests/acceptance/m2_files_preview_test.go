@@ -44,7 +44,7 @@ func TestM2FileRegistryReadDownloadIsolationAndAudit(t *testing.T) {
 	if err := os.Symlink(realDir, symlinkDir); err != nil {
 		t.Fatalf("symlink dir: %v", err)
 	}
-	escapePath := filepath.Join(symlinkDir, "inside.txt")
+
 	bigPath := filepath.Join(dir, "large.txt")
 	if err := os.WriteFile(bigPath, []byte(strings.Repeat("A", domain.MaxRegisteredFileBytes+10)), 0o600); err != nil {
 		t.Fatalf("write big: %v", err)
@@ -68,6 +68,16 @@ func TestM2FileRegistryReadDownloadIsolationAndAudit(t *testing.T) {
 		return payload
 	}
 
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.server.SetFileRoot(root)
+	validPath = "/fixture/display.json"
+	symlinkPath = "/fixture/link.json"
+	escapePath := "/fixture/linkdir/inside.txt"
+	bigPath = "/fixture/large.txt"
+	binaryPath = "/fixture/binary.bin"
 	valid := register(validPath, "Display config", http.StatusCreated)
 	ref := stringOf(t, valid, "fileRef")
 	if !strings.HasPrefix(ref, "file-") || strings.Contains(ref, "/") || strings.Contains(ref, "display") {
@@ -321,6 +331,12 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 	if err := os.WriteFile(configPath, []byte(configContent), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
+	root, err := filepath.EvalSymlinks(configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target.server.SetFileRoot(root)
+	configPath = "/fixture/display.json"
 	registered := c.mustPost("/api/local/devices/"+deviceID+"/files", map[string]any{
 		"path": configPath, "label": "Display config",
 	}, http.StatusCreated)["file"].(map[string]any)
@@ -414,6 +430,7 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 	}
 
 	if runtime.GOOS == "linux" {
+		target.server.SetFileRoot("")
 		testPilot(t, c, target, deviceID, clientA, driverA, driverB, call)
 	}
 	// Pausing client A invalidates a pending approval and refuses its calls;

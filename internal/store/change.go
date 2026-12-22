@@ -137,3 +137,15 @@ func scanChangeRequest(row scanner) (domain.ChangeRequest, error) {
 	change.AppliedAt = parseTime(appliedAt)
 	return change, nil
 }
+
+// MarkChangeUnknown is only a fallback after an already dispatched operation
+// loses its audit sink. It cannot authorize, retry or claim success.
+func (s *Store) MarkChangeUnknown(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return errors.New("store: the ledger is closed")
+	}
+	_, err := s.db.Exec("UPDATE change_requests SET status='status_unknown', result_code='status_unknown' WHERE request_id=? AND status='applying'", id)
+	return err
+}

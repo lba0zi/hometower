@@ -180,6 +180,9 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 		Outcome:    domain.OutcomeFailed,
 	}
 	fail := func(code domain.ResultCode, decision domain.AuditDecision, outcome domain.OperationOutcome, message, nextStep string) domain.CallResult {
+		if action == domain.ActionConfigUpdate && outcome != domain.OutcomeDenied {
+			nextStep = "Check pending changes in the local console before submitting another proposal."
+		}
 		result.ResultCode = code
 		result.Decision = decision
 		result.Outcome = outcome
@@ -190,7 +193,7 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 			Message:   message,
 			NextStep:  nextStep,
 			Outcome:   outcome,
-			Retryable: outcome != domain.OutcomeDenied,
+			Retryable: action != domain.ActionConfigUpdate && outcome != domain.OutcomeDenied,
 		}
 		return result
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -72,6 +73,9 @@ func TestValidateRegisteredPathRejectsTraversalAndSensitivePaths(t *testing.T) {
 }
 
 func TestFileReadShellHelperReadsOnlySmallTextAndRejectsSymlinks(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Remote helper requires Linux utilities and path semantics")
+	}
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no POSIX shell available")
 	}

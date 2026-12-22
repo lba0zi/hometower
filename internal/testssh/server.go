@@ -176,6 +176,7 @@ type Options struct {
 
 // Server is an isolated loopback SSH server.
 type Server struct {
+	fileRoot     string
 	writeHandler func(ssh.Channel) int
 	mu           sync.Mutex
 	opts         Options
@@ -988,6 +989,13 @@ func (s *Server) writeFramedKeys(channel ssh.Channel, present bool, data []byte)
 	return err
 }
 
+// SetFileRoot maps synthetic Linux fixture paths to the controller OS.
+func (s *Server) SetFileRoot(dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fileRoot = dir
+}
+
 func (s *Server) serveReadFile(channel ssh.Channel) int {
 	raw, _ := io.ReadAll(io.LimitReader(channel, 4096))
 	requested := string(raw)
@@ -999,6 +1007,16 @@ func (s *Server) serveReadFile(channel ssh.Channel) int {
 	if err != nil {
 		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_NOT_FOUND\n")
 		return 11
+	}
+	s.mu.Lock()
+	root := s.fileRoot
+	s.mu.Unlock()
+	if root != "" {
+		rel := strings.TrimPrefix(filePath, "/fixture/")
+		if rel == filePath || !filepath.IsLocal(rel) || strings.ContainsAny(rel, "\\:") {
+			return 11
+		}
+		filePath = filepath.Join(root, rel)
 	}
 	info, err := os.Lstat(filePath)
 	if err != nil {

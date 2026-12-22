@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/lba0zi/hometower/internal/keyring"
-	"github.com/lba0zi/hometower/internal/sshclient"
-	"golang.org/x/crypto/ssh"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +14,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lba0zi/hometower/internal/keyring"
+	"github.com/lba0zi/hometower/internal/sshclient"
+	"golang.org/x/crypto/ssh"
 )
 
 const home = `{"title":"家庭主页"}`
@@ -160,7 +161,7 @@ func TestM3Interruption(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux remote fixture")
 	}
-	for _, mode := range []string{"timeout", "stop", "disconnect", "audit", "reset", "expired", "tamper", "revoke", "permissions"} {
+	for _, mode := range []string{"timeout", "stop", "disconnect", "audit", "backup", "final-audit", "target", "policy", "parallel", "reset", "expired", "tamper", "revoke", "permissions"} {
 		t.Run(mode, func(t *testing.T) {
 			target, _ := newIsolatedSSH(t)
 			opts := m2Options{Timeout: 500 * time.Millisecond}
@@ -183,6 +184,46 @@ func TestM3Interruption(t *testing.T) {
 				if _, err := c.gate.ResetEmergencyStop(); err != nil {
 					t.Fatal(err)
 				}
+			case "final-audit":
+				target.server.SetWriteHandler(func(ch ssh.Channel) int { c.ledger.SetAuditFault(errors.New("unavailable")); return 1 })
+				if r := c.mustPost(route, map[string]any{}, 200); r["status"] != "status_unknown" {
+					t.Fatal(r)
+				}
+				c.ledger.SetAuditFault(nil)
+				row, err := c.ledger.ChangeRequest(req)
+				if err != nil || row.Status != "status_unknown" {
+					t.Fatal("uncertain result was lost")
+				}
+				c.mustPost(route, map[string]any{}, 409)
+				return
+			case "backup":
+				if err := c.ledger.DeleteBlob(req + "-base"); err != nil {
+					t.Fatal(err)
+				}
+			case "target":
+				f, err := c.ledger.RegisteredFile(id, ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.Path = filepath.Join(filepath.Dir(file), "other.json")
+				if err = c.ledger.SaveRegisteredFile(f); err != nil {
+					t.Fatal(err)
+				}
+			case "policy":
+				c.grant(client, id, "config_update", "device_profile")
+			case "parallel":
+				results := make(chan bool, 2)
+				for i := 0; i < 2; i++ {
+					go func() {
+						change, err := c.gate.DecideChange(t.Context(), req, "approve")
+						results <- err == nil && change.Status == "applied"
+					}()
+				}
+				first, second := <-results, <-results
+				if first == second || target.server.ExecCountFor(sshclient.FileWriteCommand) != 1 {
+					t.Fatal("expected exactly one successful approval")
+				}
+				return
 			case "audit":
 				c.ledger.SetAuditFault(errors.New("denied"))
 			case "expired":

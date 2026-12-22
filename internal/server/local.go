@@ -952,6 +952,10 @@ func (s *Server) localChanges(w http.ResponseWriter, r *http.Request) {
 		c, err = gate.Preview(r.Context(), body.DeviceID, body.FileRef, *body.Content, body.Base, "")
 	}
 	if err != nil {
+		if errors.Is(err, control.ErrChangeUncertain) {
+			writeJSON(w, 200, c)
+			return
+		}
 		writeError(w, 409, "change_unavailable", "Review permissions, latest file version and change history before proceeding.")
 		return
 	}

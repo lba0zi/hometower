@@ -1,10 +1,12 @@
 package store
 
 import (
-	"github.com/lba0zi/hometower/internal/domain"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/lba0zi/hometower/internal/domain"
 )
 
 // Created by the original release code via tests/scripts/check-v012-upgrade.sh.
@@ -52,5 +54,41 @@ func TestV012ActualLedger(t *testing.T) {
 	}
 	if f, err := s.AllRegisteredFiles(); err != nil || len(f) != 0 {
 		t.Fatal("unexpected registrations")
+	}
+}
+
+func TestV9FileUpgradeRemainsReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	buildV8Ledger(t, path)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations {
+		if migration.Version == 9 {
+			for _, stmt := range migration.Statements {
+				if _, err := db.Exec(stmt); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	if _, err := db.Exec("PRAGMA user_version = 9"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO registered_files (id,device_id,label,path,created_at,updated_at) VALUES ('file-abcd','dev-1','Home','/fixture/hometower-pilot/display.json','','')"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	f, err := s.RegisteredFile("dev-1", "file-abcd")
+	if err != nil || f.AllowChange || f.Label != "Home" {
+		t.Fatal("registration changed or expanded")
 	}
 }

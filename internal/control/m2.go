@@ -689,6 +689,10 @@ func nextStepForResult(action domain.Action, res domain.CallResult) string {
 		return "Ask the operator to resume this client in the local console."
 	case domain.ResultDeniedServiceNotAllowed, domain.ResultDeniedMountNotAllowed:
 		return "Use a value from the device's preset inspection whitelist, or ask the operator to update it."
+	case domain.ResultDeniedChangeNotAllowed:
+		return "Check the opt-in, pending changes and file version with the local owner before opening a new proposal."
+	case domain.ResultChangeNotFound:
+		return "Use the request_id from a proposal made by this credential."
 	case domain.ResultDeniedFileNotAllowed:
 		return "Use a file_ref returned by connection_check or device_profile for this device; arbitrary paths are refused."
 	case domain.ResultDeniedFileUnsupported:
@@ -766,7 +770,7 @@ func decorateCallResult(action domain.Action, res domain.CallResult) domain.Call
 			Message:   audit.SanitizeText(res.Message),
 			NextStep:  nextStepForResult(action, res),
 			Outcome:   res.Outcome,
-			Retryable: retryableResult(res.ResultCode),
+			Retryable: action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
 		}
 	}
 	return res
