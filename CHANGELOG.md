@@ -88,6 +88,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-user OS authentication, so HomeTower v0.1.0 targets single-user trusted
   workstations and MCP method isolation is not multi-user OS account isolation.
 
+## [0.1.2] - 2026-12-22
+
+### Added
+
+- **Exact release artifact verifier.** `make release-check` checks the exact
+  eight-file release set, archive paths and modes, and all 12 binaries for
+  format, OS, architecture, command, `CGO_ENABLED=0`, semantic version, stage,
+  commit and VCS revision. It cross-checks the SBOM against the linked Go
+  standard library and modules, requires matching `THIRD_PARTY_NOTICES.txt`
+  across archives and runs a Linux amd64 demo smoke test.
+- **Validated tagged publication.** Publication requires versioned notes in
+  `docs/releases/<tag>.md`, builds the verified peeled commit in a detached
+  worktree with workflow revision tools, rechecks the tag object and asset
+  digests before uploading, and binds push and manual-dispatch attestations to
+  the validated checksum subjects and source identity.
+- **Shipped dependency graph and license policy enforcement.** SBOM and notice
+  generation follow the six Go package graphs and Vite's emitted module and CSS
+  import inventory, including generated browser helpers. `NOTICE` uses
+  versioned `ecosystem package version | SPDX expression` rows and the
+  license gate validates resolved licenses and `NOTICE` together.
+- **Advisory, pre-push and coverage gates.** `make dependency-audit` runs
+  pinned govulncheck in package mode with an explicit database across all six
+  release targets and pnpm's bulk advisory audit. `make pre-push` runs race
+  tests and six-platform vet, `make coverage` enforces the core package
+  baseline, and `.githooks/pre-push` checks pushed commits in a temporary
+  detached worktree.
+
+### Changed
+
+- **Toolchain and dependencies.** The minimum Go version is 1.26.0,
+  `golang.org/x/crypto` is v0.59.0 and `golang.org/x/sys` is v0.50.0.
+  Frontend dev tooling pins ESLint 10.17.0, typescript-eslint 8.76.0, jsdom
+  29.1.1 and Vite 6.4.6. Development build defaults are `0.0.0-dev` and
+  `v0.0.0-dev`.
+- **Stricter CI, local checks and documentation.** `make test` now runs the
+  frontend build, i18n, typecheck, lint and tests plus license, tracked and
+  history privacy scans, Quickstart checks and script self-tests. CI uses Go
+  1.27.5 with full history, validates release artifacts bound to the pushed
+  commit, and adds coverage and pre-public gates. The privacy scan covers full
+  Git metadata and commit messages with redacted diagnostics. Quickstart,
+  READMEs, contributing guide and compatibility notes state the real toolchain
+  requirements and corrected archive verification steps.
+
+### Fixed
+
+- **Release consistency.** Release archives, stage, binary semantic version and
+  SBOM can no longer silently disagree or use stale artifacts for another
+  version; historical preview notes and legacy notice handling apply only to
+  the exact audited v0.1.0 and v0.1.1 commits.
+
 ## [0.1.1] - 2026-12-18
 
 ### Security
