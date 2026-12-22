@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 
 	"github.com/lba0zi/hometower/internal/control"
@@ -60,6 +61,10 @@ func (s *Server) agentGuard(next http.Handler) http.Handler {
 				writeError(w, http.StatusForbidden, "client_revoked", "the client credential was revoked")
 				return
 			}
+			if errors.Is(err, control.ErrClientPaused) {
+				writeError(w, http.StatusForbidden, "client_paused", "the client credential is paused")
+				return
+			}
 			writeError(w, http.StatusUnauthorized, "unknown_client", "the client credential is not known")
 			return
 		}
@@ -105,7 +110,11 @@ func (s *Server) agentCall(w http.ResponseWriter, r *http.Request) {
 	if args == nil {
 		args = map[string]any{}
 	}
-	result := s.cfg.Control.Call(r.Context(), client, domain.Action(body.Name), args)
+	action := domain.Action(body.Name)
+	if body.Name == "self_check" {
+		action = domain.ActionConnectionCheck
+	}
+	result := s.cfg.Control.Call(r.Context(), client, action, args)
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -119,6 +128,14 @@ func (s *Server) agentManagementRoutes() {
 	s.mux.HandleFunc("POST /api/local/clients", s.localClientCreate)
 	s.mux.HandleFunc("POST /api/local/agents", s.localClientCreate)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/revoke", s.localClientRevoke)
+	s.mux.HandleFunc("POST /api/local/clients/{id}/pause", s.localClientPause)
+	s.mux.HandleFunc("POST /api/local/clients/{id}/resume", s.localClientResume)
+	s.mux.HandleFunc("GET /api/local/clients/{id}/preview", s.localClientPreview)
+	s.mux.HandleFunc("GET /api/local/clients/{id}/self-check", s.localClientSelfCheck)
+	s.mux.HandleFunc("POST /api/local/clients/{id}/self-check", s.localClientSelfCheck)
+	s.mux.HandleFunc("GET /api/local/clients/{id}/instructions", s.localClientInstructions)
+	s.mux.HandleFunc("GET /api/local/clients/{id}/mcp", s.localClientInstructions)
+	s.mux.HandleFunc("GET /api/local/clients/{id}/connection-info", s.localClientInstructions)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/capabilities", s.localClientCapabilities)
 	s.mux.HandleFunc("POST /api/local/agents/{id}/capabilities", s.localClientCapabilities)
 	s.mux.HandleFunc("PATCH /api/local/agents/{id}/capabilities", s.localClientCapabilities)
@@ -190,6 +207,103 @@ func (s *Server) localClientRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"client": client, "result": result})
+}
+
+func (s *Server) localClientPause(w http.ResponseWriter, r *http.Request) {
+	client, result, err := s.cfg.Control.PauseClient(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"client": client, "result": result})
+}
+
+func (s *Server) localClientResume(w http.ResponseWriter, r *http.Request) {
+	client, result, err := s.cfg.Control.ResumeClient(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"client": client, "result": result})
+}
+
+func (s *Server) localClientPreview(w http.ResponseWriter, r *http.Request) {
+	preview, err := s.cfg.Control.PreviewClient(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
+}
+
+func (s *Server) localClientSelfCheck(w http.ResponseWriter, r *http.Request) {
+	result, err := s.cfg.Control.SelfCheckClient(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) localClientInstructions(w http.ResponseWriter, r *http.Request) {
+	client, err := s.cfg.Control.Client(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	base := "http://" + strings.TrimSpace(r.Host)
+	tokenFile := "/path/to/hometower-token"
+	args := []string{"--mode", "local", "--server", base, "--token-file", tokenFile}
+	config := map[string]any{
+		"mcpServers": map[string]any{
+			"hometower": map[string]any{
+				"command": "hometower-mcp",
+				"args":    args,
+			},
+		},
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"clientCode":  client.Code,
+		"displayName": client.DisplayName,
+		"clientState": func() string {
+			if client.Revoked {
+				return "revoked"
+			}
+			if client.Paused {
+				return "paused"
+			}
+			return "active"
+		}(),
+		"server":     base,
+		"tokenFile":  tokenFile,
+		"tokenNote":  "The client token is shown only once when the client is created. Store it in a file only you can read and pass its path with --token-file; never put the token in chat, shell history, command-line flags, this config or an agent prompt.",
+		"command":    "hometower-mcp --mode local --server " + base + " --token-file " + tokenFile,
+		"config":     config,
+		"configText": "{\n  \"mcpServers\": {\n    \"hometower\": {\n      \"command\": \"hometower-mcp\",\n      \"args\": [\"--mode\", \"local\", \"--server\", \"" + base + "\", \"--token-file\", \"" + tokenFile + "\"]\n    }\n  }\n}",
+		"steps": []string{
+			"Save the one-time client token in a local file readable only by you.",
+			"Add this server configuration to your MCP client, replacing the token-file placeholder with that path; never put the token itself in the config.",
+			"Start the MCP client and call connection_check; it reports the authenticated client code, visible devices and allowed operations.",
+			"Ask the operator to grant only the device and actions this client needs; no grant means the device is invisible.",
+		},
+		"selfCheckTool": "connection_check",
+		"endpoints":     []string{base + "/api/agent/call"},
+		"notice":        "This instruction page never contains the client token or any private key.",
+		"actions": func() []string {
+			names := []string{string(domain.ActionConnectionCheck)}
+			for _, action := range domain.Actions() {
+				names = append(names, string(action))
+			}
+			for _, action := range domain.LocalFileActions() {
+				names = append(names, string(action))
+			}
+			for _, action := range domain.OnboardingActions() {
+				names = append(names, string(action))
+			}
+			sort.Strings(names)
+			return names
+		}(),
+	})
 }
 
 func (s *Server) localGrants(w http.ResponseWriter, _ *http.Request) {

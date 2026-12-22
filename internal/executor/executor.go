@@ -136,6 +136,9 @@ var (
 	// ErrUnsupportedOSFamily means no fixed read-only command exists for the
 	// operating system family of the target. HomeTower never improvises one.
 	ErrUnsupportedOSFamily = errors.New("executor: no fixed read-only command exists for this operating system family")
+	// ErrFileUnsupported means the registered file pilot only supports Linux
+	// SSH devices.
+	ErrFileUnsupported = errors.New("executor: registered file reads are only supported for Linux SSH devices")
 )
 
 // ServiceCommand renders the fixed Linux service command for a validated
@@ -382,6 +385,41 @@ func (e *Executor) ServiceHealth(ctx context.Context, target Target, service str
 	default:
 		return ParseService(out, service)
 	}
+}
+
+// ReadRegisteredFile reads one owner-registered small text file through the
+// fixed POSIX helper over a pinned SSH connection. Only Linux SSH devices are
+// eligible; the path was validated by the gate before this call.
+func (e *Executor) ReadRegisteredFile(ctx context.Context, target Target, path string, maxBytes int, hooks Hooks) (sshclient.FileSnapshot, error) {
+	if targetOSFamily(target) != domain.OSFamilyLinux || targetProtocol(target) != domain.ProtocolSSH {
+		return sshclient.FileSnapshot{}, ErrFileUnsupported
+	}
+	callCtx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	expected := target.Expected
+	conn, err := e.dial(callCtx, sshclient.Config{
+		Address:  target.Address,
+		Port:     target.Port,
+		Username: target.Username,
+		Signer:   target.Signer,
+		Expected: &expected,
+		Timeout:  e.timeout,
+	})
+	if err != nil {
+		return sshclient.FileSnapshot{}, err
+	}
+	defer conn.Close()
+	if hooks.OnConn != nil {
+		hooks.OnConn(conn)
+	}
+	snapshot, err := conn.ReadTextFile(callCtx, path, maxBytes)
+	if err != nil {
+		if callCtx.Err() != nil || ctx.Err() != nil {
+			return sshclient.FileSnapshot{}, fmt.Errorf("%w: %v", ErrInterrupted, err)
+		}
+		return sshclient.FileSnapshot{}, err
+	}
+	return snapshot, nil
 }
 
 // ParseDiskUsage parses the POSIX output of "df -B1 -P".

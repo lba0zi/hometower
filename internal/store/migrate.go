@@ -240,6 +240,26 @@ var migrations = []migration{
 			"ALTER TABLE grants ADD COLUMN revoked_at TEXT NOT NULL DEFAULT ''",
 		},
 	},
+	{
+		Version: 9,
+		Statements: []string{
+			// M2 client pause state and the finite local registry of read-only
+			// ordinary text files. Paths exist only in the local ledger and are
+			// never projected to the agent channel or into audit records.
+			"ALTER TABLE clients ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE clients ADD COLUMN paused_at TEXT NOT NULL DEFAULT ''",
+			`CREATE TABLE IF NOT EXISTS registered_files (
+				id TEXT PRIMARY KEY,
+				device_id TEXT NOT NULL,
+				label TEXT NOT NULL DEFAULT '',
+				path TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				updated_at TEXT NOT NULL
+			)`,
+			"CREATE UNIQUE INDEX IF NOT EXISTS idx_registered_files_device_path ON registered_files(device_id, path)",
+			"CREATE INDEX IF NOT EXISTS idx_registered_files_device ON registered_files(device_id)",
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

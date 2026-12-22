@@ -74,6 +74,25 @@ const (
 	// ResultDeniedDevicePaused means the device access was paused by the
 	// operator; the binding stays intact but no call may run.
 	ResultDeniedDevicePaused ResultCode = "denied_device_paused"
+	// ResultDeniedClientPaused means the calling client was paused by the
+	// operator; its credential is retained but refused until resumed.
+	ResultDeniedClientPaused ResultCode = "denied_client_paused"
+	// ResultDeniedFileNotAllowed means the file reference is not a locally
+	// registered opaque reference for this device, or looks like a path.
+	ResultDeniedFileNotAllowed ResultCode = "denied_file_not_allowed"
+	// ResultDeniedFileUnsupported means registered file reads are not
+	// supported for the device platform or transport.
+	ResultDeniedFileUnsupported ResultCode = "denied_file_unsupported"
+	// ResultFileTooLarge means the remote file exceeds the small file cap.
+	ResultFileTooLarge ResultCode = "file_too_large"
+	// ResultFileInvalidContent means the remote content is not ordinary
+	// UTF-8 text or contains forbidden control bytes.
+	ResultFileInvalidContent ResultCode = "file_invalid_content"
+	// ResultFileNotFound means the registered file is absent or unreadable.
+	ResultFileNotFound ResultCode = "file_not_found"
+	// ResultDeniedSymlink means the remote path resolves through a symlink or
+	// is not a regular file; the read was refused.
+	ResultDeniedSymlink ResultCode = "denied_symlink"
 )
 
 // AuditEvent is a redacted record of one call.

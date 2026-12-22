@@ -132,8 +132,8 @@ func TestAllSevenMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 7 {
-		t.Fatalf("local mode must expose 7 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 10 {
+		t.Fatalf("local mode must expose 10 tools, got %d", len(srv.Tools()))
 	}
 	argsByTool := map[string]map[string]any{
 		string(domain.ActionDevicesList):       {},
@@ -145,6 +145,9 @@ func TestAllSevenMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 		string(domain.ActionRequestOnboarding): {
 			"lead_ref": "ref-0123456789abcdef01234567", "suggested_username": "hometower",
 		},
+		string(domain.ActionConnectionCheck): {},
+		string(domain.ActionFileRead):        {"device_id": "dev-1", "file_ref": "file-0123456789ab"},
+		string(domain.ActionFileDownload):    {"device_id": "dev-1", "file_ref": "file-0123456789ab"},
 	}
 	for _, tool := range srv.Tools() {
 		decoded, encoded := callPayload(t, srv, tool.Name, argsByTool[tool.Name])

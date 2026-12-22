@@ -39,6 +39,19 @@ func projectCallResultPayload(action domain.Action, res domain.CallResult) map[s
 		"resultCode": string(projected.ResultCode),
 		"decision":   string(projected.Decision),
 	}
+	if projected.Outcome != "" {
+		payload["outcome"] = string(projected.Outcome)
+	}
+	if projected.Failure != nil {
+		payload["failure"] = map[string]any{
+			"code":      audit.SanitizeText(projected.Failure.Code),
+			"stage":     audit.SanitizeText(projected.Failure.Stage),
+			"message":   audit.SanitizeText(projected.Failure.Message),
+			"nextStep":  audit.SanitizeText(projected.Failure.NextStep),
+			"outcome":   string(projected.Failure.Outcome),
+			"retryable": projected.Failure.Retryable,
+		}
+	}
 	if projected.RequestID != "" {
 		payload["requestId"] = projected.RequestID
 	}
@@ -128,6 +141,10 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return projectOnboardingGuideData(data)
 	case domain.ActionRequestOnboarding:
 		return projectRequestOnboardingData(data)
+	case domain.ActionConnectionCheck:
+		return projectConnectionCheckData(data)
+	case domain.ActionFileRead, domain.ActionFileDownload:
+		return projectFileData(data)
 	default:
 		return map[string]any{}
 	}
@@ -193,7 +210,7 @@ func projectActions(value any) ([]string, bool) {
 			continue
 		}
 		action := domain.Action(text)
-		if action.Known() || action.KnownOnboarding() {
+		if action.KnownLocal() {
 			out = append(out, text)
 		}
 	}
@@ -218,6 +235,7 @@ func projectDeviceIdentity(entry map[string]any) map[string]any {
 	for _, key := range []string{"platform", "adoption", "reachability"} {
 		putSanitizedString(out, entry, key)
 	}
+	putBool(out, entry, "paused")
 	if actions, ok := projectActions(entry["actions"]); ok {
 		out["actions"] = actions
 	}
@@ -245,6 +263,100 @@ func projectDeviceProfileEntry(entry map[string]any) map[string]any {
 		putNumber(projectedLimits, limits, "maxOutputBytes")
 		putNumber(projectedLimits, limits, "timeoutSeconds")
 		out["limits"] = projectedLimits
+	}
+	if files, ok := entry["files"].([]any); ok {
+		out["files"] = projectRegisteredFileList(files)
+	}
+	return out
+}
+
+func projectRegisteredFileList(items []any) []any {
+	files := make([]any, 0, len(items))
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		projected := map[string]any{}
+		if ref, ok := stringFieldOf(entry, "fileRef"); ok {
+			projected["fileRef"] = audit.SanitizeText(ref)
+		}
+		if label, ok := stringFieldOf(entry, "label"); ok {
+			projected["label"] = audit.SanitizeText(label)
+		}
+		if len(projected) > 0 {
+			files = append(files, projected)
+		}
+	}
+	return files
+}
+
+func projectConnectionCheckData(data map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, key := range []string{"clientCode", "clientState", "policyVersion", "mode", "nextStep"} {
+		putSanitizedString(out, data, key)
+	}
+	if rawChecks, ok := data["checks"].([]any); ok {
+		checks := make([]any, 0, len(rawChecks))
+		for _, item := range rawChecks {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			projected := map[string]any{}
+			for _, key := range []string{"name", "detail"} {
+				putSanitizedString(projected, entry, key)
+			}
+			putBool(projected, entry, "ok")
+			checks = append(checks, projected)
+		}
+		out["checks"] = checks
+	}
+	if rawDevices, ok := data["devices"].([]any); ok {
+		devices := make([]any, 0, len(rawDevices))
+		for _, item := range rawDevices {
+			entry, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			device := projectDeviceIdentity(entry)
+			if operations, ok := entry["operations"].([]any); ok {
+				projectedOps := make([]any, 0, len(operations))
+				for _, rawOp := range operations {
+					op, ok := rawOp.(map[string]any)
+					if !ok {
+						continue
+					}
+					projectedOp := map[string]any{}
+					for _, key := range []string{"action", "reason", "nextStep"} {
+						putSanitizedString(projectedOp, op, key)
+					}
+					putBool(projectedOp, op, "available")
+					putBool(projectedOp, op, "approvalRequired")
+					projectedOps = append(projectedOps, projectedOp)
+				}
+				device["operations"] = projectedOps
+			}
+			if files, ok := entry["files"].([]any); ok {
+				device["files"] = projectRegisteredFileList(files)
+			}
+			devices = append(devices, device)
+		}
+		out["devices"] = devices
+	}
+	return out
+}
+
+func projectFileData(data map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, key := range []string{"deviceId", "code", "fileRef", "label", "sha256", "encoding", "delivery"} {
+		putSanitizedString(out, data, key)
+	}
+	putNumber(out, data, "sizeBytes")
+	for _, key := range []string{"content", "contentBase64"} {
+		if value, ok := data[key].(string); ok {
+			out[key] = value
+		}
 	}
 	return out
 }

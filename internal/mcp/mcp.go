@@ -84,8 +84,10 @@ type Backend interface {
 
 const demoInstructions = "HomeTower M0 demo adapter: synthetic devices only, read-only tools, no real network or SSH access."
 
-const localInstructions = "HomeTower local inspection adapter: read-only tools against managed devices you hold a grant for, " +
-	"service_health needs a one-time operator approval; opt-in onboarding co-pilot tools are available only after the operator enables them for this client; " +
+const localInstructions = "HomeTower local inspection adapter: read-only tools against managed devices you hold a grant for; " +
+	"service_health needs a one-time operator approval; connection_check reports the authenticated client, visible devices and allowed operations; " +
+	"file_read and file_download only work on owner-registered opaque file_ref values of Linux SSH devices; " +
+	"opt-in onboarding co-pilot tools are available only after the operator enables them for this client; " +
 	"no management method exists on this channel."
 
 // Server is the MCP adapter bound to one client identity.
@@ -178,6 +180,10 @@ func toolDefinitions() []Tool {
 
 func localToolDefinitions() []Tool {
 	tools := toolDefinitions()
+	deviceID := map[string]any{"device_id": map[string]any{
+		"type":        "string",
+		"description": "Device identifier as returned by devices_list.",
+	}}
 	tools = append(tools,
 		Tool{
 			Name:        string(domain.ActionDiscoveredDevices),
@@ -239,6 +245,33 @@ func localToolDefinitions() []Tool {
 				},
 			}, []string{"lead_ref", "suggested_username"}),
 		},
+		Tool{
+			Name:        string(domain.ActionConnectionCheck),
+			Description: "Self-check this client credential and preview the authenticated client, visible devices, allowed operations and registered file references. Read-only, no approval required. Never returns tokens, keys, addresses or paths.",
+			InputSchema: objectSchema(nil, nil),
+		},
+		Tool{
+			Name:        string(domain.ActionFileRead),
+			Description: "Read one small ordinary UTF-8 text file registered by the operator for a Linux SSH device, using its opaque file_ref. Requires a per-device file_read grant. Read-only, no approval required; arbitrary paths are refused.",
+			InputSchema: objectSchema(map[string]any{
+				"device_id": deviceID["device_id"],
+				"file_ref": map[string]any{
+					"type":        "string",
+					"description": "Opaque registered file reference returned by connection_check or device_profile; never a path.",
+				},
+			}, []string{"device_id", "file_ref"}),
+		},
+		Tool{
+			Name:        string(domain.ActionFileDownload),
+			Description: "Download one small ordinary UTF-8 text file registered by the operator for a Linux SSH device, using its opaque file_ref. Requires a per-device file_download grant. Read-only, no approval required; arbitrary paths are refused.",
+			InputSchema: objectSchema(map[string]any{
+				"device_id": deviceID["device_id"],
+				"file_ref": map[string]any{
+					"type":        "string",
+					"description": "Opaque registered file reference returned by connection_check or device_profile; never a path.",
+				},
+			}, []string{"device_id", "file_ref"}),
+		},
 	)
 	return tools
 }
@@ -297,7 +330,10 @@ func (s *Server) handleToolCall(req Request) *Response {
 		}
 	}
 	action := domain.Action(params.Name)
-	if !action.Known() && !(s.local && action.KnownOnboarding()) {
+	if params.Name == "self_check" {
+		action = domain.ActionConnectionCheck
+	}
+	if !action.Known() && !(s.local && action.KnownLocal()) {
 		return failure(req.ID, CodeInvalidParams, "unknown tool")
 	}
 

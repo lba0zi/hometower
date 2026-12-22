@@ -104,17 +104,19 @@ func saveClientExec(execer sqlExecer, client domain.Client) error {
 		return errors.New("store: refusing to store anything that is not a SHA-256 hex token hash")
 	}
 	_, err := execer.Exec(`INSERT INTO clients (id, code, display_name, token_hash, revoked, created_at, revoked_at,
-			allow_discovery_read, allow_onboarding_request)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			allow_discovery_read, allow_onboarding_request, paused, paused_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			code = excluded.code, display_name = excluded.display_name,
 			token_hash = excluded.token_hash, revoked = excluded.revoked,
 			revoked_at = excluded.revoked_at,
 			allow_discovery_read = excluded.allow_discovery_read,
-			allow_onboarding_request = excluded.allow_onboarding_request`,
+			allow_onboarding_request = excluded.allow_onboarding_request,
+			paused = excluded.paused, paused_at = excluded.paused_at`,
 		client.ID, client.Code, client.DisplayName, client.TokenHash,
 		boolToInt(client.Revoked), formatTime(client.CreatedAt), formatTime(client.RevokedAt),
-		boolToInt(client.AllowDiscoveryRead), boolToInt(client.AllowOnboardingRequest))
+		boolToInt(client.AllowDiscoveryRead), boolToInt(client.AllowOnboardingRequest),
+		boolToInt(client.Paused), formatTime(client.PausedAt))
 	if err != nil {
 		return fmt.Errorf("store: save client: %w", err)
 	}

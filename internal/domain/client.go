@@ -20,6 +20,8 @@ type Client struct {
 	DisplayName string    `json:"displayName"`
 	TokenHash   string    `json:"-"`
 	Revoked     bool      `json:"revoked"`
+	Paused      bool      `json:"paused"`
+	PausedAt    time.Time `json:"pausedAt,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
 	RevokedAt   time.Time `json:"revokedAt,omitempty"`
 	// AllowDiscoveryRead opts this client into the redacted LAN discovery

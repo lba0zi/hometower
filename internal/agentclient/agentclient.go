@@ -177,19 +177,35 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 		Action:     action,
 		ResultCode: domain.ResultError,
 		Decision:   domain.AuditDecisionFailed,
+		Outcome:    domain.OutcomeFailed,
+	}
+	fail := func(code domain.ResultCode, decision domain.AuditDecision, outcome domain.OperationOutcome, message, nextStep string) domain.CallResult {
+		result.ResultCode = code
+		result.Decision = decision
+		result.Outcome = outcome
+		result.Message = message
+		result.Failure = &domain.OperationFailure{
+			Code:      string(code),
+			Stage:     "connection",
+			Message:   message,
+			NextStep:  nextStep,
+			Outcome:   outcome,
+			Retryable: outcome != domain.OutcomeDenied,
+		}
+		return result
 	}
 	if args == nil {
 		args = map[string]any{}
 	}
 	encoded, err := json.Marshal(callRequest{Name: string(action), Arguments: args})
 	if err != nil {
-		result.Message = "the call could not be encoded"
-		return result
+		return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeFailed,
+			"the call could not be encoded", "Check the tool arguments and retry.")
 	}
 	request, err := http.NewRequest(http.MethodPost, c.baseURL+"/api/agent/call", bytes.NewReader(encoded))
 	if err != nil {
-		result.Message = "the call could not be prepared"
-		return result
+		return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeFailed,
+			"the call could not be prepared", "Check the tool arguments and retry.")
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-HomeTower-Client-Token", c.token)
@@ -197,36 +213,41 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 	response, err := c.http.Do(request)
 	if err != nil {
 		if errors.Is(err, ErrRedirectRefused) {
-			result.Message = "the loopback console attempted a redirect, which is refused"
-			return result
+			return fail(domain.ResultError, domain.AuditDecisionBlocked, domain.OutcomeDenied,
+				"the loopback console attempted a redirect, which is refused",
+				"Use the exact loopback http://127.0.0.1:PORT address printed by hometowerd.")
 		}
-		result.Message = "the loopback console could not be reached"
-		return result
+		return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeDisconnected,
+			"the loopback console could not be reached",
+			"Start the local HomeTower console and confirm the --server loopback address, then retry.")
 	}
 	defer response.Body.Close()
 	payload, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if err != nil {
-		result.Message = "the console answer could not be read"
-		return result
+		return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeFailed,
+			"the console answer could not be read", "Retry the connection self-check.")
 	}
 	// A revoked credential is refused with 403 and the stable code
-	// client_revoked; an unknown one with 401. The two must not be confused:
-	// only the first one means the operator took the credential away.
+	// client_revoked; an unknown one with 401; a paused one with 403 and
+	// client_paused. They must never be confused.
 	if response.StatusCode == http.StatusForbidden || responseCode(payload) == "client_revoked" {
-		result.ResultCode = domain.ResultDeniedClientRevoked
-		result.Decision = domain.AuditDecisionDenied
-		result.Message = "the client credential was revoked by the console"
-		return result
+		if responseCode(payload) == "client_paused" {
+			return fail(domain.ResultDeniedClientPaused, domain.AuditDecisionDenied, domain.OutcomeDenied,
+				"the client credential is paused by the console",
+				"Ask the operator to resume this client in the local console, then retry.")
+		}
+		return fail(domain.ResultDeniedClientRevoked, domain.AuditDecisionDenied, domain.OutcomeDenied,
+			"the client credential was revoked by the console",
+			"Ask the operator to create a new client credential and update the local token file.")
 	}
 	if response.StatusCode == http.StatusUnauthorized {
-		result.ResultCode = domain.ResultDeniedUnknownClient
-		result.Decision = domain.AuditDecisionDenied
-		result.Message = "the client credential was refused by the console"
-		return result
+		return fail(domain.ResultDeniedUnknownClient, domain.AuditDecisionDenied, domain.OutcomeDenied,
+			"the client credential was refused by the console",
+			"Check that the token file contains the current client token from the local console.")
 	}
 	if response.StatusCode != http.StatusOK {
-		result.Message = "the console refused the call"
-		return result
+		return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeFailed,
+			"the console refused the call", "Run connection_check and check the local console status.")
 	}
 	var decoded domain.CallResult
 	if err := json.Unmarshal(payload, &decoded); err != nil {

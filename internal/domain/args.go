@@ -31,6 +31,9 @@ var allowedArgs = map[Action][]string{
 	ActionDiscoveredDevices: {"filter", "query"},
 	ActionOnboardingGuide:   {"lead_ref", "device_name", "os_family", "vendor"},
 	ActionRequestOnboarding: {"lead_ref", "suggested_username", "suggested_alias", "note"},
+	ActionConnectionCheck:   {},
+	ActionFileRead:          {"device_id", "file_ref"},
+	ActionFileDownload:      {"device_id", "file_ref"},
 }
 
 // requiredArgs lists the argument keys each action requires.
@@ -42,6 +45,9 @@ var requiredArgs = map[Action][]string{
 	ActionDiscoveredDevices: {},
 	ActionOnboardingGuide:   {},
 	ActionRequestOnboarding: {"lead_ref", "suggested_username"},
+	ActionConnectionCheck:   {},
+	ActionFileRead:          {"device_id", "file_ref"},
+	ActionFileDownload:      {"device_id", "file_ref"},
 }
 
 // AllowedArgs returns the accepted argument keys for an action.
@@ -56,7 +62,7 @@ func AllowedArgs(a Action) []string { return append([]string(nil), allowedArgs[a
 // JSON text that approvals are bound to, so an approval can never be reused
 // for different arguments.
 func NormalizeArgs(a Action, args map[string]any) (string, error) {
-	if !a.Known() && !a.KnownOnboarding() {
+	if !a.KnownLocal() {
 		return "", &ArgError{Reason: "unknown tool"}
 	}
 	allowed := make(map[string]bool, len(allowedArgs[a]))

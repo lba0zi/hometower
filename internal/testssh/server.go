@@ -42,6 +42,9 @@ const (
 // CommandReadKeys is the fixed POSIX authorized_keys read helper.
 var CommandReadKeys = sshclient.POSIXReadAuthorizedKeysCommand
 
+// CommandReadFile is the fixed small registered text file read helper.
+var CommandReadFile = sshclient.FileReadCommand
+
 // CAS metadata is embedded in every compare-and-swap write command.
 var casMetaPattern = regexp.MustCompile(`# HOMETOWER_AK_CAS_V1 present=([01]) old=([0-9a-f]{64}|-) len=([0-9]+) new=([0-9a-f]{64})`)
 
@@ -809,6 +812,9 @@ func (s *Server) run(channel ssh.Channel, raw string) int {
 	if meta, ok := parseCASMeta(command); ok {
 		return s.casWriteAuthorizedKeys(channel, meta)
 	}
+	if command == CommandReadFile {
+		return s.serveReadFile(channel)
+	}
 	if out, ok := s.outputFor(command); ok {
 		_, _ = io.WriteString(channel, out)
 		return 0
@@ -964,6 +970,63 @@ func (s *Server) writeFramedKeys(channel ssh.Channel, present bool, data []byte)
 	}
 	_, err := channel.Write(out)
 	return err
+}
+
+func (s *Server) serveReadFile(channel ssh.Channel) int {
+	raw, _ := io.ReadAll(io.LimitReader(channel, 4096))
+	requested := string(raw)
+	if index := strings.IndexByte(requested, '\n'); index >= 0 {
+		requested = requested[:index]
+	}
+	requested = strings.TrimSuffix(requested, "\r")
+	filePath, err := sshclient.ValidateRegisteredPath(requested)
+	if err != nil {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_NOT_FOUND\n")
+		return 11
+	}
+	info, err := os.Lstat(filePath)
+	if err != nil {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_NOT_FOUND\n")
+		return 12
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_SYMLINK\n")
+		return 13
+	}
+	if !info.Mode().IsRegular() {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_NOT_REGULAR\n")
+		return 14
+	}
+	resolved, err := filepath.EvalSymlinks(filePath)
+	if err != nil || resolved != filePath {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_SYMLINK\n")
+		return 13
+	}
+	if info.Size() > int64(sshclient.MaxRegisteredFileBytes) {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_TOO_LARGE\n")
+		return 16
+	}
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_UNREADABLE\n")
+		return 15
+	}
+	if len(content) > sshclient.MaxRegisteredFileBytes {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_TOO_LARGE\n")
+		return 16
+	}
+	if err := sshclient.ValidateTextContent(content); err != nil {
+		_, _ = io.WriteString(channel.Stderr(), "HOMETOWER_FILE_INVALID_TEXT\n")
+		return 17
+	}
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+	frame := "BEGIN_HOMETOWER_FILE_V1\nOK\n" + strconv.Itoa(len(content)) + "\n" + digest + "\n" +
+		base64.StdEncoding.EncodeToString(content) + "\nEND_HOMETOWER_FILE_V1\n"
+	if _, err := io.WriteString(channel, frame); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func (s *Server) serveReadFramed(channel ssh.Channel) int {

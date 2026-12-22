@@ -22,6 +22,7 @@ package control
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -469,7 +470,7 @@ func (m *Manager) SetGrant(clientID, deviceID string, actions []domain.Action) (
 	clean := make([]domain.Action, 0, len(actions))
 	seen := map[domain.Action]bool{}
 	for _, action := range actions {
-		if !action.Known() {
+		if !action.Grantable() {
 			return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: unknown action", ErrInvalidInput)
 		}
 		if seen[action] {
@@ -893,6 +894,9 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 	if client.Revoked {
 		return client, ErrClientRevoked
 	}
+	if client.Paused {
+		return client, ErrClientPaused
+	}
 	return client, nil
 }
 
@@ -907,13 +911,15 @@ type plan struct {
 	action       domain.Action
 	mount        string
 	service      string
+	file         domain.RegisteredFile
 	requestID    string
 	running      *activeExec
 	ctx          context.Context
 }
 
 // Call evaluates one tool call for an authenticated client.
-func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.Action, args map[string]any) domain.CallResult {
+func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.Action, args map[string]any) (out domain.CallResult) {
+	defer func() { out = decorateCallResult(action, out) }()
 	started := time.Now()
 	m.mu.Lock()
 	now := m.clock()
@@ -975,7 +981,7 @@ func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.
 }
 
 func auditActionFor(action domain.Action) string {
-	if action.Known() || action.KnownOnboarding() {
+	if action.KnownLocal() {
 		return string(action)
 	}
 	return string(domain.ActionUnknownTool)
@@ -1023,7 +1029,7 @@ func (m *Manager) recordCall(res domain.CallResult, deviceCode string, started t
 
 func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action domain.Action, args map[string]any, now time.Time) (domain.CallResult, string, *plan) {
 	normalizedAction := action
-	if !action.Known() && !action.KnownOnboarding() {
+	if !action.KnownLocal() {
 		normalizedAction = domain.ActionUnknownTool
 	}
 	res := domain.CallResult{
@@ -1052,7 +1058,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultAuditUnavailable, domain.AuditDecisionBlocked,
 			"the audit record could not be written, so the call was refused before anything ran on the managed device")
 	}
-	if !action.Known() && !action.KnownOnboarding() {
+	if !action.KnownLocal() {
 		return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
 	}
 	normalized, err := domain.NormalizeArgs(action, args)
@@ -1069,8 +1075,23 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	if fresh.Revoked {
 		return deny(domain.ResultDeniedClientRevoked, domain.AuditDecisionDenied, "the client credential was revoked")
 	}
+	if fresh.Paused {
+		return deny(domain.ResultDeniedClientPaused, domain.AuditDecisionDenied, "the client credential is paused")
+	}
 	if action.KnownOnboarding() {
 		return m.onboardingCallLocked(fresh, action, args, now, res)
+	}
+	if action == domain.ActionConnectionCheck {
+		data, err := m.connectionCheckLocked(fresh)
+		if err != nil {
+			return deny(domain.ResultError, domain.AuditDecisionFailed, "the connection self-check could not be built")
+		}
+		res.OK = true
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		res.Message = "connection self-check passed; visible devices and allowed operations are previewed"
+		res.Data = data
+		return res, deviceCode, nil
 	}
 
 	if action == domain.ActionDevicesList {
@@ -1204,6 +1225,28 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 			action: action, service: service, requestID: approval.RequestID,
 		})
 		return res, deviceCode, next
+	case domain.ActionFileRead, domain.ActionFileDownload:
+		ref := strings.TrimSpace(stringArg(args, "file_ref"))
+		if !validFileRef(ref) {
+			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
+				"file_ref must be an opaque registered file reference, not a path")
+		}
+		if !fileCapable(device) {
+			return deny(domain.ResultDeniedFileUnsupported, domain.AuditDecisionDenied,
+				"registered file reads are only available for Linux SSH devices")
+		}
+		file, err := m.store.RegisteredFile(deviceID, ref)
+		if errors.Is(err, store.ErrNotFound) {
+			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
+				"the file reference is not registered for this device")
+		}
+		if err != nil {
+			return deny(domain.ResultError, domain.AuditDecisionFailed, "the registered file could not be read from the ledger")
+		}
+		return res, deviceCode, m.startLocked(ctx, &plan{
+			client: fresh, device: device, devicePolicy: devicePolicy,
+			action: action, file: file,
+		})
 	}
 	return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
 }
@@ -1269,7 +1312,7 @@ func safeAgentAlias(_, code string) string {
 }
 
 func (m *Manager) profileLocked(device domain.OnboardDevice, grant domain.AgentGrant, devicePolicy domain.DevicePolicy) map[string]any {
-	return map[string]any{
+	profile := map[string]any{
 		"deviceId":            device.ID,
 		"code":                device.Code,
 		"alias":               safeAgentAlias(device.Alias, device.Code),
@@ -1287,6 +1330,21 @@ func (m *Manager) profileLocked(device domain.OnboardDevice, grant domain.AgentG
 			"timeoutSeconds": int(m.exec.Timeout().Seconds()),
 		},
 	}
+	if grant.Allows(domain.ActionFileRead) || grant.Allows(domain.ActionFileDownload) {
+		files := make([]map[string]any, 0, 2)
+		if fileCapable(device) {
+			if registered, err := m.store.RegisteredFiles(device.ID); err == nil {
+				for _, file := range registered {
+					files = append(files, map[string]any{
+						"fileRef": file.Ref,
+						"label":   audit.SanitizeText(file.Label),
+					})
+				}
+			}
+		}
+		profile["files"] = files
+	}
+	return profile
 }
 
 // safeFilesystemClass maps a raw remote filesystem column to a closed,
@@ -1671,6 +1729,33 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 			},
 		}
 		return res
+	case domain.ActionFileRead, domain.ActionFileDownload:
+		snapshot, err := m.exec.ReadRegisteredFile(next.ctx, target, next.file.Path, domain.MaxRegisteredFileBytes, hooks)
+		if err != nil {
+			return m.failExec(res, err, "the registered file read failed")
+		}
+		data := map[string]any{
+			"deviceId":  next.device.ID,
+			"code":      next.device.Code,
+			"fileRef":   next.file.Ref,
+			"label":     audit.SanitizeText(next.file.Label),
+			"sha256":    snapshot.SHA256,
+			"sizeBytes": snapshot.Size,
+			"encoding":  "utf-8",
+			"content":   string(snapshot.Content),
+		}
+		if next.action == domain.ActionFileDownload {
+			data["delivery"] = "download"
+			data["contentBase64"] = base64.StdEncoding.EncodeToString(snapshot.Content)
+		} else {
+			data["delivery"] = "inline"
+		}
+		res.OK = true
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		res.Message = "one locally registered text file was read over the pinned connection; content is not written to the audit trail"
+		res.Data = data
+		return res
 	}
 	return res
 }
@@ -1716,6 +1801,33 @@ func (m *Manager) failExec(res domain.CallResult, err error, note string) domain
 		res.ResultCode = domain.ResultError
 		res.Decision = domain.AuditDecisionFailed
 		res.Message = "the remote output could not be parsed"
+		return res
+	}
+	switch {
+	case errors.Is(err, sshclient.ErrFileTooLarge):
+		res.ResultCode = domain.ResultFileTooLarge
+		res.Decision = domain.AuditDecisionFailed
+		res.Message = "the registered file exceeds the small text file limit"
+		return res
+	case errors.Is(err, sshclient.ErrFileInvalidText):
+		res.ResultCode = domain.ResultFileInvalidContent
+		res.Decision = domain.AuditDecisionFailed
+		res.Message = "the registered file is not ordinary UTF-8 text"
+		return res
+	case errors.Is(err, sshclient.ErrFileSymlink), errors.Is(err, sshclient.ErrFileNotRegular):
+		res.ResultCode = domain.ResultDeniedSymlink
+		res.Decision = domain.AuditDecisionBlocked
+		res.Message = "the registered path is a symlink or not a regular file; the read was refused"
+		return res
+	case errors.Is(err, sshclient.ErrFileNotFound), errors.Is(err, sshclient.ErrFileUnreadable):
+		res.ResultCode = domain.ResultFileNotFound
+		res.Decision = domain.AuditDecisionFailed
+		res.Message = "the registered file is missing or unreadable on the device"
+		return res
+	case errors.Is(err, executor.ErrFileUnsupported):
+		res.ResultCode = domain.ResultDeniedFileUnsupported
+		res.Decision = domain.AuditDecisionBlocked
+		res.Message = "registered file reads are only available for Linux SSH devices"
 		return res
 	}
 	res.ResultCode = domain.ResultError

@@ -162,8 +162,8 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	listed := driver.read()
 	tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-	if !ok || len(tools) != 7 {
-		t.Fatalf("local mode tools/list must expose the four read-only tools plus the three opt-in onboarding tools: %v", listed)
+	if !ok || len(tools) != 10 {
+		t.Fatalf("local mode tools/list must expose the four read-only tools, three opt-in onboarding tools and three M2 tools: %v", listed)
 	}
 	names := map[string]bool{}
 	for _, raw := range tools {
@@ -176,6 +176,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	for _, name := range []string{
 		"devices_list", "device_profile", "disk_usage", "service_health",
 		"discovered_devices", "onboarding_guide", "request_onboarding",
+		"connection_check", "file_read", "file_download",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q is missing from local mode tools/list: %v", name, listed)

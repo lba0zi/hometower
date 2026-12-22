@@ -53,8 +53,11 @@ func TestSchemaV8UpgradeKeepsV7DataAndAddsM1Fields(t *testing.T) {
 	}
 	defer ledger.Close()
 	version, err := ledger.SchemaVersion()
-	if err != nil || version != 8 {
-		t.Fatalf("expected schema 8, got %d (%v)", version, err)
+	if err != nil || version != SchemaVersion {
+		t.Fatalf("expected schema %d, got %d (%v)", SchemaVersion, version, err)
+	}
+	if SchemaVersion != 9 {
+		t.Fatalf("expected schema version 9, got %d", SchemaVersion)
 	}
 	device, err := ledger.Device("dev-v7")
 	if err != nil {

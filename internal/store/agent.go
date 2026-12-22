@@ -34,17 +34,19 @@ func (s *Store) SaveClient(client domain.Client) error {
 		return errors.New("store: refusing to store anything that is not a SHA-256 hex token hash")
 	}
 	_, err := s.db.Exec(`INSERT INTO clients (id, code, display_name, token_hash, revoked, created_at, revoked_at,
-			allow_discovery_read, allow_onboarding_request)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			allow_discovery_read, allow_onboarding_request, paused, paused_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			code = excluded.code, display_name = excluded.display_name,
 			token_hash = excluded.token_hash, revoked = excluded.revoked,
 			revoked_at = excluded.revoked_at,
 			allow_discovery_read = excluded.allow_discovery_read,
-			allow_onboarding_request = excluded.allow_onboarding_request`,
+			allow_onboarding_request = excluded.allow_onboarding_request,
+			paused = excluded.paused, paused_at = excluded.paused_at`,
 		client.ID, client.Code, client.DisplayName, client.TokenHash,
 		boolToInt(client.Revoked), formatTime(client.CreatedAt), formatTime(client.RevokedAt),
-		boolToInt(client.AllowDiscoveryRead), boolToInt(client.AllowOnboardingRequest))
+		boolToInt(client.AllowDiscoveryRead), boolToInt(client.AllowOnboardingRequest),
+		boolToInt(client.Paused), formatTime(client.PausedAt))
 	if err != nil {
 		return fmt.Errorf("store: save client: %w", err)
 	}
@@ -69,7 +71,7 @@ func looksLikeHash(value string) bool {
 }
 
 const clientColumns = `id, code, display_name, token_hash, revoked, created_at, revoked_at,
-	allow_discovery_read, allow_onboarding_request`
+	allow_discovery_read, allow_onboarding_request, paused, paused_at`
 
 // Client returns one client by id.
 func (s *Store) Client(id string) (domain.Client, error) {
@@ -125,17 +127,20 @@ func scanClient(row scanner) (domain.Client, error) {
 	var (
 		client                          domain.Client
 		revoked                         int
+		paused                          int
 		createdAt                       string
-		revokedAt                       string
+		revokedAt, pausedAt             string
 		allowDiscovery, allowOnboarding int
 	)
 	if err := row.Scan(&client.ID, &client.Code, &client.DisplayName, &client.TokenHash,
-		&revoked, &createdAt, &revokedAt, &allowDiscovery, &allowOnboarding); err != nil {
+		&revoked, &createdAt, &revokedAt, &allowDiscovery, &allowOnboarding, &paused, &pausedAt); err != nil {
 		return domain.Client{}, err
 	}
 	client.Revoked = revoked != 0
+	client.Paused = paused != 0
 	client.CreatedAt = parseTime(createdAt)
 	client.RevokedAt = parseTime(revokedAt)
+	client.PausedAt = parseTime(pausedAt)
 	client.AllowDiscoveryRead = allowDiscovery != 0
 	client.AllowOnboardingRequest = allowOnboarding != 0
 	return client, nil

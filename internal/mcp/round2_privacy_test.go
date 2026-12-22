@@ -126,6 +126,7 @@ func TestRound2MCPProjectionsDropAliasedPathsAndNormalizedApprovalArgs(t *testin
 	allowedListKeys := map[string]bool{
 		"deviceId": true, "code": true, "alias": true, "label": true,
 		"platform": true, "adoption": true, "reachability": true, "actions": true,
+		"paused": true,
 	}
 	listDevices := decodedByTool[string(domain.ActionDevicesList)]["data"].(map[string]any)["devices"].([]any)
 	if len(listDevices) != 2 {
@@ -145,6 +146,7 @@ func TestRound2MCPProjectionsDropAliasedPathsAndNormalizedApprovalArgs(t *testin
 	allowedProfileKeys := map[string]bool{
 		"deviceId": true, "code": true, "alias": true, "label": true,
 		"platform": true, "adoption": true, "reachability": true, "actions": true,
+		"paused": true, "files": true,
 		"lastSeen": true, "volumeCount": true, "serviceCount": true,
 		"allowedMountCount": true, "allowedServiceCount": true,
 		"readOnly": true, "limits": true,

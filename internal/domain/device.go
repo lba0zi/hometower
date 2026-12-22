@@ -77,6 +77,14 @@ const (
 	ActionRequestOnboarding Action = "request_onboarding"
 )
 
+// M2 local-mode read-only actions: connection self-check and registered file
+// reads. They are never exposed by the demo adapter.
+const (
+	ActionConnectionCheck Action = "connection_check"
+	ActionFileRead        Action = "file_read"
+	ActionFileDownload    Action = "file_download"
+)
+
 // ActionUnknownTool is the fixed audit action recorded when a caller submits
 // an unknown tool name. The arbitrary caller supplied name is never echoed.
 const ActionUnknownTool Action = "unknown_tool"
@@ -91,7 +99,26 @@ func OnboardingActions() []Action {
 	return []Action{ActionDiscoveredDevices, ActionOnboardingGuide, ActionRequestOnboarding}
 }
 
-// Known reports whether a is one of the four fixed tool contracts.
+// LocalFileActions lists the M2 local-mode registered file actions.
+func LocalFileActions() []Action {
+	return []Action{ActionFileRead, ActionFileDownload}
+}
+
+// KnownLocal reports whether a is any fixed action available on the local
+// agent channel, including onboarding and M2 read-only actions.
+func (a Action) KnownLocal() bool {
+	return a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck ||
+		a == ActionFileRead || a == ActionFileDownload
+}
+
+// Grantable reports whether an operator may put a in a per-device grant.
+// Onboarding co-pilot permissions are separate client capabilities and
+// connection_check is always available to an active credential.
+func (a Action) Grantable() bool {
+	return a.Known() || a == ActionFileRead || a == ActionFileDownload
+}
+
+// Known reports whether a is one of the four fixed demo tool contracts.
 func (a Action) Known() bool {
 	switch a {
 	case ActionDevicesList, ActionDeviceProfile, ActionDiskUsage, ActionServiceHealth:
@@ -116,11 +143,10 @@ func (a Action) KnownOnboarding() bool {
 // approval before it may run.
 func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
 
-// ReadOnly reports whether the action only reads state. All four M0 contracts
-// are read-only; HomeTower never exposes a mutating tool. The onboarding guide
-// and discovery tools are read-only as well; request_onboarding never touches
-// a device and only records a pending operator proposal.
-func (a Action) ReadOnly() bool { return a.Known() || a.KnownOnboarding() }
+// ReadOnly reports whether the action only reads state. No M1/M2 contract
+// mutates a device; the onboarding proposal tool only records a pending local
+// proposal.
+func (a Action) ReadOnly() bool { return a.KnownLocal() }
 
 // Volume is a filesystem summary reported by disk_usage.
 type Volume struct {

@@ -45,6 +45,14 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
 
+	s.mux.HandleFunc("GET /api/local/files", s.localAllFiles)
+	s.mux.HandleFunc("GET /api/local/devices/{id}/files", s.localDeviceFiles)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/files", s.localRegisterFile)
+	s.mux.HandleFunc("DELETE /api/local/devices/{id}/files/{ref}", s.localDeleteFile)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/files/{ref}/delete", s.localDeleteFile)
+	s.mux.HandleFunc("GET /api/local/devices/{id}/files/{ref}/read", s.localReadFile)
+	s.mux.HandleFunc("GET /api/local/devices/{id}/files/{ref}/download", s.localDownloadFile)
+
 	s.mux.HandleFunc("GET /api/local/proposals", s.localProposals)
 	s.mux.HandleFunc("POST /api/local/proposals/{id}/approve", s.localProposalApprove)
 	s.mux.HandleFunc("POST /api/local/proposals/{id}/reject", s.localProposalReject)
@@ -98,8 +106,27 @@ func localStatus(err error) (int, string) {
 		errors.Is(err, control.ErrNotAnAgentApproval),
 		errors.Is(err, control.ErrNoCredential),
 		errors.Is(err, control.ErrClientRevoked),
+		errors.Is(err, control.ErrClientPaused),
 		errors.Is(err, control.ErrPolicyChanged):
 		return http.StatusConflict, "conflict"
+	case errors.Is(err, control.ErrFileUnsupported):
+		return http.StatusBadRequest, "file_unsupported"
+	case errors.Is(err, control.ErrFileNotAllowed):
+		return http.StatusNotFound, "file_not_allowed"
+	case errors.Is(err, control.ErrFileTooLarge):
+		return http.StatusRequestEntityTooLarge, "file_too_large"
+	case errors.Is(err, control.ErrFileInvalidText):
+		return http.StatusUnprocessableEntity, "file_invalid_content"
+	case errors.Is(err, control.ErrFileSymlink):
+		return http.StatusConflict, "denied_symlink"
+	case errors.Is(err, control.ErrFileNotFound):
+		return http.StatusNotFound, "file_not_found"
+	case errors.Is(err, control.ErrFileDevicePaused):
+		return http.StatusConflict, "device_paused"
+	case errors.Is(err, control.ErrAuditUnavailable):
+		return http.StatusServiceUnavailable, "audit_unavailable"
+	case errors.Is(err, control.ErrEmergencyStopped):
+		return http.StatusConflict, "emergency_stop"
 	case errors.Is(err, discovery.ErrDisabled):
 		return http.StatusConflict, "discovery_disabled"
 	case errors.Is(err, discovery.ErrNoProvider):
@@ -691,6 +718,106 @@ func (s *Server) localDiscoverySet(w http.ResponseWriter, r *http.Request) {
 	}
 	s.cfg.Onboarding.SetDiscovery(body.Enabled)
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.cfg.Onboarding.DiscoveryEnabled()})
+}
+
+func (s *Server) localAllFiles(w http.ResponseWriter, _ *http.Request) {
+	if s.cfg.Control == nil {
+		writeError(w, http.StatusServiceUnavailable, "control_unavailable", "the local agent gate is not configured")
+		return
+	}
+	files, err := s.cfg.Control.AllRegisteredFiles()
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+func (s *Server) localDeviceFiles(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Control == nil {
+		writeError(w, http.StatusServiceUnavailable, "control_unavailable", "the local agent gate is not configured")
+		return
+	}
+	files, err := s.cfg.Control.RegisteredFiles(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"files": files})
+}
+
+type registerFileRequest struct {
+	Label string `json:"label"`
+	Path  string `json:"path"`
+}
+
+func (s *Server) localRegisterFile(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Control == nil {
+		writeError(w, http.StatusServiceUnavailable, "control_unavailable", "the local agent gate is not configured")
+		return
+	}
+	var body registerFileRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	file, result, err := s.cfg.Control.RegisterFile(r.PathValue("id"), body.Path, body.Label)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"file": file, "result": result})
+}
+
+func (s *Server) localDeleteFile(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Control == nil {
+		writeError(w, http.StatusServiceUnavailable, "control_unavailable", "the local agent gate is not configured")
+		return
+	}
+	result, err := s.cfg.Control.DeleteRegisteredFile(r.PathValue("id"), r.PathValue("ref"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": true, "result": result})
+}
+
+func (s *Server) localReadFile(w http.ResponseWriter, r *http.Request) {
+	s.serveRegisteredFile(w, r, false)
+}
+
+func (s *Server) localDownloadFile(w http.ResponseWriter, r *http.Request) {
+	s.serveRegisteredFile(w, r, true)
+}
+
+func (s *Server) serveRegisteredFile(w http.ResponseWriter, r *http.Request, download bool) {
+	if s.cfg.Control == nil {
+		writeError(w, http.StatusServiceUnavailable, "control_unavailable", "the local agent gate is not configured")
+		return
+	}
+	file, snapshot, err := s.cfg.Control.ReadRegisteredFileAsOperator(
+		r.Context(), r.PathValue("id"), r.PathValue("ref"), download)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	if download {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", "attachment; filename=\"hometower-registered-file.txt\"")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(snapshot.Content)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fileRef":   file.Ref,
+		"label":     file.Label,
+		"sha256":    snapshot.SHA256,
+		"sizeBytes": snapshot.Size,
+		"encoding":  "utf-8",
+		"content":   string(snapshot.Content),
+		"delivery":  "inline",
+	})
 }
 
 func (s *Server) localAudit(w http.ResponseWriter, _ *http.Request) {
