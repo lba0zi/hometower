@@ -9,7 +9,7 @@ import (
 	"github.com/lba0zi/hometower/internal/domain"
 )
 
-const registeredFileColumns = `id, device_id, label, path, created_at, updated_at`
+const registeredFileColumns = `id, device_id, label, path, allow_change, created_at, updated_at`
 
 // SaveRegisteredFile inserts or replaces one locally registered read-only
 // file. The path is stored only in the local ledger.
@@ -24,12 +24,12 @@ func (s *Store) SaveRegisteredFile(file domain.RegisteredFile) error {
 		return errors.New("store: a registered file needs a reference, device and path")
 	}
 	_, err := s.db.Exec(`INSERT INTO registered_files
-		(id, device_id, label, path, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+		(id, device_id, label, path, allow_change, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			device_id = excluded.device_id, label = excluded.label, path = excluded.path,
-			updated_at = excluded.updated_at`,
-		file.Ref, file.DeviceID, file.Label, file.Path,
+			allow_change = excluded.allow_change, updated_at = excluded.updated_at`,
+		file.Ref, file.DeviceID, file.Label, file.Path, boolToInt(file.AllowChange),
 		formatTime(file.CreatedAt), formatTime(file.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("store: save registered file: %w", err)
@@ -143,10 +143,12 @@ func (s *Store) RegisteredFileByPath(deviceID, path string) (domain.RegisteredFi
 
 func scanRegisteredFile(row scanner) (domain.RegisteredFile, error) {
 	var file domain.RegisteredFile
+	var allowChange int
 	var createdAt, updatedAt string
-	if err := row.Scan(&file.Ref, &file.DeviceID, &file.Label, &file.Path, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&file.Ref, &file.DeviceID, &file.Label, &file.Path, &allowChange, &createdAt, &updatedAt); err != nil {
 		return domain.RegisteredFile{}, err
 	}
+	file.AllowChange = allowChange != 0
 	file.CreatedAt = parseTime(createdAt)
 	file.UpdatedAt = parseTime(updatedAt)
 	return file, nil

@@ -45,6 +45,9 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
 
+	s.mux.HandleFunc("GET /api/local/changes", s.localChanges)
+	s.mux.HandleFunc("POST /api/local/changes", s.localChanges)
+	s.mux.HandleFunc("POST /api/local/changes/{id}/{decision}", s.localChanges)
 	s.mux.HandleFunc("GET /api/local/files", s.localAllFiles)
 	s.mux.HandleFunc("GET /api/local/devices/{id}/files", s.localDeviceFiles)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/files", s.localRegisterFile)
@@ -747,8 +750,9 @@ func (s *Server) localDeviceFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 type registerFileRequest struct {
-	Label string `json:"label"`
-	Path  string `json:"path"`
+	AllowChange bool   `json:"allowChange"`
+	Label       string `json:"label"`
+	Path        string `json:"path"`
 }
 
 func (s *Server) localRegisterFile(w http.ResponseWriter, r *http.Request) {
@@ -761,7 +765,7 @@ func (s *Server) localRegisterFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
 		return
 	}
-	file, result, err := s.cfg.Control.RegisterFile(r.PathValue("id"), body.Path, body.Label)
+	file, result, err := s.cfg.Control.RegisterFile(r.PathValue("id"), body.Path, body.Label, body.AllowChange)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return
@@ -908,4 +912,48 @@ func (s *Server) writeApproval(w http.ResponseWriter, approval domain.Approval, 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"approval": approval})
+}
+
+func (s *Server) localChanges(w http.ResponseWriter, r *http.Request) {
+	gate := s.cfg.Control
+	if gate == nil {
+		writeError(w, 503, "control_unavailable", "Local mode required.")
+		return
+	}
+	if r.Method == "GET" {
+		rows, err := gate.Changes()
+		if err != nil {
+			writeError(w, 503, "unavailable", "Change history unavailable.")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"changes": rows})
+		return
+	}
+	var c domain.ChangeRequest
+	var err error
+	if id := r.PathValue("id"); id != "" {
+		var body struct{}
+		if decodeBody(w, r, &body) != nil {
+			writeError(w, 400, "invalid_body", "Empty object required.")
+			return
+		}
+		c, err = gate.DecideChange(r.Context(), id, r.PathValue("decision"))
+	} else {
+		var body struct {
+			DeviceID string  `json:"deviceId"`
+			FileRef  string  `json:"fileRef"`
+			Content  *string `json:"content"`
+			Base     string  `json:"baseSha256"`
+		}
+		if decodeBody(w, r, &body) != nil || body.Content == nil {
+			writeError(w, 400, "invalid_body", "Invalid change.")
+			return
+		}
+		c, err = gate.Preview(r.Context(), body.DeviceID, body.FileRef, *body.Content, body.Base, "")
+	}
+	if err != nil {
+		writeError(w, 409, "change_unavailable", "Review permissions, latest file version and change history before proceeding.")
+		return
+	}
+	writeJSON(w, 200, c)
 }

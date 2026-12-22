@@ -83,6 +83,8 @@ const (
 	ActionConnectionCheck Action = "connection_check"
 	ActionFileRead        Action = "file_read"
 	ActionFileDownload    Action = "file_download"
+	ActionConfigUpdate    Action = "config_update"
+	ActionChangeStatus    Action = "change_status"
 )
 
 // ActionUnknownTool is the fixed audit action recorded when a caller submits
@@ -101,21 +103,21 @@ func OnboardingActions() []Action {
 
 // LocalFileActions lists the M2 local-mode registered file actions.
 func LocalFileActions() []Action {
-	return []Action{ActionFileRead, ActionFileDownload}
+	return []Action{ActionFileRead, ActionFileDownload, ActionConfigUpdate, ActionChangeStatus}
 }
 
 // KnownLocal reports whether a is any fixed action available on the local
 // agent channel, including onboarding and M2 read-only actions.
 func (a Action) KnownLocal() bool {
 	return a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck ||
-		a == ActionFileRead || a == ActionFileDownload
+		a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate || a == ActionChangeStatus
 }
 
 // Grantable reports whether an operator may put a in a per-device grant.
 // Onboarding co-pilot permissions are separate client capabilities and
-// connection_check is always available to an active credential.
+// connection_check / change_status are always available to an active credential.
 func (a Action) Grantable() bool {
-	return a.Known() || a == ActionFileRead || a == ActionFileDownload
+	return a.Known() || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate
 }
 
 // Known reports whether a is one of the four fixed demo tool contracts.
@@ -144,9 +146,8 @@ func (a Action) KnownOnboarding() bool {
 func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
 
 // ReadOnly reports whether the action only reads state. No M1/M2 contract
-// mutates a device; the onboarding proposal tool only records a pending local
-// proposal.
-func (a Action) ReadOnly() bool { return a.KnownLocal() }
+// mutates a device; M3 config_update is a proposed change and never read-only.
+func (a Action) ReadOnly() bool { return a.KnownLocal() && a != ActionConfigUpdate }
 
 // Volume is a filesystem summary reported by disk_usage.
 type Volume struct {

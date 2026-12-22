@@ -2189,3 +2189,9 @@ a.btn {
     animation: none;
   }
 }
+
+.change-panel { border: 1px solid var(--line); margin: 1rem 0; padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.change-panel legend { padding: 0 .5rem; font-weight: 650; }
+.change-panel textarea.input { width: 100%; height: auto; margin-block: .7rem; resize: vertical; }
+.change-panel .code { white-space: pre-wrap; max-height: 26rem; overflow: auto; }
+.change-panel .btn-row { margin-top: .8rem; }

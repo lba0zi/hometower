@@ -689,10 +689,11 @@ export async function registerLocalFile(
   deviceId: string,
   path: string,
   label: string,
+  allowChange = false,
 ): Promise<RegisteredFile> {
   const payload = await post<{ file: RegisteredFile }>(
     `/api/local/devices/${encodeURIComponent(deviceId)}/files`,
-    { path, label },
+    { path, label, ...(allowChange ? { allowChange } : {}) },
   );
   return payload.file;
 }
@@ -792,3 +793,13 @@ export async function adoptLead(id: string, username: string, alias = ""): Promi
   );
   return normalizeOnboardDevice(payload.device);
 }
+
+export interface Change {
+  requestId: string; fileRef: string; fileLabel: string; kind: string;
+  clientCode: string; deviceCode: string; policyVersion: string;
+  createdAt: string; expiresAt: string; status: string; readBackVerified: boolean;
+  before: string; after: string; baseSha256: string; newSha256: string;
+}
+export const getChanges = () => request<{changes: Change[]}>("/api/local/changes");
+export const submitChange = (body: {deviceId?:string; fileRef:string; content:string; baseSha256:string}) => post<Change>("/api/local/changes",body);
+export const decideChange = (id:string,op:string) => post<Change>(`/api/local/changes/${encodeURIComponent(id)}/${op}`,{});

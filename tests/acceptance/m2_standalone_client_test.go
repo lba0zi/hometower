@@ -162,7 +162,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	listed := driver.read()
 	tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-	if !ok || len(tools) != 10 {
+	if !ok || len(tools) != 12 {
 		t.Fatalf("local mode tools/list must expose the four read-only tools, three opt-in onboarding tools and three M2 tools: %v", listed)
 	}
 	names := map[string]bool{}

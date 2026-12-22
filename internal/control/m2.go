@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,7 +97,7 @@ func (m *Manager) cleanFileLabel(label, path string) (string, error) {
 
 // RegisterFile records one read-only ordinary text file for a Linux SSH
 // device. The stable reference is opaque and contains no path.
-func (m *Manager) RegisterFile(deviceID, path, label string) (domain.RegisteredFile, ActionResult, error) {
+func (m *Manager) RegisterFile(deviceID, path, label string, optIn ...bool) (domain.RegisteredFile, ActionResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	device, err := m.store.Device(deviceID)
@@ -120,6 +121,9 @@ func (m *Manager) RegisterFile(deviceID, path, label string) (domain.RegisteredF
 	if err != nil {
 		return domain.RegisteredFile{}, ActionResult{}, err
 	}
+	if len(optIn) > 0 && optIn[0] && (!device.Adoption.Executable() || device.Paused || !pilotFile(domain.RegisteredFile{AllowChange: true, Path: validatedPath})) {
+		return domain.RegisteredFile{}, ActionResult{}, ErrFileNotAllowed
+	}
 	if existing, err := m.store.RegisteredFileByPath(deviceID, validatedPath); err == nil {
 		return existing, m.actionResult(0, 0, nil), nil
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -140,7 +144,7 @@ func (m *Manager) RegisterFile(deviceID, path, label string) (domain.RegisteredF
 	}
 	now := m.clock()
 	file := domain.RegisteredFile{
-		Ref: ref, DeviceID: deviceID, Label: cleanLabel, Path: validatedPath,
+		AllowChange: len(optIn) > 0 && optIn[0], Ref: ref, DeviceID: deviceID, Label: cleanLabel, Path: validatedPath,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := m.store.SaveRegisteredFile(file); err != nil {
@@ -390,25 +394,28 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 				continue
 			}
 			actions = append(actions, string(action))
-			if action == domain.ActionFileRead || action == domain.ActionFileDownload {
+			if action == domain.ActionFileRead || action == domain.ActionFileDownload || action == domain.ActionConfigUpdate {
 				hasFileAction = true
 			}
 			op := map[string]any{
 				"action":           string(action),
-				"approvalRequired": action.RequiresApproval(),
+				"approvalRequired": action.RequiresApproval() || action == domain.ActionConfigUpdate,
 				"available":        true,
 			}
 			if device.Paused {
 				op["available"] = false
 				op["reason"] = "device_paused"
 				op["nextStep"] = "Ask the operator to resume access for this device in the local console."
-			} else if action == domain.ActionFileRead || action == domain.ActionFileDownload {
+			} else if action == domain.ActionFileRead || action == domain.ActionFileDownload || action == domain.ActionConfigUpdate {
 				if !fileCapable(device) {
 					op["available"] = false
 					op["reason"] = "file_unsupported"
 					op["nextStep"] = "Registered file reads are only available for Linux SSH devices."
 				} else {
 					files, err := m.store.RegisteredFiles(device.ID)
+					if action == domain.ActionConfigUpdate {
+						files = slices.DeleteFunc(files, func(f domain.RegisteredFile) bool { return !pilotFile(f) })
+					}
 					if err != nil || len(files) == 0 {
 						op["available"] = false
 						op["reason"] = "no_registered_files"
@@ -422,9 +429,12 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 		if hasFileAction && fileCapable(device) {
 			if registered, err := m.store.RegisteredFiles(device.ID); err == nil {
 				for _, file := range registered {
+					if !grant.Allows(domain.ActionFileRead) && !grant.Allows(domain.ActionFileDownload) && !pilotFile(file) {
+						continue
+					}
 					files = append(files, map[string]any{
-						"fileRef": file.Ref,
-						"label":   audit.SanitizeText(file.Label),
+						"fileRef": file.Ref, "canPropose": grant.Allows(domain.ActionConfigUpdate) && pilotFile(file),
+						"label": audit.SanitizeText(file.Label),
 					})
 				}
 			}
@@ -712,7 +722,7 @@ func nextStepForResult(action domain.Action, res domain.CallResult) string {
 	case domain.ResultInvalidArgs:
 		return "Check the tool schema and arguments; only documented fields are accepted."
 	case domain.ResultNotFound:
-		if action == domain.ActionFileRead || action == domain.ActionFileDownload {
+		if action == domain.ActionFileRead || action == domain.ActionFileDownload || action == domain.ActionConfigUpdate {
 			return "The file reference is not registered for this device; ask the operator to register it."
 		}
 		if action == domain.ActionDiskUsage {

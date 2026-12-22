@@ -176,6 +176,7 @@ type Options struct {
 
 // Server is an isolated loopback SSH server.
 type Server struct {
+	writeHandler func(ssh.Channel) int
 	mu           sync.Mutex
 	opts         Options
 	addr         string
@@ -803,6 +804,12 @@ func defaultLaunchdOutput(name string) string {
 		"}\n"
 }
 
+// SetWriteHandler enables only an explicitly installed isolated fixture.
+func (s *Server) SetWriteHandler(h func(ssh.Channel) int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.writeHandler = h
+}
 func (s *Server) run(channel ssh.Channel, raw string) int {
 	command := strings.TrimSpace(raw)
 	s.recordExec(command)
@@ -811,6 +818,15 @@ func (s *Server) run(channel ssh.Channel, raw string) int {
 	}
 	if meta, ok := parseCASMeta(command); ok {
 		return s.casWriteAuthorizedKeys(channel, meta)
+	}
+	if command == sshclient.FileWriteCommand {
+		s.mu.Lock()
+		handler := s.writeHandler
+		s.mu.Unlock()
+		if handler == nil {
+			return 1
+		}
+		return handler(channel)
 	}
 	if command == CommandReadFile {
 		return s.serveReadFile(channel)

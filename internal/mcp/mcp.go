@@ -84,7 +84,7 @@ type Backend interface {
 
 const demoInstructions = "HomeTower M0 demo adapter: synthetic devices only, read-only tools, no real network or SSH access."
 
-const localInstructions = "HomeTower local inspection adapter: read-only tools against managed devices you hold a grant for; " +
+const localInstructions = "HomeTower local inspection adapter: inspections and proposals on authorized devices. Only the local owner can approve file changes. Query change_status after config_update; " +
 	"service_health needs a one-time operator approval; connection_check reports the authenticated client, visible devices and allowed operations; " +
 	"file_read and file_download only work on owner-registered opaque file_ref values of Linux SSH devices; " +
 	"opt-in onboarding co-pilot tools are available only after the operator enables them for this client; " +
@@ -272,6 +272,8 @@ func localToolDefinitions() []Tool {
 				},
 			}, []string{"device_id", "file_ref"}),
 		},
+		Tool{Name: "config_update", Description: "Propose replacement text for an opted-in file. Only the local owner can approve. Query change_status, never resubmit automatically.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"], "file_ref": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}, []string{"device_id", "file_ref", "content"})},
+		Tool{Name: "change_status", Description: "Check only your own change. Unknown means inspect locally and do not retry.", InputSchema: objectSchema(map[string]any{"request_id": map[string]any{"type": "string"}}, []string{"request_id"})},
 	)
 	return tools
 }

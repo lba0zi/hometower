@@ -161,6 +161,9 @@ func New(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("control: the leftover approvals and onboarding proposals could not be canceled, refusing to start: %w", err)
 	}
+	if err := m.recoverChanges(); err != nil {
+		return nil, err
+	}
 	cfg.Store.SetEmergencyStopCoordinator(m.EmergencyStopActive, m.RegisterOperation)
 	if voided > 0 || len(canceledList) > 0 {
 		// The audit write may fail on a broken ledger; the recovery itself
@@ -795,6 +798,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	}
 	m.stop = true
 	m.stopFlag.Store(true)
+	_ = m.cancelPendingChanges()
 	now := m.clock()
 	cut := 0
 	for _, running := range m.active {
@@ -843,6 +847,10 @@ func (m *Manager) ResetEmergencyStop() (ActionResult, error) {
 		return ActionResult{}, ErrEmergencyStopState
 	}
 	now := m.clock()
+	// Pending file approvals must never revive after releasing a stop.
+	if err := m.cancelPendingChanges(); err != nil {
+		return ActionResult{}, err
+	}
 	if m.cleanupPending {
 		voided, canceledList, err := m.store.CancelOpenApprovalsAndProposals("", "", now)
 		if err != nil {
@@ -905,16 +913,17 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
-	client       domain.Client
-	device       domain.OnboardDevice
-	devicePolicy domain.DevicePolicy
-	action       domain.Action
-	mount        string
-	service      string
-	file         domain.RegisteredFile
-	requestID    string
-	running      *activeExec
-	ctx          context.Context
+	content, policy string
+	client          domain.Client
+	device          domain.OnboardDevice
+	devicePolicy    domain.DevicePolicy
+	action          domain.Action
+	mount           string
+	service         string
+	file            domain.RegisteredFile
+	requestID       string
+	running         *activeExec
+	ctx             context.Context
 }
 
 // Call evaluates one tool call for an authenticated client.
@@ -1081,6 +1090,19 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	if action.KnownOnboarding() {
 		return m.onboardingCallLocked(fresh, action, args, now, res)
 	}
+	if action == domain.ActionChangeStatus {
+		c, err := m.store.ChangeRequest(stringArg(args, "request_id"))
+		if err != nil || c.ClientID != fresh.ID {
+			return deny(domain.ResultChangeNotFound, domain.AuditDecisionDenied, "No matching change.")
+		}
+		m.refreshChange(&c)
+		res.OK = true
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		res.RequestID = c.RequestID
+		res.Data = changeData(c)
+		return res, c.DeviceCode, nil
+	}
 	if action == domain.ActionConnectionCheck {
 		data, err := m.connectionCheckLocked(fresh)
 		if err != nil {
@@ -1225,7 +1247,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 			action: action, service: service, requestID: approval.RequestID,
 		})
 		return res, deviceCode, next
-	case domain.ActionFileRead, domain.ActionFileDownload:
+	case domain.ActionFileRead, domain.ActionFileDownload, domain.ActionConfigUpdate:
 		ref := strings.TrimSpace(stringArg(args, "file_ref"))
 		if !validFileRef(ref) {
 			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
@@ -1243,9 +1265,13 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		if err != nil {
 			return deny(domain.ResultError, domain.AuditDecisionFailed, "the registered file could not be read from the ledger")
 		}
+		content, _ := args["content"].(string)
+		if action == domain.ActionConfigUpdate && !pilotFile(file) {
+			return deny(domain.ResultDeniedChangeNotAllowed, domain.AuditDecisionDenied, "This file is read-only.")
+		}
 		return res, deviceCode, m.startLocked(ctx, &plan{
 			client: fresh, device: device, devicePolicy: devicePolicy,
-			action: action, file: file,
+			action: action, file: file, content: content, policy: m.policyVersion(),
 		})
 	}
 	return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
@@ -1330,14 +1356,17 @@ func (m *Manager) profileLocked(device domain.OnboardDevice, grant domain.AgentG
 			"timeoutSeconds": int(m.exec.Timeout().Seconds()),
 		},
 	}
-	if grant.Allows(domain.ActionFileRead) || grant.Allows(domain.ActionFileDownload) {
+	if grant.Allows(domain.ActionFileRead) || grant.Allows(domain.ActionFileDownload) || grant.Allows(domain.ActionConfigUpdate) {
 		files := make([]map[string]any, 0, 2)
 		if fileCapable(device) {
 			if registered, err := m.store.RegisteredFiles(device.ID); err == nil {
 				for _, file := range registered {
+					if !grant.Allows(domain.ActionFileRead) && !grant.Allows(domain.ActionFileDownload) && !pilotFile(file) {
+						continue
+					}
 					files = append(files, map[string]any{
-						"fileRef": file.Ref,
-						"label":   audit.SanitizeText(file.Label),
+						"fileRef": file.Ref, "canPropose": grant.Allows(domain.ActionConfigUpdate) && pilotFile(file),
+						"label": audit.SanitizeText(file.Label),
 					})
 				}
 			}
@@ -1729,10 +1758,27 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 			},
 		}
 		return res
-	case domain.ActionFileRead, domain.ActionFileDownload:
+	case domain.ActionFileRead, domain.ActionFileDownload, domain.ActionConfigUpdate:
 		snapshot, err := m.exec.ReadRegisteredFile(next.ctx, target, next.file.Path, domain.MaxRegisteredFileBytes, hooks)
 		if err != nil {
 			return m.failExec(res, err, "the registered file read failed")
+		}
+		if next.action == domain.ActionConfigUpdate {
+			c, err := m.stage(next, snapshot, "")
+			if err != nil {
+				res.ResultCode = domain.ResultDeniedChangeNotAllowed
+				res.Decision = domain.AuditDecisionDenied
+				res.Message = "Check the file, permissions and pending requests in the local console."
+				return res
+			}
+			res.OK = true
+			res.ResultCode = domain.ResultOK
+			res.Decision = domain.AuditDecisionApprovalPending
+			res.RequestID = c.RequestID
+			res.Data = changeData(c)
+			res.Outcome = domain.OutcomePendingApproval
+			res.Message = "Await local approval. Use change_status without resubmitting."
+			return res
 		}
 		data := map[string]any{
 			"deviceId":  next.device.ID,

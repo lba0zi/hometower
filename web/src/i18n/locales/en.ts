@@ -531,7 +531,7 @@ export const en = {
   "vault.previewTitle": "Visible devices and allowed operations preview",
   "vault.previewEmpty": "No managed device is visible to this client yet.",
   "vault.panel.error": "The management request failed",
-  "files.title": "Registered read-only files",
+  "files.title": "Registered files",
   "files.sub": "Linux SSH only: the owner registers small ordinary UTF-8 text files locally. Agents only receive an opaque file_ref without a path. file_read and file_download are granted separately per device.",
   "files.device": "Device",
   "files.label": "Display label",
@@ -545,6 +545,14 @@ export const en = {
   "files.download": "Download",
   "files.delete": "Remove",
   "files.readResult": "Read result (local console only)",
+  "change.title": "File changes and approvals",
+  "change.opt": "Allow proposals for this non-sensitive file. Dedicated directory only. Every writer must lock the directory. hometower-pilot (0700) · .json / .txt (0600) · Python 3",
+  "change.preview": "Preview changes",
+  "change.apply": "Approve and write once",
+  "change.restore": "Preview restore",
+  "change.verified": "File verified by reading it back. Check service behavior separately.",
+  "change.unknown": "Outcome uncertain. Inspect manually. Do not retry.",
+  "change.error": "Refresh history and check permissions and file version before previewing again.",
   "files.error": "The file operation failed",
 } as const;
 

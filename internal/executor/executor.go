@@ -826,3 +826,37 @@ func safeText(value string, limit int) string {
 	}
 	return cleaned
 }
+
+// ApplyRegisteredFile rechecks the decision after dialing and verifies on
+// the same pinned connection. Any ambiguous response stays indeterminate.
+func (e *Executor) ApplyRegisteredFile(ctx context.Context, target Target, file domain.RegisteredFile, base string, content []byte, hooks Hooks, ready func() bool) (sshclient.FileSnapshot, error) {
+	if targetOSFamily(target) != domain.OSFamilyLinux || targetProtocol(target) != domain.ProtocolSSH {
+		return sshclient.FileSnapshot{}, ErrFileUnsupported
+	}
+	callCtx, cancel := context.WithTimeout(ctx, e.timeout)
+	defer cancel()
+	expected := target.Expected
+	conn, err := e.dial(callCtx, sshclient.Config{
+		Address:  target.Address,
+		Port:     target.Port,
+		Username: target.Username,
+		Signer:   target.Signer,
+		Expected: &expected,
+		Timeout:  e.timeout,
+	})
+	if err != nil {
+		return sshclient.FileSnapshot{}, err
+	}
+	defer conn.Close()
+	if hooks.OnConn != nil {
+		hooks.OnConn(conn)
+	}
+
+	if !file.AllowChange || callCtx.Err() != nil || !ready() {
+		return sshclient.FileSnapshot{}, sshclient.ErrFileWriteInvalid
+	}
+	if _, err := conn.WriteTextFile(callCtx, file.Path, base, content, file.Ref); err != nil {
+		return sshclient.FileSnapshot{}, err
+	}
+	return conn.ReadTextFile(callCtx, file.Path, domain.MaxRegisteredFileBytes)
+}

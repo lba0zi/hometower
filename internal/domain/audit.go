@@ -93,6 +93,14 @@ const (
 	// ResultDeniedSymlink means the remote path resolves through a symlink or
 	// is not a regular file; the read was refused.
 	ResultDeniedSymlink ResultCode = "denied_symlink"
+	// M3 configuration change results.
+	ResultDeniedChangeNotAllowed  ResultCode = "denied_change_not_allowed"
+	ResultChangeConflict          ResultCode = "change_conflict"
+	ResultChangeInvalidContent    ResultCode = "change_invalid_content"
+	ResultWriteBackupFailed       ResultCode = "write_backup_failed"
+	ResultWriteFailed             ResultCode = "write_failed"
+	ResultWriteVerificationFailed ResultCode = "write_verification_failed"
+	ResultChangeNotFound          ResultCode = "change_not_found"
 )
 
 // AuditEvent is a redacted record of one call.

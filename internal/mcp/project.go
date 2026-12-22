@@ -143,6 +143,17 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return projectRequestOnboardingData(data)
 	case domain.ActionConnectionCheck:
 		return projectConnectionCheckData(data)
+	case domain.ActionConfigUpdate, domain.ActionChangeStatus:
+		out := map[string]any{}
+		for _, key := range []string{"requestId", "status", "resultCode", "expiresAt", "serviceEffect"} {
+			if v, ok := stringFieldOf(data, key); ok {
+				out[key] = audit.SanitizeText(v)
+			}
+		}
+		if verified, ok := data["readBackVerified"].(bool); ok {
+			out["readBackVerified"] = verified
+		}
+		return out
 	case domain.ActionFileRead, domain.ActionFileDownload:
 		return projectFileData(data)
 	default:
@@ -278,6 +289,7 @@ func projectRegisteredFileList(items []any) []any {
 			continue
 		}
 		projected := map[string]any{}
+		putBool(projected, entry, "canPropose")
 		if ref, ok := stringFieldOf(entry, "fileRef"); ok {
 			projected["fileRef"] = audit.SanitizeText(ref)
 		}

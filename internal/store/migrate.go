@@ -260,6 +260,47 @@ var migrations = []migration{
 			"CREATE INDEX IF NOT EXISTS idx_registered_files_device ON registered_files(device_id)",
 		},
 	},
+	{
+		Version: 10,
+		Statements: []string{
+			// M3 configuration change pilot: explicit per-file owner opt-in
+			// (off by default, old files stay read-only), and one durable row
+			// per change request. File bodies are kept in owner-only blobs,
+			// never in this table or audit events.
+			"ALTER TABLE registered_files ADD COLUMN allow_change INTEGER NOT NULL DEFAULT 0",
+			`CREATE TABLE IF NOT EXISTS change_requests (
+				request_id TEXT PRIMARY KEY,
+				kind TEXT NOT NULL,
+				requester_kind TEXT NOT NULL DEFAULT 'client',
+				client_id TEXT NOT NULL DEFAULT '',
+				client_code TEXT NOT NULL DEFAULT '',
+				device_id TEXT NOT NULL,
+				device_code TEXT NOT NULL DEFAULT '',
+				file_ref TEXT NOT NULL,
+				file_label TEXT NOT NULL DEFAULT '',
+				base_sha256 TEXT NOT NULL,
+				base_size INTEGER NOT NULL DEFAULT 0,
+				new_sha256 TEXT NOT NULL,
+				new_size INTEGER NOT NULL DEFAULT 0,
+				policy_version TEXT NOT NULL,
+				restore_of TEXT NOT NULL DEFAULT '',
+				status TEXT NOT NULL,
+				result_code TEXT NOT NULL DEFAULT '',
+				outcome TEXT NOT NULL DEFAULT '',
+				message TEXT NOT NULL DEFAULT '',
+				file_written INTEGER NOT NULL DEFAULT 0,
+				read_back_verified INTEGER NOT NULL DEFAULT 0,
+				service_effect TEXT NOT NULL DEFAULT '',
+				binding TEXT NOT NULL,expires_at TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				updated_at TEXT NOT NULL,
+				applied_at TEXT NOT NULL DEFAULT ''
+			)`,
+			"CREATE INDEX IF NOT EXISTS idx_change_requests_device ON change_requests(device_id)",
+			"CREATE INDEX IF NOT EXISTS idx_change_requests_client ON change_requests(client_id)",
+			"CREATE INDEX IF NOT EXISTS idx_change_requests_status ON change_requests(status)",
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

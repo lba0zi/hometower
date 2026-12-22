@@ -76,7 +76,7 @@ func TestSchemaV4UpgradesAnExistingLedgerWithABackup(t *testing.T) {
 		"ALTER TABLE leads DROP COLUMN os_override",
 		"ALTER TABLE leads DROP COLUMN evidence",
 		"ALTER TABLE leads DROP COLUMN last_discovered_at",
-		"PRAGMA user_version = 3",
+		"DROP TABLE registered_files", "DROP TABLE change_requests", "PRAGMA user_version = 3",
 	} {
 		if _, err := raw.Exec(statement); err != nil {
 			t.Fatalf("rewind %q: %v", statement, err)

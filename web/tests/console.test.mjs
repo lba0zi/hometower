@@ -427,7 +427,7 @@ test("agent management previews instructions and registered file reads without e
     fileRef: "file-0123456789ab",
     deviceId: "dev-fixture",
     label: "Display config",
-    path: "/srv/example/config.json",
+    path: "/srv/example/hometower-pilot/config.json",allowChange:true,
     createdAt: "2026-12-22T00:00:00Z",
     updatedAt: "2026-12-22T00:00:00Z",
   };
@@ -525,7 +525,7 @@ test("agent management previews instructions and registered file reads without e
       }),
     ),
   );
-  assert.match(document.body.textContent, /Registered read-only files/);
+  assert.match(document.body.textContent, /Registered files/);
   assert.match(document.body.textContent, /file-0123456789ab/);
   assert.match(document.body.textContent, /Display config/);
 
@@ -549,4 +549,6 @@ test("agent management previews instructions and registered file reads without e
     await readCalled;
   });
   assert.match(document.body.textContent, /hello-ui/);
+  assert.equal(document.querySelector(".change-panel textarea").value,"hello-ui");
+  assert.match(document.body.textContent,/Preview changes/);
 });

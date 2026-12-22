@@ -984,9 +984,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
               pushReceipt(response.result);
             })
           }
-          onRegisterFile={(deviceId, path, label) =>
+          onRegisterFile={(deviceId, path, label, allowChange) =>
             act(async () => {
-              await registerLocalFile(deviceId, path, label);
+              await registerLocalFile(deviceId, path, label, allowChange);
             })
           }
           onDeleteFile={(deviceId, fileRef) =>

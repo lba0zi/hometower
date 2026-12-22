@@ -47,6 +47,7 @@ if command -v readlink >/dev/null 2>&1; then
   rp=$(readlink -f -- "$p" 2>/dev/null)
   if [ -z "$rp" ]; then printf "HOMETOWER_FILE_NOT_FOUND\n" >&2; exit 12; fi
   if [ "$rp" != "$p" ]; then printf "HOMETOWER_FILE_SYMLINK\n" >&2; exit 13; fi
+else exit 15
 fi
 if [ ! -e "$p" ]; then printf "HOMETOWER_FILE_NOT_FOUND\n" >&2; exit 12; fi
 if [ ! -f "$p" ]; then printf "HOMETOWER_FILE_NOT_REGULAR\n" >&2; exit 14; fi
@@ -191,6 +192,183 @@ func mapRemoteFileError(err error) error {
 	default:
 		return err
 	}
+}
+
+// File write errors. A known sentinel proves the helper refused before
+// replacing the file; an unrecognized/connection error is indeterminate.
+var (
+	ErrFileConflict           = errors.New("sshclient: the registered file changed since the preview; nothing was written")
+	ErrFileBackupFailed       = errors.New("sshclient: the restricted remote backup could not be created; nothing was written")
+	ErrFileWriteFailed        = errors.New("sshclient: the registered file could not be staged or replaced")
+	ErrFileWriteInvalid       = errors.New("sshclient: the write request was invalid")
+	ErrFileWriteIndeterminate = errors.New("sshclient: the write outcome is unknown")
+	ErrFileVerificationFailed = errors.New("sshclient: the written file did not match the approved content on read-back")
+)
+
+// The pilot requires an exclusive owner directory. All cooperating writers
+// lock the directory inode, including across atomic replacement of the file.
+// Walk from / without following links. No path or content enters argv.
+const FileWriteCommand = `/usr/bin/python3 -I -S -c '
+import os,sys,fcntl,stat,hashlib,secrets
+def fail(reason):
+    print("HOMETOWER_WRITE_"+reason,file=sys.stderr)
+    sys.exit(1)
+def require(ok):
+    if not ok: fail("INVALID")
+def digest(b): return hashlib.sha256(b).hexdigest()
+def read(fd):
+    with os.fdopen(fd,"rb") as stream:
+        return stream.read(32769)
+def main():
+    require(sys.platform=="linux")
+    magic,path,old,new,size,ref,data=sys.stdin.buffer.read(40000).split(b"\n",6)
+    require(magic==b"HOMETOWER_WRITE_V1" and len(data)==int(size)<=32768 and digest(data)==new.decode())
+    parts=path.decode().split("/")
+    require(parts[0]=="" and parts[-2]=="hometower-pilot")
+    name=parts[-1]
+    require(name.endswith((".txt",".json")) and not name.startswith("."))
+    flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY
+    d=os.open("/",flags)
+    for part in parts[1:-1]:
+        require(part not in ("",".",".."))
+        child=os.open(part,flags,dir_fd=d)
+        os.close(d)
+        d=child
+        st=os.fstat(d)
+        require(st.st_uid in (0,os.geteuid()) and (not st.st_mode&0o022 or (st.st_uid==0 and st.st_mode&stat.S_ISVTX)))
+    require(st.st_uid==os.geteuid() and stat.S_IMODE(st.st_mode)==0o700)
+    try: fcntl.flock(d,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    except OSError: fail("CONFLICT")
+    def check():
+        info=os.stat(name,dir_fd=d,follow_symlinks=False)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o600 and info.st_uid==os.geteuid())
+        fd=os.open(name,os.O_RDONLY|os.O_NONBLOCK|os.O_NOFOLLOW,dir_fd=d)
+        require(not os.listxattr(fd) and os.path.samestat(info,os.fstat(fd)))
+        if digest(read(fd))!=old.decode(): fail("CONFLICT")
+        return (info.st_dev,info.st_ino,info.st_ctime_ns,info.st_gid)
+    before=check()
+    tmp=".stage-"+secrets.token_hex(16)
+    fd=os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_RDWR|os.O_NOFOLLOW,0o600,dir_fd=d)
+    try:
+        with os.fdopen(fd,"w+b") as stage:
+            require(os.fstat(fd).st_gid==before[3] and not os.listxattr(fd) and stat.S_IMODE(os.fstat(fd).st_mode)==0o600)
+            stage.write(data)
+            stage.flush()
+            os.fsync(fd)
+            stage.seek(0)
+            require(stage.read()==data)
+        if check()!=before: fail("CONFLICT")
+        os.replace(tmp,name,src_dir_fd=d,dst_dir_fd=d)
+    finally:
+        try: os.unlink(tmp,dir_fd=d)
+        except FileNotFoundError: pass
+    os.fsync(d)
+    print("BEGIN_HOMETOWER_WRITE_V1","OK",old.decode(),new.decode(),str(len(data)),"END_HOMETOWER_WRITE_V1",sep="\n")
+try: main()
+except Exception: sys.exit(2)
+'`
+
+// FileWriteSnapshot confirms old and new digests after an atomic replace.
+type FileWriteSnapshot struct {
+	OldSHA256 string
+	NewSHA256 string
+	NewSize   int64
+}
+
+// ParseWriteFrame strictly parses one write helper answer.
+func ParseWriteFrame(out []byte, oldSHA, newSHA string, newSize int64) (FileWriteSnapshot, error) {
+	raw := string(out)
+	if !strings.HasSuffix(raw, "\n") {
+		return FileWriteSnapshot{}, fmt.Errorf("%w: missing frame terminator", ErrFileWriteFailed)
+	}
+	raw = strings.TrimSuffix(raw, "\n")
+	if strings.Contains(raw, "\r") {
+		return FileWriteSnapshot{}, fmt.Errorf("%w: carriage return in frame", ErrFileWriteFailed)
+	}
+	lines := strings.Split(raw, "\n")
+	if len(lines) != 6 || lines[0] != "BEGIN_HOMETOWER_WRITE_V1" || lines[1] != "OK" ||
+		lines[5] != "END_HOMETOWER_WRITE_V1" {
+		return FileWriteSnapshot{}, fmt.Errorf("%w: malformed write frame", ErrFileWriteFailed)
+	}
+	if lines[2] != oldSHA || lines[3] != newSHA || lines[4] != strconv.FormatInt(newSize, 10) {
+		return FileWriteSnapshot{}, fmt.Errorf("%w: write frame values mismatch", ErrFileVerificationFailed)
+	}
+	return FileWriteSnapshot{OldSHA256: lines[2], NewSHA256: lines[3], NewSize: newSize}, nil
+}
+
+func mapRemoteWriteError(err error) error {
+	if err == nil {
+		return nil
+	}
+	text := err.Error()
+	switch {
+	case strings.Contains(text, "HOMETOWER_WRITE_CONFLICT"):
+		return ErrFileConflict
+	case strings.Contains(text, "HOMETOWER_WRITE_SYMLINK"):
+		return ErrFileSymlink
+	case strings.Contains(text, "HOMETOWER_WRITE_NOT_REGULAR"):
+		return ErrFileNotRegular
+	case strings.Contains(text, "HOMETOWER_WRITE_NOT_FOUND"):
+		return ErrFileNotFound
+	case strings.Contains(text, "HOMETOWER_WRITE_UNREADABLE"), strings.Contains(text, "HOMETOWER_WRITE_UNAVAILABLE"):
+		return ErrFileUnreadable
+	case strings.Contains(text, "HOMETOWER_WRITE_BACKUP_FAILED"):
+		return ErrFileBackupFailed
+	case strings.Contains(text, "HOMETOWER_WRITE_STAGE_FAILED"):
+		return ErrFileWriteFailed
+	case strings.Contains(text, "HOMETOWER_WRITE_INVALID"):
+		return ErrFileWriteInvalid
+	default:
+		return ErrFileWriteIndeterminate
+	}
+}
+
+// WriteTextFile sends a locally backed up replacement through the atomic
+// replacement helper over the pinned connection. The helper verifies
+// the expected old digest and the new staged digest before rename; the caller
+// still reads the file back separately to verify the written version.
+func (c *Conn) WriteTextFile(ctx context.Context, path, expectedSHA string, newContent []byte, fileRef string) (FileWriteSnapshot, error) {
+	validated, err := ValidateRegisteredPath(path)
+	if err != nil {
+		return FileWriteSnapshot{}, ErrFileWriteInvalid
+	}
+	if len(newContent) > MaxRegisteredFileBytes {
+		return FileWriteSnapshot{}, ErrFileTooLarge
+	}
+	if err := ValidateTextContent(newContent); err != nil {
+		return FileWriteSnapshot{}, err
+	}
+	if len(expectedSHA) != 64 || strings.ToLower(expectedSHA) != expectedSHA {
+		return FileWriteSnapshot{}, ErrFileWriteInvalid
+	}
+	if _, err := hex.DecodeString(expectedSHA); err != nil {
+		return FileWriteSnapshot{}, ErrFileWriteInvalid
+	}
+	if !validWriteRef(fileRef) {
+		return FileWriteSnapshot{}, ErrFileWriteInvalid
+	}
+	sum := sha256.Sum256(newContent)
+	newSHA := hex.EncodeToString(sum[:])
+	header := "HOMETOWER_WRITE_V1\n" + validated + "\n" + expectedSHA + "\n" + newSHA + "\n" +
+		strconv.Itoa(len(newContent)) + "\n" + fileRef + "\n"
+	input := append([]byte(header), newContent...)
+	out, err := c.runSession(ctx, FileWriteCommand, input, 4096, DefaultMaxStderr, true)
+	if err != nil {
+		return FileWriteSnapshot{}, mapRemoteWriteError(err)
+	}
+	return ParseWriteFrame(out, expectedSHA, newSHA, int64(len(newContent)))
+}
+
+func validWriteRef(ref string) bool {
+	if len(ref) < 8 || len(ref) > 64 || !strings.HasPrefix(ref, "file-") {
+		return false
+	}
+	for _, r := range ref[len("file-"):] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ReadTextFile reads one owner-registered small text file over the pinned

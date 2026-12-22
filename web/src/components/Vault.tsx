@@ -1,3 +1,4 @@
+import { Changes } from "./Changes";
 import { useState } from "react";
 import type {
   Action,
@@ -15,7 +16,7 @@ import { useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import { KeyIcon, ShieldIcon } from "./Icons";
 
-const ALL_ACTIONS: Action[] = ["device_profile", "disk_usage", "service_health", "file_read", "file_download"];
+const ALL_ACTIONS: Action[] = ["device_profile", "disk_usage", "service_health", "file_read", "file_download", "config_update"];
 
 interface VaultProps {
   clients: AgentClient[];
@@ -40,7 +41,7 @@ interface VaultProps {
   onSaveGrant: (clientId: string, deviceId: string, actions: Action[]) => Promise<void>;
   onRevokeGrant: (clientId: string, deviceId: string) => Promise<void>;
   onSavePolicy: (deviceId: string, mounts: string[], services: string[]) => Promise<void>;
-  onRegisterFile: (deviceId: string, path: string, label: string) => Promise<void>;
+  onRegisterFile: (deviceId: string, path: string, label: string, allowChange: boolean) => Promise<void>;
   onDeleteFile: (deviceId: string, fileRef: string) => Promise<void>;
   onReadFile: (deviceId: string, fileRef: string) => Promise<FileReadResult>;
   fileDownloadURL: (deviceId: string, fileRef: string) => string;
@@ -97,6 +98,7 @@ export default function Vault({
   const [panelError, setPanelError] = useState<string>("");
   const [fileDevice, setFileDevice] = useState<string>("");
   const [fileLabel, setFileLabel] = useState<string>("");
+  const [allowChange, setAllowChange] = useState(false);
   const [filePath, setFilePath] = useState<string>("");
   const [fileError, setFileError] = useState<string>("");
   const [readResult, setReadResult] = useState<FileReadResult | null>(null);
@@ -636,6 +638,7 @@ export default function Vault({
             />
             <span className="hint">{t("files.pathHint")}</span>
           </label>
+          <label className="check"><input type="checkbox" checked={allowChange} onChange={e => setAllowChange(e.target.checked)} />{t("change.opt")}</label>
           <button
             type="button"
             className="btn btn-primary"
@@ -644,7 +647,8 @@ export default function Vault({
               void guard(async () => {
                 setFileError("");
                 try {
-                  await onRegisterFile(fileDevice, filePath.trim(), fileLabel.trim());
+                  await onRegisterFile(fileDevice, filePath.trim(), fileLabel.trim(), allowChange);
+                  setAllowChange(false);
                   setFilePath("");
                   setFileLabel("");
                 } catch (cause) {
@@ -688,7 +692,7 @@ export default function Vault({
                     <tr key={`${deviceId}:${file.fileRef}`}>
                       <td className="mono">{deviceLabel(deviceId)}</td>
                       <td className="mono">{file.fileRef}</td>
-                      <td>{file.label}</td>
+                      <td>{file.label} {file.allowChange && <span className="chip">config_update</span>}</td>
                       <td className="mono">{file.path ?? "-"}</td>
                       <td>
                         <div className="btn-row">
@@ -747,6 +751,7 @@ export default function Vault({
           </div>
         )}
 
+        <Changes files={files} read={readResult} />
         {readResult !== null && (
           <div className="wizard-block">
             <p className="block-title">

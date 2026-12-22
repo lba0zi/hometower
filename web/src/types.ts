@@ -20,6 +20,7 @@ export type Action =
   | "disk_usage"
   | "service_health"
   | "file_read"
+  | "config_update"
   | "file_download"
   | "connection_check";
 
@@ -289,6 +290,7 @@ export interface AgentClient {
 }
 
 export interface RegisteredFile {
+  allowChange?: boolean;
   fileRef: string;
   deviceId?: string;
   label: string;

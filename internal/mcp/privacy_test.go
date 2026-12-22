@@ -132,10 +132,10 @@ func TestAllSevenMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 10 {
-		t.Fatalf("local mode must expose 10 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 12 {
+		t.Fatalf("local mode must expose 12 tools, got %d", len(srv.Tools()))
 	}
-	argsByTool := map[string]map[string]any{
+	argsByTool := map[string]map[string]any{"config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
 		string(domain.ActionDevicesList):       {},
 		string(domain.ActionDeviceProfile):     {"device_id": "dev-1"},
 		string(domain.ActionDiskUsage):         {"device_id": "dev-1"},
@@ -208,4 +208,29 @@ func TestAllSevenMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 		"device_id": "dev-1", "service": "demo-agent", "approval_request_id": "fail",
 	})
 	assertNoMarkers(t, "tool-error", encoded, markers)
+}
+
+func TestFileAndChangeProjectionsExcludePrivateFields(t *testing.T) {
+	type row = map[string]any
+	file := row{"fileRef": "file-abcdef", "label": "Display", "canPropose": true, "path": "private-marker"}
+	device := row{"files": []any{file, nil, row{}}, "operations": []any{row{"action": "config_update", "approvalRequired": true, "available": true, "internal": "private-marker"}, nil}}
+	for _, tc := range []struct {
+		action domain.Action
+		data   row
+		want   string
+	}{
+		{domain.ActionDeviceProfile, row{"device": device}, "file-abcdef"},
+		{domain.ActionConnectionCheck, row{"devices": []any{device, nil}, "checks": []any{nil, row{"ok": true, "name": "test", "other": "private-marker"}}}, "config_update"},
+		{domain.ActionFileRead, row{"content": "display", "path": "private-marker", "sizeBytes": 7}, "display"},
+		{domain.ActionFileDownload, row{"contentBase64": "Zg==", "path": "private-marker"}, "Zg=="},
+		{domain.ActionConfigUpdate, row{"requestId": "chg-abc", "status": "pending_approval", "content": "private-marker"}, "pending_approval"},
+		{domain.ActionChangeStatus, row{"requestId": "chg-abc", "readBackVerified": true, "before": "private-marker"}, "readBackVerified"},
+		{domain.ActionOnboardingGuide, row{"ambiguous": true, "candidates": []any{nil, row{"device_name": "Printer", "lead_ref": "ref-1", "path": "private-marker"}}, "lead_refs": []string{"ref-1"}}, "Printer"},
+	} {
+		out := projectCallResultPayload(tc.action, domain.CallResult{Action: tc.action, Data: tc.data, Failure: &domain.OperationFailure{Code: "test"}, Outcome: domain.OutcomeDenied})
+		encoded, err := json.Marshal(out)
+		if err != nil || strings.Contains(string(encoded), "private-marker") || !strings.Contains(string(encoded), tc.want) {
+			t.Fatalf("%s: %s", tc.action, encoded)
+		}
+	}
 }

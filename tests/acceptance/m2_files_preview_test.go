@@ -351,8 +351,8 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 		driver.read() // initialize
 		listed := driver.read()
 		tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-		if !ok || len(tools) != 10 {
-			t.Fatalf("MCP client tools/list must expose 10 tools: %v", listed)
+		if !ok || len(tools) != 12 {
+			t.Fatalf("MCP client tools/list must expose 12 tools: %v", listed)
 		}
 		return driver
 	}
@@ -408,6 +408,9 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 		t.Fatalf("MCP client B device_profile must still work: %v", profileB)
 	}
 
+	if runtime.GOOS == "linux" {
+		testPilot(t, c, target, deviceID, clientA, driverA, driverB, call)
+	}
 	// Pausing client A invalidates a pending approval and refuses its calls;
 	// client B is unaffected.
 	c.grant(clientA, deviceID, "device_profile", "file_read", "file_download", "service_health")

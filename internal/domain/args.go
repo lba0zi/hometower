@@ -34,6 +34,8 @@ var allowedArgs = map[Action][]string{
 	ActionConnectionCheck:   {},
 	ActionFileRead:          {"device_id", "file_ref"},
 	ActionFileDownload:      {"device_id", "file_ref"},
+	ActionConfigUpdate:      {"device_id", "file_ref", "content"},
+	ActionChangeStatus:      {"request_id"},
 }
 
 // requiredArgs lists the argument keys each action requires.
@@ -48,6 +50,8 @@ var requiredArgs = map[Action][]string{
 	ActionConnectionCheck:   {},
 	ActionFileRead:          {"device_id", "file_ref"},
 	ActionFileDownload:      {"device_id", "file_ref"},
+	ActionConfigUpdate:      {"device_id", "file_ref", "content"},
+	ActionChangeStatus:      {"request_id"},
 }
 
 // AllowedArgs returns the accepted argument keys for an action.
@@ -91,6 +95,18 @@ func NormalizeArgs(a Action, args map[string]any) (string, error) {
 			// binding itself: the same pending request covers both forms.
 			continue
 		}
+		if key == "content" {
+			// Never store the configuration body in the normalized approval
+			// or in the ledger; bind the approval to the content digest.
+			if a != ActionConfigUpdate {
+				continue
+			}
+			if err := ValidateConfigContent(text); err != nil {
+				return "", &ArgError{Field: "content", Reason: err.Error()}
+			}
+			clean["content_sha256"] = ContentSHA256(text)
+			continue
+		}
 		text = strings.TrimSpace(text)
 		if text == "" {
 			continue
@@ -98,6 +114,12 @@ func NormalizeArgs(a Action, args map[string]any) (string, error) {
 		clean[key] = text
 	}
 	for _, key := range requiredArgs[a] {
+		if a == ActionConfigUpdate && key == "content" {
+			if _, ok := clean["content_sha256"]; !ok {
+				return "", &ArgError{Field: key, Reason: "is required"}
+			}
+			continue
+		}
 		if _, ok := clean[key]; !ok {
 			return "", &ArgError{Field: key, Reason: "is required"}
 		}
