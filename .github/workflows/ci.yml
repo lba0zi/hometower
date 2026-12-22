@@ -25,12 +25,13 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Set up Go
         # actions/setup-go v6.5.0
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: '1.24'
+          go-version: '1.27.5'
           cache: false
 
       - name: Set up Node.js
@@ -43,28 +44,30 @@ jobs:
       - name: Enable pnpm through corepack
         run: corepack enable pnpm
 
-      # make test runs gofmt, go vet, go test, the frontend checks, the
-      # acceptance suite, the dependency license check, the privacy scan and
-      # the documentation link check.
-      - name: make test
+      - name: Check dependency advisories
+        run: make dependency-audit
+
+      - name: Build and package
+        run: make build release
+
+      - name: Check the exact release artifact versions and contents
+        run: make release-check
+
+      - name: Run the standard checks
         run: make test
 
-      - name: go test -race
-        run: go test -race -count=1 ./...
+      - name: Race tests and six-platform vet
+        run: make pre-push
 
-      - name: Cross-OS go vet
+      - name: Check core package coverage
         run: |
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
-          CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go vet ./...
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./...
-
-      - name: make build
-        run: make build
-
-      # The packaging path is exercised on every pull request, so a release
-      # tag never discovers a broken archive, SBOM or checksum file.
-      - name: make release
-        run: make release VERSION=v0.1.0-preview
+          make coverage
+          {
+            echo '### Core Go package coverage'
+            echo '```text'
+            cat tests/.tmp/core-coverage.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: make pre-public-check
         run: make pre-public-check
@@ -90,7 +93,7 @@ jobs:
         # actions/setup-go v6.5.0
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          go-version: '1.24'
+          go-version: '1.27.5'
           cache: false
 
       - name: go vet

@@ -40,6 +40,12 @@ TOKEN_PATTERNS=(
 
 MODULE_PATH="github\.com/[A-Za-z0-9._-]+/hometower"
 
+addresses="(^|[^0-9.])${PRIVATE_A}[.]${PRIVATE_B}[.]${OCTET}[.]${OCTET}"
+private_ten="(^|[^0-9.])${LOOPBACK_A}[.]${OCTET}[.]${OCTET}[.]${OCTET}"
+private_172="(^|[^0-9.])${DOC_A}[.](1[6-9]|2[0-9]|3[01])[.]${OCTET}[.]${OCTET}"
+personal="/(${HOME_A}|${HOME_B}|${HOME_C})/[A-Za-z0-9._-]+"
+notes="${DOCDIR_A}/${DOCDIR_B}"
+
 violations=0
 
 # seen_class records which rule class fired, so the self test can assert that
@@ -72,16 +78,10 @@ files() {
 
 scan_tree() {
   local root="$1"
-  local addresses="${PRIVATE_A}\.${PRIVATE_B}\.${OCTET}\.${OCTET}"
-  local loopback="(^|[^0-9.])${LOOPBACK_A}\.${OCTET}\.${OCTET}\.${OCTET}"
-  local doc_range="(^|[^0-9.])${DOC_A}\.(1[6-9]|2[0-9]|3[01])\.${OCTET}\.${OCTET}"
-  local personal="/(${HOME_A}|${HOME_B}|${HOME_C})/[A-Za-z0-9._-]+"
-  local notes="${DOCDIR_A}/${DOCDIR_B}"
-
   while IFS= read -r file; do
     [ -f "$file" ] || continue
     grep -Iq . "$file" 2>/dev/null || continue
-    if grep -Eq "$addresses|$loopback|$doc_range" "$file"; then
+    if grep -Eq "$addresses|$private_ten|$private_172" "$file"; then
       report_class address "$file contains a private network address"
     fi
     if grep -Eq "$personal|$notes" "$file"; then
@@ -133,6 +133,78 @@ scan_username() {
   return 0
 }
 
+# Use the same rules for committed trees and complete commit messages. No
+# matched text, user-controlled filename or ref name is written to a log.
+scan_history() {
+  local repo="$1" shallow commits commit message status
+  local pattern="$addresses|$private_ten|$private_172|$personal|$notes"
+  local rule
+  for rule in "${KEY_MARKERS[@]}" "${TOKEN_PATTERNS[@]}"; do
+    pattern+="|$rule"
+  done
+
+  shallow="$(git -C "$repo" rev-parse --is-shallow-repository 2>/dev/null)" || return 2
+  if [ "$shallow" != false ]; then
+    report "history is shallow; fetch complete history before scanning"
+    return 2
+  fi
+
+  commits="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" rev-list --all HEAD 2>/dev/null)" || return 2
+  for commit in $commits; do
+    status=0
+    GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" grep --no-textconv -I -q -E "$pattern" "$commit" -- . 2>/dev/null || status=$?
+    case "$status" in
+      0) report "commit $commit has a privacy or credential pattern in its tree" ;;
+      1) ;;
+      *) return 2 ;;
+    esac
+
+    message="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" show -s --format=%B "$commit" 2>/dev/null)" || return 2
+    status=0
+    grep -Eq "$pattern" <<< "$message" || status=$?
+    case "$status" in
+      0) report "commit $commit has a privacy or credential pattern in its message" ;;
+      1) ;;
+      *) return 2 ;;
+    esac
+  done
+}
+
+history_selftest() (
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  local repo="$SELFTEST_TMP/repo" log="$SELFTEST_TMP/history.log" fake="$1"
+  git init -q --template= "$repo"
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.com \
+    commit -qm "clean subject" -m "clean body" --allow-empty
+  (scan_history "$repo" && test "$violations" -eq 0)
+
+  # A side ref with a subject hit and a separate body hit, plus an older
+  # tree hit that is removed before HEAD. Keep all synthetic values out of logs.
+  git -C "$repo" switch -qc side
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.com \
+    commit -qm "synthetic subject $fake" --allow-empty
+  cp "$SELFTEST_TMP/dirty/leak.txt" "$repo/fixture.txt"
+  git -C "$repo" add fixture.txt
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.com \
+    commit -qm "innocent subject" -m "synthetic body $fake"
+  git -C "$repo" rm -q fixture.txt
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.com commit -qm "remove fixture"
+  git -C "$repo" switch -q -
+  (scan_history "$repo" && test "$violations" -eq 3) 2>"$log"
+  test "$(grep -c 'pattern in its message' "$log")" -eq 2
+  test "$(grep -c 'pattern in its tree' "$log")" -eq 1
+  if grep -Fq "$fake" "$log"; then
+    echo "privacy-scan selftest: history output included the matched text" >&2
+    return 1
+  fi
+
+  git clone -q --depth=1 --single-branch "file://$repo" "$SELFTEST_TMP/shallow"
+  local status=0
+  scan_history "$SELFTEST_TMP/shallow" 2>"$log" || status=$?
+  test "$status" -eq 2
+  grep -q 'history is shallow' "$log"
+)
+
 selftest() {
   SELFTEST_TMP="$(mktemp -d)"
   trap 'rm -rf "$SELFTEST_TMP"' EXIT
@@ -171,6 +243,9 @@ selftest() {
       exit 1
     fi
   done
+  violations=0
+  history_selftest "$fake_github_token"
+  echo "privacy-scan selftest: history checks passed (subject, body, tree, redaction and shallow checkout)"
   echo "privacy-scan selftest: ok (address, path, key and token rules all fired)"
 }
 
@@ -181,8 +256,12 @@ fi
 
 cd "$ROOT"
 violations=0
-scan_tree "$ROOT"
-scan_username "$ROOT"
+if [ "${1:-}" = "--history" ]; then
+  scan_history "$ROOT" || { echo "privacy-scan: could not scan complete Git history" >&2; exit 2; }
+else
+  scan_tree .
+  scan_username .
+fi
 
 if [ "$violations" -ne 0 ]; then
   echo "privacy-scan: $violations violation(s) found" >&2

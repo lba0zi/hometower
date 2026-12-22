@@ -377,32 +377,39 @@ func releaseDistDir(t *testing.T, root string) string {
 	return dist
 }
 
-func findReleaseTarball(t *testing.T, root string) string {
+func expectedReleaseVersion(t *testing.T, root string) string {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("release archive packaging and linux-amd64 binary execution run on linux/amd64")
 	}
-	dist := releaseDistDir(t, root)
-	matches, err := filepath.Glob(filepath.Join(dist, "hometower-*-linux-amd64.tar.gz"))
+	cmd := exec.Command("make", "--no-print-directory", "-s", "print-version")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("look for the release tarball: %v", err)
+		t.Fatalf("resolve the expected release version: %v (%s)", err, out)
 	}
-	if len(matches) == 0 {
-		// Build the artifacts the same way a maintainer does.
-		cmd := exec.Command("make", "release", "VERSION=v0.1.0-preview")
+	return strings.TrimSpace(string(out))
+}
+
+func findReleaseTarball(t *testing.T, root, version string) string {
+	t.Helper()
+	dist := releaseDistDir(t, root)
+	tarball := filepath.Join(dist, "hometower-"+version+"-linux-amd64.tar.gz")
+	if _, err := os.Stat(filepath.Join(dist, "SHA256SUMS")); errors.Is(err, os.ErrNotExist) && os.Getenv("HOMETOWER_DIST_DIR") == "" {
+		// A fresh checkout may build artifacts. An existing release or an
+		// explicit artifact directory must match the independently resolved version.
+		cmd := exec.Command("make", "release", "VERSION="+version)
 		cmd.Dir = root
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
 		if err := cmd.Run(); err != nil {
-			t.Fatalf("no release artifact in %s and make release failed: %v", dist, err)
-		}
-		matches, err = filepath.Glob(filepath.Join(dist, "hometower-*-linux-amd64.tar.gz"))
-		if err != nil || len(matches) == 0 {
-			t.Fatalf("make release produced no tarball in %s", dist)
+			t.Fatalf("no release artifacts in %s and make release failed: %v", dist, err)
 		}
 	}
-	sort.Strings(matches)
-	return matches[len(matches)-1]
+	if _, err := os.Stat(tarball); err != nil {
+		t.Fatalf("expected the archive for %s: %v", version, err)
+	}
+	return tarball
 }
 
 func verifyChecksums(t *testing.T, dist string) []string {
@@ -420,6 +427,9 @@ func verifyChecksums(t *testing.T, dist string) []string {
 		fields := strings.Fields(line)
 		if len(fields) != 2 {
 			t.Fatalf("unexpected SHA256SUMS line %q", line)
+		}
+		if filepath.Base(fields[1]) != fields[1] || fields[1] == "." || fields[1] == ".." {
+			t.Fatalf("invalid artifact filename %q", fields[1])
 		}
 		raw, err := os.ReadFile(filepath.Join(dist, fields[1]))
 		if err != nil {
@@ -519,10 +529,7 @@ func tarballEntries(t *testing.T, path string) map[string]os.FileMode {
 		if err != nil {
 			t.Fatalf("read an entry of %s: %v", path, err)
 		}
-		name := filepath.Clean(header.Name)
-		if filepath.IsAbs(name) || strings.HasPrefix(name, "..") {
-			t.Fatalf("the archive %s holds an unsafe path %q", path, header.Name)
-		}
+		name := releaseEntryName(t, path, header.Name)
 		if header.Typeflag == tar.TypeReg {
 			entries[filepath.Base(name)] = os.FileMode(header.Mode).Perm()
 		}
@@ -539,16 +546,23 @@ func zipEntries(t *testing.T, path string) map[string]os.FileMode {
 	defer reader.Close()
 	entries := map[string]os.FileMode{}
 	for _, file := range reader.File {
-		name := filepath.Clean(file.Name)
-		if filepath.IsAbs(name) || strings.HasPrefix(name, "..") {
-			t.Fatalf("the zip archive %s holds an unsafe path %q", path, file.Name)
-		}
+		name := releaseEntryName(t, path, file.Name)
 		if file.FileInfo().IsDir() {
 			continue
 		}
 		entries[filepath.Base(name)] = file.Mode().Perm()
 	}
 	return entries
+}
+
+func releaseEntryName(t *testing.T, archive, entry string) string {
+	t.Helper()
+	root := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(archive), ".tar.gz"), ".zip")
+	name := filepath.Clean(entry)
+	if name != root && !strings.HasPrefix(name, root+string(os.PathSeparator)) {
+		t.Fatalf("archive %s has an entry outside %s: %q", archive, root, entry)
+	}
+	return name
 }
 
 // archiveEntryContent reads one regular file from a release tar.gz or zip.
@@ -772,14 +786,9 @@ func verifyThirdPartyNotices(t *testing.T, root string, content []byte) {
 func TestReleaseMatrixCoversAllPlatforms(t *testing.T) {
 	root := repoRoot(t)
 	dist := releaseDistDir(t, root)
-	linuxTarball := findReleaseTarball(t, root)
-
-	base := filepath.Base(linuxTarball)
-	const linuxSuffix = "-linux-amd64.tar.gz"
-	if !strings.HasSuffix(base, linuxSuffix) {
-		t.Fatalf("unexpected release archive name %q", base)
-	}
-	prefix := strings.TrimSuffix(base, linuxSuffix) + "-"
+	version := expectedReleaseVersion(t, root)
+	findReleaseTarball(t, root, version)
+	prefix := "hometower-" + version + "-"
 
 	names := verifyChecksums(t, dist)
 	listed := map[string]bool{}
@@ -794,69 +803,33 @@ func TestReleaseMatrixCoversAllPlatforms(t *testing.T) {
 		"windows-amd64.zip",
 		"windows-arm64.zip",
 	}
+	if len(names) != len(archives)+1 || !listed[prefix+"sbom.cdx.json"] {
+		t.Fatalf("SHA256SUMS must cover exactly the six archives and the SBOM for %s, got %v", version, names)
+	}
 	for _, archive := range archives {
 		name := prefix + archive
 		if !listed[name] {
 			t.Fatalf("SHA256SUMS must cover %s, got %v", name, names)
 		}
-		info, err := os.Stat(filepath.Join(dist, name))
-		if err != nil {
-			t.Fatalf("the release archive %s must exist: %v", name, err)
+		path := filepath.Join(dist, name)
+		suffix := ""
+		var entries map[string]os.FileMode
+		if strings.HasSuffix(archive, ".zip") {
+			suffix = ".exe"
+			entries = zipEntries(t, path)
+		} else {
+			entries = tarballEntries(t, path)
 		}
-		if info.Size() == 0 {
-			t.Fatalf("the release archive %s is empty", name)
+		for _, binary := range []string{"hometowerd" + suffix, "hometower-mcp" + suffix} {
+			if entries[binary] != 0o755 {
+				t.Fatalf("%s must contain executable %s", name, binary)
+			}
 		}
-	}
-	if len(names) < len(archives)+1 {
-		t.Fatalf("SHA256SUMS must cover all %d archives and the bill of materials, got %v", len(archives), names)
-	}
-
-	docs := []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt", "README.md", "README.zh-CN.md"}
-	zipPath := filepath.Join(dist, prefix+"windows-amd64.zip")
-	zipFiles := zipEntries(t, zipPath)
-	for _, binary := range []string{"hometowerd.exe", "hometower-mcp.exe"} {
-		mode, ok := zipFiles[binary]
-		if !ok {
-			t.Fatalf("%s must contain %s, got %v", zipPath, binary, zipFiles)
+		for _, doc := range []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt", "README.md", "README.zh-CN.md"} {
+			if entries[doc] != 0o644 {
+				t.Fatalf("%s must contain %s with mode 0644", name, doc)
+			}
 		}
-		if mode != 0o755 {
-			t.Fatalf("%s must be 0755 in %s, got %v", binary, zipPath, mode)
-		}
-	}
-	for _, doc := range docs {
-		mode, ok := zipFiles[doc]
-		if !ok {
-			t.Fatalf("%s must contain %s, got %v", zipPath, doc, zipFiles)
-		}
-		if mode != 0o644 {
-			t.Fatalf("%s must be 0644 in %s, got %v", doc, zipPath, mode)
-		}
-	}
-
-	tarPath := filepath.Join(dist, prefix+"darwin-arm64.tar.gz")
-	tarFiles := tarballEntries(t, tarPath)
-	for _, binary := range []string{"hometowerd", "hometower-mcp"} {
-		mode, ok := tarFiles[binary]
-		if !ok {
-			t.Fatalf("%s must contain %s, got %v", tarPath, binary, tarFiles)
-		}
-		if mode != 0o755 {
-			t.Fatalf("%s must be 0755 in %s, got %v", binary, tarPath, mode)
-		}
-	}
-	for _, doc := range docs {
-		mode, ok := tarFiles[doc]
-		if !ok {
-			t.Fatalf("%s must contain %s, got %v", tarPath, doc, tarFiles)
-		}
-		if mode != 0o644 {
-			t.Fatalf("%s must be 0644 in %s, got %v", doc, tarPath, mode)
-		}
-	}
-
-	// Every one of the six archives bundles the complete third-party notices.
-	for _, archive := range archives {
-		path := filepath.Join(dist, prefix+archive)
 		content, ok := archiveEntryContent(t, path, "THIRD_PARTY_NOTICES.txt")
 		if !ok {
 			t.Fatalf("%s must contain THIRD_PARTY_NOTICES.txt", path)
@@ -1058,21 +1031,12 @@ func toolResult(t *testing.T, response map[string]any) map[string]any {
 func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 	root := repoRoot(t)
 	dist := releaseDistDir(t, root)
-	tarball := findReleaseTarball(t, root)
+	version := expectedReleaseVersion(t, root)
+	semver := strings.TrimPrefix(version, "v")
+	tarball := findReleaseTarball(t, root, version)
 
-	names := verifyChecksums(t, dist)
-	joined := strings.Join(names, " ")
-	if !strings.Contains(joined, ".tar.gz") || !strings.Contains(joined, "sbom.cdx.json") {
-		t.Fatalf("SHA256SUMS must cover the archive and the bill of materials, got %v", names)
-	}
-
-	// The bill of materials is a CycloneDX 1.5 document with real components.
-	sbomPath := ""
-	for _, name := range names {
-		if strings.HasSuffix(name, "sbom.cdx.json") {
-			sbomPath = filepath.Join(dist, name)
-		}
-	}
+	verifyChecksums(t, dist)
+	sbomPath := filepath.Join(dist, "hometower-"+version+"-sbom.cdx.json")
 	raw, err := os.ReadFile(sbomPath)
 	if err != nil {
 		t.Fatalf("read the bill of materials: %v", err)
@@ -1103,7 +1067,7 @@ func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 	if document.BomFormat != "CycloneDX" || document.SpecVersion != "1.5" {
 		t.Fatalf("expected a CycloneDX 1.5 document, got %s %s", document.BomFormat, document.SpecVersion)
 	}
-	if document.Metadata.Component.Name != "hometower" || document.Metadata.Component.Version == "" {
+	if document.Metadata.Component.Name != "hometower" || document.Metadata.Component.Version != semver {
 		t.Fatalf("the document must describe hometower, got %+v", document.Metadata.Component)
 	}
 	if len(document.Components) == 0 {
@@ -1141,28 +1105,21 @@ func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 	}
 	verifyThirdPartyNotices(t, root, notices)
 
-	version := exec.Command(filepath.Join(extracted, "hometowerd"), "--version")
-	version.Dir = extracted
-	version.Env = cleanEnv(home)
-	out, err := version.CombinedOutput()
-	if err != nil {
-		t.Fatalf("hometowerd --version: %v (%s)", err, out)
-	}
-	text := string(out)
-	for _, want := range []string{"hometowerd", "stage:", "commit:", "build date:"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("the version output must contain %q, got %q", want, text)
+	for _, program := range []string{"hometowerd", "hometower-mcp"} {
+		cmd := exec.Command(filepath.Join(extracted, program), "--version")
+		cmd.Dir = extracted
+		cmd.Env = cleanEnv(home)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s --version: %v (%s)", program, err, out)
 		}
-	}
-	adapterVersion := exec.Command(filepath.Join(extracted, "hometower-mcp"), "--version")
-	adapterVersion.Dir = extracted
-	adapterVersion.Env = cleanEnv(home)
-	adapterOut, err := adapterVersion.CombinedOutput()
-	if err != nil {
-		t.Fatalf("hometower-mcp --version: %v (%s)", err, adapterOut)
-	}
-	if !strings.Contains(string(adapterOut), "hometower-mcp") {
-		t.Fatalf("unexpected adapter version output: %s", adapterOut)
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) != 4 || lines[0] != program+" "+semver ||
+			strings.TrimSpace(lines[1]) != "stage:      "+version ||
+			!strings.HasPrefix(strings.TrimSpace(lines[2]), "commit:") ||
+			!strings.HasPrefix(strings.TrimSpace(lines[3]), "build date:") {
+			t.Fatalf("%s --version must report %s and stage %s, got %q", program, semver, version, out)
+		}
 	}
 
 	base := ""

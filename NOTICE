@@ -54,3 +54,7 @@ console and are not part of a shipped artifact:
     @types/react                      MIT
     @types/react-dom                  MIT
     caniuse-lite                      CC-BY-4.0      build time browser data, never shipped
+    eslint                            MIT            lint tooling
+    typescript-eslint                 MIT            TypeScript lint tooling
+    minimatch                         BlueOak-1.0.0  lint tooling
+    @isaacs/nonrecursive-glob-match    BlueOak-1.0.0  lint tooling

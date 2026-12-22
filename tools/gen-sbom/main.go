@@ -54,7 +54,9 @@ var allowedLicenses = map[string]bool{
 // artifact, so its license does not have to be on the allowlist; the reason is
 // printed by -check so the exception is visible instead of silent.
 var reviewedBuildTooling = map[string]string{
-	"CC-BY-4.0": "browser compatibility data read at build time only; it is not part of the shipped console bundle",
+	"caniuse-lite CC-BY-4.0":                        "browser compatibility data used only during the build",
+	"minimatch BlueOak-1.0.0":                       "permissive Blue Oak Model License for lint tooling",
+	"@isaacs/nonrecursive-glob-match BlueOak-1.0.0": "permissive Blue Oak Model License for lint tooling",
 }
 
 // unknownLicense marks a component whose license could not be read.
@@ -153,7 +155,8 @@ func run(argv []string) error {
 	timestamp := flags.String("timestamp", "", "RFC 3339 timestamp of the document; defaults to SOURCE_DATE_EPOCH or now")
 	list := flags.Bool("list", false, "print every component as kind, name, version, license and scope, one per line")
 	verbose := flags.Bool("verbose", false, "explain on standard error how the licenses were resolved")
-	check := flags.Bool("check", false, "fail when a shipped component carries an unknown or incompatible license")
+	check := flags.Bool("check", false, "fail when an included component carries an unknown or incompatible license")
+	notice := flags.String("notice", "", "cross-check a NOTICE file against the component licenses")
 	if err := flags.Parse(argv); err != nil {
 		return err
 	}
@@ -175,14 +178,24 @@ func run(argv []string) error {
 			fmt.Printf("%s\t%s\t%s\t%s\t%s\t%t\n", c.Kind, c.Name, c.Version, c.License, c.Scope, c.Direct)
 		}
 	}
-	if *check {
+	if *check || *notice != "" {
 		if err := checkLicenses(components); err != nil {
 			return err
 		}
 	}
+	if *notice != "" {
+		data, err := os.ReadFile(*notice)
+		if err != nil {
+			return err
+		}
+		if err := checkNotice(string(data), components); err != nil {
+			return err
+		}
+		fmt.Println("gen-sbom: NOTICE matches the dependency data")
+	}
 	if *out == "" {
-		if !*list && !*check {
-			return errors.New("nothing to do: pass -out, -list or -check")
+		if !*list && !*check && *notice == "" {
+			return errors.New("nothing to do: pass -out, -list, -check or -notice")
 		}
 		return nil
 	}
@@ -329,17 +342,19 @@ func goModules() ([]goModule, error) {
 // linkedModules returns the module paths the shipped binaries actually link,
 // so the license gate only vouches for what is really in the release.
 func linkedModules() (map[string]bool, error) {
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}{{end}}", "./...")
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("go list -deps: %w", err)
-	}
 	linked := map[string]bool{}
-	for _, line := range strings.Split(string(out), "\n") {
-		path := strings.TrimSpace(line)
-		if path != "" {
-			linked[path] = true
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, goarch := range []string{"amd64", "arm64"} {
+			cmd := exec.Command("go", "list", "-deps", "-f", "{{if .Module}}{{.Module.Path}}{{end}}", "./cmd/hometowerd", "./cmd/hometower-mcp")
+			cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+			cmd.Stderr = os.Stderr
+			out, err := cmd.Output()
+			if err != nil {
+				return nil, fmt.Errorf("go list -deps for %s/%s: %w", goos, goarch, err)
+			}
+			for _, path := range strings.Fields(string(out)) {
+				linked[path] = true
+			}
 		}
 	}
 	if len(linked) == 0 {
@@ -420,11 +435,22 @@ func webComponents(webDir string) ([]component, error) {
 	if err != nil {
 		return nil, err
 	}
-	installed, err := installedPackages(filepath.Join(webDir, "node_modules"))
+	nodeModules := filepath.Join(webDir, "node_modules")
+	installed, err := installedPackages(nodeModules)
 	if err != nil {
 		return nil, err
 	}
-	closure, err := runtimeClosure(installed, runtime)
+	directBuild := make(map[string]bool)
+	for name := range dev {
+		pkg, err := readInstalledPackage(filepath.Join(nodeModules, name))
+		if err != nil {
+			return nil, fmt.Errorf("read direct frontend build dependency %s: %w", name, err)
+		}
+		key := pkg.name + "@" + pkg.version
+		directBuild[key] = true
+		installed[key] = pkg
+	}
+	closure, err := runtimeClosure(nodeModules, installed, runtime)
 	if err != nil {
 		return nil, err
 	}
@@ -442,13 +468,14 @@ func webComponents(webDir string) ([]component, error) {
 			Direct:  direct[pkg.name],
 			Dev:     dev[pkg.name],
 		}
+		_, present := installed[key]
 		switch {
 		case closure[key]:
 			entry.Scope = "required"
 			entry.Role = "runtime"
 			entry.License = installed[key].license
 			entry.LicenseSrc = "package.json license field of the installed package"
-		case installed[key].license != "":
+		case present:
 			entry.Scope = "excluded"
 			entry.Role = "build-tooling"
 			entry.License = installed[key].license
@@ -461,22 +488,12 @@ func webComponents(webDir string) ([]component, error) {
 		}
 		out = append(out, entry)
 	}
-	for key := range closure {
-		if listed[key] {
-			continue
+	for _, required := range []map[string]bool{closure, directBuild} {
+		for key := range required {
+			if !listed[key] {
+				return nil, fmt.Errorf("installed npm component %s is absent from the lockfile; run a frozen install", key)
+			}
 		}
-		pkg := installed[key]
-		out = append(out, component{
-			Kind:       "npm",
-			Name:       pkg.name,
-			Version:    pkg.version,
-			PURL:       npmPURL(pkg.name, pkg.version),
-			License:    pkg.license,
-			Scope:      "required",
-			Role:       "runtime",
-			Direct:     direct[pkg.name],
-			LicenseSrc: "package.json license field of the installed package",
-		})
 	}
 	return out, nil
 }
@@ -604,7 +621,11 @@ func installedPackages(nodeModules string) (map[string]installedPackage, error) 
 		if err != nil {
 			return nil
 		}
-		packages[pkg.name+"@"+pkg.version] = pkg
+		key := pkg.name + "@" + pkg.version
+		if other, exists := packages[key]; exists && other.license != pkg.license {
+			return fmt.Errorf("installed copies of %s report different licenses", key)
+		}
+		packages[key] = pkg
 		return nil
 	})
 	if walkErr != nil {
@@ -653,51 +674,65 @@ func nodeModulesDir(dir string) string {
 // runtimeClosure walks the dependencies of the runtime packages, following
 // the links pnpm created, and returns every "name@version" the console bundle
 // can contain.
-func runtimeClosure(installed map[string]installedPackage, roots []string) (map[string]bool, error) {
+func runtimeClosure(nodeModules string, installed map[string]installedPackage, roots []string) (map[string]bool, error) {
 	closure := map[string]bool{}
-	queue := []installedPackage{}
+	visited := map[string]bool{}
+	var queue []installedPackage
+	enqueue := func(dir string) error {
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return err
+		}
+		if visited[resolved] {
+			return nil
+		}
+		pkg, err := readInstalledPackage(resolved)
+		if err != nil {
+			return err
+		}
+		visited[resolved] = true
+		key := pkg.name + "@" + pkg.version
+		closure[key] = true
+		installed[key] = pkg
+		queue = append(queue, pkg)
+		return nil
+	}
 	for _, name := range roots {
-		for _, pkg := range installed {
-			if pkg.name == name {
-				closure[name+"@"+pkg.version] = true
-				queue = append(queue, pkg)
-			}
+		if err := enqueue(filepath.Join(nodeModules, name)); err != nil {
+			return nil, fmt.Errorf("resolve direct frontend runtime dependency %s: %w", name, err)
 		}
 	}
 	for len(queue) > 0 {
 		pkg := queue[0]
 		queue = queue[1:]
-		names, err := dependencyNames(pkg.dir)
+		deps, err := packageDependencies(pkg.dir)
 		if err != nil {
 			return nil, err
 		}
-		base := nodeModulesDir(pkg.dir)
-		for _, name := range names {
-			dep, err := readInstalledPackage(filepath.Join(base, name))
-			if err != nil {
-				continue
+		for _, dep := range deps {
+			dir := filepath.Join(nodeModulesDir(pkg.dir), dep.name)
+			if dep.optional {
+				if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+					continue
+				}
 			}
-			key := dep.name + "@" + dep.version
-			if closure[key] {
-				continue
-			}
-			closure[key] = true
-			if known, ok := installed[key]; ok {
-				queue = append(queue, known)
-			} else {
-				installed[key] = dep
-				queue = append(queue, dep)
+			if err := enqueue(dir); err != nil {
+				return nil, fmt.Errorf("resolve frontend runtime dependency %s of %s: %w", dep.name, pkg.name, err)
 			}
 		}
 	}
 	if len(closure) == 0 {
-		return nil, errors.New("no runtime frontend package was resolved; the manifest or the install is incomplete")
+		return nil, errors.New("no runtime frontend package was resolved; the manifest or install is incomplete")
 	}
 	return closure, nil
 }
 
-// dependencyNames returns the dependency names one package declares.
-func dependencyNames(dir string) ([]string, error) {
+type packageDependency struct {
+	name     string
+	optional bool
+}
+
+func packageDependencies(dir string) ([]packageDependency, error) {
 	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	if err != nil {
 		return nil, fmt.Errorf("read the manifest of %s: %w", dir, err)
@@ -706,25 +741,28 @@ func dependencyNames(dir string) ([]string, error) {
 		Dependencies     map[string]string `json:"dependencies"`
 		OptionalDeps     map[string]string `json:"optionalDependencies"`
 		PeerDependencies map[string]string `json:"peerDependencies"`
+		PeerMetadata     map[string]struct {
+			Optional bool `json:"optional"`
+		} `json:"peerDependenciesMeta"`
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return nil, fmt.Errorf("decode the manifest of %s: %w", dir, err)
 	}
-	names := map[string]bool{}
+	optional := map[string]bool{}
+	for name := range manifest.PeerDependencies {
+		optional[name] = manifest.PeerMetadata[name].Optional
+	}
 	for name := range manifest.Dependencies {
-		names[name] = true
+		optional[name] = false
 	}
 	for name := range manifest.OptionalDeps {
-		names[name] = true
+		optional[name] = true
 	}
-	for name := range manifest.PeerDependencies {
-		names[name] = true
+	out := make([]packageDependency, 0, len(optional))
+	for name, mayBeAbsent := range optional {
+		out = append(out, packageDependency{name: name, optional: mayBeAbsent})
 	}
-	out := make([]string, 0, len(names))
-	for name := range names {
-		out = append(out, name)
-	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, nil
 }
 
@@ -748,9 +786,11 @@ func normalizeNpmLicense(raw json.RawMessage) string {
 	if err := json.Unmarshal(raw, &list); err == nil && len(list) > 0 {
 		parts := make([]string, 0, len(list))
 		for _, entry := range list {
-			if entry.Type != "" {
-				parts = append(parts, entry.Type)
+			license := strings.TrimSpace(entry.Type)
+			if license == "" {
+				return ""
 			}
+			parts = append(parts, license)
 		}
 		if len(parts) > 0 {
 			return strings.Join(parts, " OR ")
@@ -759,74 +799,62 @@ func normalizeNpmLicense(raw json.RawMessage) string {
 	return ""
 }
 
-// checkLicenses refuses any component whose license is unknown or not on the
-// allowlist.
-//
-// A shipped component (scope "required") must be on the allowlist. Build time
-// only tooling must be on the allowlist too, unless its license was reviewed
-// by hand and is listed in reviewedBuildTooling. A component whose license
-// could not be read at all is counted and reported, never vouched for.
+func licenseExempt(c component) bool {
+	return c.Scope == "excluded" && (c.Role == "not-linked" || c.Role == "not-installed")
+}
+
+// checkLicenses enforces the allowlist for shipped components and installed
+// build tools, with explicitly reviewed exceptions for build tools.
 func checkLicenses(components []component) error {
-	problems := []string{}
-	reviews := []string{}
-	unread := 0
+	var problems []string
+	excluded := 0
 	for _, c := range components {
-		if c.License == unknownLicense {
-			unread++
+		if licenseExempt(c) {
+			excluded++
 			continue
 		}
-		if c.Role == "not-linked" || c.Role == "not-installed" {
-			// Not part of this build, so the license is reported but not
-			// enforced.
+		if allowedLicenseExpression(c.License) {
 			continue
 		}
-		allowed := true
-		for _, token := range licenseTokens(c.License) {
-			if !allowedLicenses[token] {
-				allowed = false
-				break
-			}
-		}
-		if allowed {
-			continue
-		}
-		if c.Scope == "excluded" {
-			if reason, reviewed := reviewedBuildTooling[c.License]; reviewed {
-				reviews = append(reviews, fmt.Sprintf("%s %s %s carries %s: %s", c.Kind, c.Name, c.Version, c.License, reason))
+		if c.Scope == "excluded" && c.Role == "build-tooling" {
+			if reason, reviewed := reviewedBuildTooling[c.Name+" "+c.License]; reviewed {
+				fmt.Printf("gen-sbom: reviewed build time exception: %s %s %s carries %s: %s\n", c.Kind, c.Name, c.Version, c.License, reason)
 				continue
 			}
 		}
 		problems = append(problems, fmt.Sprintf("%s %s %s carries the license %q (%s)", c.Kind, c.Name, c.Version, c.License, c.Role))
-	}
-	for _, review := range reviews {
-		fmt.Println("gen-sbom: reviewed build time exception: " + review)
 	}
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		return fmt.Errorf("%d component(s) carry an unknown or incompatible license:\n  %s",
 			len(problems), strings.Join(problems, "\n  "))
 	}
-	fmt.Printf("gen-sbom: every shipped component carries an allowed license (%d components checked, %d entries whose license could not be read here)\n",
-		len(components)-unread, unread)
+	fmt.Printf("gen-sbom: %d component licenses checked, %d excluded as not installed or not linked\n",
+		len(components)-excluded, excluded)
 	return nil
 }
 
-// licenseTokens splits an SPDX expression into its identifiers. A WITH
-// exception is checked through its base license.
-func licenseTokens(expression string) []string {
-	replaced := strings.NewReplacer("(", " ", ")", " ", " OR ", " ", " AND ", " ", " or ", " ", " and ", " ").Replace(expression)
-	fields := strings.Fields(replaced)
-	out := make([]string, 0, len(fields))
-	for i := 0; i < len(fields); i++ {
-		if strings.EqualFold(fields[i], "WITH") {
-			continue
+// All branches of an AND/OR expression must be allowed. License exceptions
+// require their own review, so WITH expressions are refused here.
+func allowedLicenseExpression(expression string) bool {
+	fields := strings.Fields(strings.NewReplacer("(", " ( ", ")", " ) ").Replace(expression))
+	expectLicense := true
+	depth := 0
+	for _, field := range fields {
+		switch {
+		case expectLicense && field == "(":
+			depth++
+		case expectLicense && allowedLicenses[field]:
+			expectLicense = false
+		case !expectLicense && field == ")" && depth > 0:
+			depth--
+		case !expectLicense && (field == "AND" || field == "OR"):
+			expectLicense = true
+		default:
+			return false
 		}
-		out = append(out, fields[i])
 	}
-	if len(out) == 0 {
-		return []string{expression}
-	}
-	return out
+	return !expectLicense && depth == 0
 }
 
 func golangPURL(path, version string) string {

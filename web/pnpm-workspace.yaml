@@ -4,3 +4,7 @@
 # script that is not listed here.
 allowBuilds:
   esbuild: true
+# Keep the TypeScript ESLint service on the same reviewed release as its parser.
+overrides:
+  '@typescript-eslint/project-service@8.76.0>@typescript-eslint/types': '8.76.0'
+  '@typescript-eslint/project-service@8.76.0>@typescript-eslint/tsconfig-utils': '8.76.0'

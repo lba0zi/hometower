@@ -6,9 +6,9 @@ changes.
 
 ## Development environment
 
-- Go 1.24 or newer (the repository is verified with 1.27.5)
-- Node.js 20 or newer and pnpm 12 (the lockfile is `web/pnpm-lock.yaml`)
-- GNU make and a POSIX shell
+- Go 1.26 or newer. CI uses Go 1.27.5.
+- Node.js 22.13 or newer on the Node 22 line, or Node.js 24 or newer. The frontend uses pnpm 12.11.2, pinned in `web/package.json`.
+- GNU make, Bash and GNU tar for release packaging
 
 Clone the repository and run `make build` once to fetch the frontend
 dependencies.
@@ -20,7 +20,12 @@ Use the Makefile targets, locally and in CI, instead of ad hoc commands:
 | Target | What it does |
 | --- | --- |
 | `make build` | Builds the web console and compiles `bin/hometowerd` and `bin/hometower-mcp` |
-| `make test` | gofmt check, `go vet`, `go test ./...`, web typecheck and build, acceptance tests, privacy scan, Markdown link check |
+| `make test` | Go formatting, vet and tests, frontend i18n, typecheck, lint, unit and component tests, production build, acceptance, licenses, privacy and documentation links |
+| `make pre-push` | Runs Go race tests and vet for all six release targets |
+| `make coverage` | Checks core Go package statement coverage against `tests/coverage-baseline.tsv` and writes a text report and coverage profile to `tests/.tmp/` |
+| `make dependency-audit` | Checks Go dependencies and the full frontend lockfile, including development tools, for known advisories |
+| `make release` | Builds six archives, the CycloneDX SBOM and checksums in `dist/` |
+| `make release-check` | Verifies the six archives, SBOM, checksums and Linux amd64 binary versions for the requested version |
 | `make demo` | Starts the demo console on a loopback address |
 | `make clean` | Removes build and temporary output |
 
@@ -29,6 +34,39 @@ Helpers: `make fmt`, `make web-install`,
 
 `make demo` and `make test` must never require a real home
 network, a private key or an external AI account.
+
+On Linux, run `make pre-push` directly or opt in to the checked-in hook
+with `git config --local core.hooksPath .githooks`. That Git setting is
+shared by worktrees of the same clone. If you already use a hook, add
+`make pre-push` to it. The hook runs race tests before vet and propagates
+either failure.
+
+The advisory gate uses pinned govulncheck in package mode and pnpm's bulk
+advisory endpoint. It checks imported Go packages locally against the Go
+vulnerability database and sends frontend dependency names and versions to the
+public npm registry. Source, fixtures and environment secrets stay local. A
+database or registry error fails the check, so retry after connectivity returns.
+
+## Build and release versions
+
+`make build` and `make release` take an explicit `VERSION=vMAJOR.MINOR.PATCH`
+with an optional prerelease suffix. With no override they use the release tag
+pointing at HEAD, or `v0.0.0-dev` if there is no exact tag. If several release
+tags point at HEAD, specify the intended version. Archive names and the
+`stage` field in `--version` use the leading `v`. The binary's semantic
+version and SBOM component version omit it.
+
+Run `make release VERSION=…` followed by `make release-check VERSION=…` for
+an explicit version. The checker rejects stale artifacts for a different
+version. Rebuild the release or use `make clean` before testing after changing
+versions. `make pre-public-check` requires a clean working tree and complete
+Git history and checks committed trees and full commit messages without
+printing matched text.
+
+Publishing requires a version tag on the exact checked-out commit and a
+nonblank `docs/releases/<tag>.md` file from that commit. The publishing
+workflow also verifies that the commit is on `main` and checks the remote tag
+again before publishing.
 
 ## Code style
 

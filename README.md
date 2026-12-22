@@ -34,7 +34,7 @@ HomeTower takes a different route. Run one zero-dependency binary on a single co
 
 ## Quick Start
 
-Requires Go 1.24+, Node.js 20+ and pnpm 12; release archives need none of these. From the repository root:
+Requires Go 1.26+, Node.js 22.13+ and pnpm 12.11.2; release archives need none of these. From the repository root:
 
 ```sh
 # Start the demo console in one step, then open http://127.0.0.1:8080

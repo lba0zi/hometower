@@ -37,7 +37,6 @@ required=(
   .github/workflows/ci.yml
   .github/workflows/release.yml
   .github/dependabot.yml
-  docs/releases/v0.1.0.md
 )
 
 for file in "${required[@]}"; do
@@ -48,7 +47,11 @@ done
 
 shopt -s nullglob
 issue_templates=(.github/ISSUE_TEMPLATE/*)
+release_notes=(docs/releases/*.md)
 shopt -u nullglob
+if [ "${#release_notes[@]}" -eq 0 ]; then
+  fail "no release notes in docs/releases"
+fi
 if [ "${#issue_templates[@]}" -eq 0 ]; then
   fail "no issue template in .github/ISSUE_TEMPLATE"
 fi
@@ -96,61 +99,31 @@ ok "every workflow action is pinned to a commit SHA with a version comment"
 # ---------------------------------------------------------------------------
 # 3. the privacy, documentation and license checks
 # ---------------------------------------------------------------------------
-bash tests/scripts/privacy-scan.sh > /dev/null || fail "the privacy scan reported a problem"
-bash tests/scripts/privacy-scan.sh --selftest > /dev/null || fail "the privacy scan self test failed"
-ok "the privacy scan and its self test pass"
+if bash tests/scripts/privacy-scan.sh > /dev/null && bash tests/scripts/privacy-scan.sh --selftest > /dev/null; then
+  ok "the privacy scan and its self test pass"
+else
+  fail "the privacy scan or its self test failed"
+fi
 
-bash tests/scripts/check-doc-links.sh > /dev/null || fail "the documentation link check reported a problem"
-ok "every relative documentation link resolves"
+if bash tests/scripts/check-doc-links.sh > /dev/null; then
+  ok "every relative documentation link resolves"
+else
+  fail "the documentation link check reported a problem"
+fi
 
-bash tests/scripts/check-licenses.sh > /dev/null || fail "the dependency license check reported a problem"
-ok "every dependency license is allowed and NOTICE matches"
+if bash tests/scripts/check-licenses.sh > /dev/null; then
+  ok "included dependency licenses are allowed and NOTICE matches"
+else
+  fail "the dependency license check reported a problem"
+fi
 
 # ---------------------------------------------------------------------------
 # 4. the whole commit history
 # ---------------------------------------------------------------------------
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-
-OCTET='[0-9]{1,3}'
-PRIVATE_A='192'
-PRIVATE_B='168'
-LOOPBACK_A='10'
-DOC_A='172'
-HOME_A='home'
-HOME_B='Users'
-HOME_C='root'
-
-address="(^|[^0-9.])(${PRIVATE_A}[.]${PRIVATE_B}[.]${OCTET}[.]${OCTET}|${LOOPBACK_A}[.]${OCTET}[.]${OCTET}[.]${OCTET}|${DOC_A}[.](1[6-9]|2[0-9]|3[01])[.]${OCTET}[.]${OCTET})"
-personal="/(${HOME_A}|${HOME_B}|${HOME_C})/[A-Za-z0-9._-]+"
-token="ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}"
-
-: > "$tmp/history.txt"
-for commit in $(git rev-list --all); do
-  git grep -I -n -E "$address|$personal|$token" "$commit" -- . 2>/dev/null >> "$tmp/history.txt" || true
-done
-
-key_markers=(
-  "BEGIN OPENSSH ""PRIVATE KEY"
-  "BEGIN RSA ""PRIVATE KEY"
-  "BEGIN EC ""PRIVATE KEY"
-  "BEGIN ""PRIVATE KEY"
-  "BEGIN PGP ""PRIVATE KEY"
-)
-for commit in $(git rev-list --all); do
-  for marker in "${key_markers[@]}"; do
-    git grep -I -n -F -e "$marker" "$commit" -- . 2>/dev/null >> "$tmp/history.txt" || true
-  done
-done
-
-sed -E "s/^[0-9a-f]{40}://" "$tmp/history.txt" | sort -u > "$tmp/history-unique.txt"
-if [ -s "$tmp/history-unique.txt" ]; then
-  echo "pre-public-check: the commit history holds material that must be reviewed before going public:" >&2
-  cat "$tmp/history-unique.txt" >&2
-  echo "pre-public-check: git log -S with the text of a line names the commits that carry it" >&2
-  fail "the commit history is not clean; decide whether the history has to be flattened"
+if bash tests/scripts/privacy-scan.sh --history > /dev/null; then
+  ok "no privacy or credential pattern in any commit tree or message"
 else
-  ok "no private key marker, token prefix, private address or personal path in any commit"
+  fail "the complete commit history did not pass the privacy scan"
 fi
 
 # ---------------------------------------------------------------------------
@@ -158,7 +131,6 @@ fi
 # ---------------------------------------------------------------------------
 status="$(git status --porcelain)"
 if [ -n "$status" ]; then
-  echo "$status" >&2
   fail "the working tree is not clean"
 else
   ok "the working tree is clean"
@@ -166,7 +138,6 @@ fi
 
 forbidden="$(find . -name .git -prune -o -path ./web/node_modules -prune -o -path ./dist -prune -o -type f '(' -name '*.pyc' -o -name '*.db' -o -name '*.sqlite' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name '*.pem' -o -name '*.key' ')' -print)"
 if [ -n "$forbidden" ]; then
-  echo "$forbidden" >&2
   fail "a bytecode, database or key file is present in the working tree"
 else
   ok "no bytecode, database or key file in the working tree"

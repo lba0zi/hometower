@@ -6,7 +6,7 @@ import (
 )
 
 func TestDefaultsDescribeADevelopmentBuild(t *testing.T) {
-	if Version != "0.1.0-dev" || Commit != "unknown" || BuildDate != "unknown" || Stage != "v0.1.0-preview" {
+	if Version != "0.0.0-dev" || Commit != "unknown" || BuildDate != "unknown" || Stage != "v0.0.0-dev" {
 		t.Fatalf("unexpected defaults: %q %q %q %q", Version, Commit, BuildDate, Stage)
 	}
 }

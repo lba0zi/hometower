@@ -12,13 +12,13 @@ import "strings"
 // Build identity. The defaults describe a development build.
 var (
 	// Version is the semantic version of this build.
-	Version = "0.1.0-dev"
+	Version = "0.0.0-dev"
 	// Commit is the git commit the build was made from.
 	Commit = "unknown"
 	// BuildDate is the UTC build timestamp in RFC 3339 form.
 	BuildDate = "unknown"
 	// Stage identifies the release channel and tag of this build.
-	Stage = "v0.1.0-preview"
+	Stage = "v0.0.0-dev"
 )
 
 // Describe returns the build identity of one binary, one field per line.

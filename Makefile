@@ -2,7 +2,7 @@
 #
 # The same targets are used locally and in CI:
 #   make build              build the web console and both binaries
-#   make test               run every check
+#   make test               run the standard local checks
 #   make demo               start the demo console on a loopback address
 #   make release            build the reproducible release artifacts into dist/
 #   make pre-public-check   run the read only public release review
@@ -10,6 +10,7 @@
 
 GO ?= go
 GOFMT ?= gofmt
+GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 PNPM ?= pnpm
 
 BIN_DIR := bin
@@ -22,28 +23,33 @@ EMBEDDED_DEMO_DATA := internal/demo/testdata/demo-devices.json
 GOFMT_PATHS := cmd internal tests examples tools
 DEMO_ADDR ?= 127.0.0.1:8080
 
-# Release identity. VERSION is the release tag; the leading v is stripped for
-# the semantic version the binaries report, and the tag itself becomes the
-# stage, so --version always shows which release channel a binary came from.
-VERSION ?= v0.1.0-preview
-SEMVER := $(patsubst v%,%,$(VERSION))
+# Release identity is resolved from an explicit VERSION, an exact tag, or the
+# development version. Pass the literal input through the environment.
+ifneq ($(origin VERSION),undefined)
+export HOMETOWER_VERSION_INPUT := $(value VERSION)
+endif
+RELEASE_VERSION := bash tests/scripts/release-version.sh
 DIST_DIR := dist
 RELEASE_PLATFORMS := linux-amd64 linux-arm64 darwin-arm64 darwin-amd64 windows-amd64 windows-arm64
-SBOM := $(DIST_DIR)/hometower-$(VERSION)-sbom.cdx.json
 NOTICES := $(DIST_DIR)/THIRD_PARTY_NOTICES.txt
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 BUILD_DATE ?= $(shell date -u -d "@$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 BUILDINFO := github.com/lba0zi/hometower/internal/buildinfo
-LDFLAGS := -s -w -X $(BUILDINFO).Version=$(SEMVER) -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildDate=$(BUILD_DATE) -X $(BUILDINFO).Stage=$(VERSION)
+LDFLAGS := -s -w -X $(BUILDINFO).Version=$$semver -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildDate=$(BUILD_DATE) -X $(BUILDINFO).Stage=$$version
 
 .DEFAULT_GOAL := build
 
-.PHONY: build test demo clean distclean web-install web-build embed-web sync-demo-data fmt fmt-check vet go-test web-test acceptance licenses privacy-scan doc-links pre-public-check release demo-client help
+.PHONY: build test demo clean distclean web-install web-build embed-web sync-demo-data fmt fmt-check vet go-test web-test acceptance licenses privacy-scan doc-links pre-public-check release demo-client help print-version release-check race vet-cross pre-push coverage dependency-audit go-audit web-audit check-release-version
 
-build: web-build embed-web
-	@mkdir -p $(BIN_DIR)
-	CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/hometowerd ./cmd/hometowerd
+print-version:
+	@$(RELEASE_VERSION) resolve
+
+build: embed-web
+	@set -eu; \
+	version="$$($(RELEASE_VERSION) resolve)"; semver="$${version#v}"; \
+	mkdir -p $(BIN_DIR); \
+	CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/hometowerd ./cmd/hometowerd; \
 	CGO_ENABLED=0 $(GO) build -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/hometower-mcp ./cmd/hometower-mcp
 
 web-install:
@@ -57,11 +63,11 @@ web-build: web-install
 sync-demo-data:
 	cp $(DEMO_DATA) $(EMBEDDED_DEMO_DATA)
 
-embed-web: sync-demo-data
+embed-web: web-build sync-demo-data
 	rm -rf $(EMBED_OUTPUT)
 	cp -R $(WEB_DIST)/. $(EMBED_DIR)/
 
-test: fmt-check vet go-test web-test acceptance licenses privacy-scan doc-links
+test: web-test fmt-check vet go-test acceptance licenses privacy-scan doc-links check-release-version
 
 fmt:
 	$(GOFMT) -w $(GOFMT_PATHS)
@@ -78,22 +84,51 @@ vet:
 	$(GO) vet ./...
 
 go-test:
-	$(GO) test ./...
+	$(GO) test ./... -count=1
+
+race:
+	$(GO) test -race -count=1 ./...
+
+vet-cross:
+	@set -eu; \
+	for platform in $(RELEASE_PLATFORMS); do \
+		echo "vet-cross: $$platform"; \
+		CGO_ENABLED=0 GOOS="$${platform%-*}" GOARCH="$${platform#*-}" $(GO) vet ./...; \
+	done
+
+pre-push: race vet-cross
+
+coverage:
+	GO="$(GO)" bash tests/scripts/check-coverage.sh
+
+dependency-audit: go-audit web-audit
+
+go-audit:
+	GOVULNDB=https://vuln.go.dev $(GO) run $(GOVULNCHECK) -scan=package ./...
+
+web-audit:
+	cd $(WEB_DIR) && $(PNPM) audit --registry=https://registry.npmjs.org
 
 web-test: web-install
 	cd $(WEB_DIR) && $(PNPM) run check:i18n
 	cd $(WEB_DIR) && $(PNPM) run typecheck
+	cd $(WEB_DIR) && $(PNPM) run lint
+	cd $(WEB_DIR) && $(PNPM) run test
 	cd $(WEB_DIR) && $(PNPM) run build
 
 acceptance:
 	$(GO) test ./tests/... -count=1
 
 licenses:
-	bash tests/scripts/check-licenses.sh
+	GO="$(GO)" bash tests/scripts/check-licenses.sh
 
 privacy-scan:
 	bash tests/scripts/privacy-scan.sh
 	bash tests/scripts/privacy-scan.sh --selftest
+	bash tests/scripts/privacy-scan.sh --history
+
+check-release-version:
+	bash tests/scripts/check-release-version.sh
 
 doc-links:
 	bash tests/scripts/check-doc-links.sh
@@ -105,15 +140,18 @@ pre-public-check:
 # so a published artifact is built the same way a local one is. All six
 # controller platforms are cross compiled with CGO_ENABLED=0 into deterministic
 # tar.gz (Unix) or zip (Windows) archives, with one SBOM and one SHA256SUMS.
-release: web-build embed-web
-	rm -rf $(DIST_DIR)
-	mkdir -p $(DIST_DIR)
-	$(GO) run ./tools/gen-notices -out $(NOTICES)
-	@set -eu; \
+release: SHELL := /bin/bash
+release: embed-web
+	@set -euo pipefail; \
+	version="$$($(RELEASE_VERSION) resolve)"; semver="$${version#v}"; \
+	sbom="hometower-$$version-sbom.cdx.json"; \
+	rm -rf $(DIST_DIR); \
+	mkdir -p $(DIST_DIR); \
+	$(GO) run ./tools/gen-notices -out $(NOTICES); \
 	for platform in $(RELEASE_PLATFORMS); do \
 		os="$${platform%-*}"; \
 		arch="$${platform#*-}"; \
-		name="hometower-$(VERSION)-$$platform"; \
+		name="hometower-$$version-$$platform"; \
 		dir="$(DIST_DIR)/$$name"; \
 		mkdir -p "$$dir"; \
 		exe=""; \
@@ -130,18 +168,14 @@ release: web-build embed-web
 			tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(SOURCE_DATE_EPOCH)" -C $(DIST_DIR) -cf - "$$name" | gzip -n -9 > "$(DIST_DIR)/$$name.tar.gz"; \
 		fi; \
 		rm -rf "$$dir"; \
-	done
-	$(GO) run ./tools/gen-sbom -name hometower -version $(SEMVER) -timestamp $(BUILD_DATE) -check -out $(SBOM)
-	cd $(DIST_DIR) && LC_ALL=C sha256sum \
-		hometower-$(VERSION)-darwin-amd64.tar.gz \
-		hometower-$(VERSION)-darwin-arm64.tar.gz \
-		hometower-$(VERSION)-linux-amd64.tar.gz \
-		hometower-$(VERSION)-linux-arm64.tar.gz \
-		hometower-$(VERSION)-sbom.cdx.json \
-		hometower-$(VERSION)-windows-amd64.zip \
-		hometower-$(VERSION)-windows-arm64.zip > SHA256SUMS
-	cd $(DIST_DIR) && sha256sum --check SHA256SUMS
-	@echo "release: $(DIST_DIR)/hometower-$(VERSION)-{linux-amd64,linux-arm64,darwin-arm64,darwin-amd64,windows-amd64,windows-arm64}.{tar.gz,zip}"
+	done; \
+	$(GO) run ./tools/gen-sbom -name hometower -version "$$semver" -timestamp "$(BUILD_DATE)" -check -notice NOTICE -out "$(DIST_DIR)/$$sbom"; \
+	cd $(DIST_DIR); \
+	LC_ALL=C sha256sum "hometower-$$version"-*.tar.gz "hometower-$$version"-*.zip "$$sbom" > SHA256SUMS; \
+	sha256sum --check SHA256SUMS
+
+release-check:
+	HOMETOWER_DIST_DIR="$(abspath $(DIST_DIR))" $(GO) test ./tests/acceptance -run '^TestRelease' -count=1
 
 # HOMETOWER_ADDR from the environment overrides the default demo address.
 demo: build
@@ -163,6 +197,9 @@ help:
 	@echo "make demo               start the demo console on $(DEMO_ADDR) or HOMETOWER_ADDR"
 	@echo "make demo-client        drive the MCP adapter through the first experience walkthrough"
 	@echo "make release            build the release archives for all six platforms, the SBOM and SHA256SUMS into dist/"
+	@echo "make pre-push           run race tests and vet all six release platforms"
+	@echo "make coverage           check core package statement coverage"
+	@echo "make dependency-audit   check Go and web dependency advisories"
 	@echo "make pre-public-check   run the read only public release review"
 	@echo "make clean              remove build, release and temporary output"
 	@echo "make distclean          also remove node_modules"

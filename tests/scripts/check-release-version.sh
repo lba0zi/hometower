@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-version.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+git init -q --template=
+git -c user.name=Fixture -c user.email=fixture@example.com commit -qm Fixture --allow-empty
+unset HOMETOWER_VERSION_INPUT
+[[ "$(bash "$script" resolve)" == v0.0.0-dev ]]
+[[ "$(HOMETOWER_VERSION_INPUT=v2.3.4-test.2 bash "$script" resolve)" == v2.3.4-test.2 ]]
+
+refuses() {
+  if "$@" > /dev/null 2>&1; then
+    echo "release-version selftest: unexpected success" >&2
+    exit 1
+  fi
+}
+
+refuses env HOMETOWER_VERSION_INPUT= bash "$script" resolve
+refuses env HOMETOWER_VERSION_INPUT=../../bad bash "$script" resolve
+refuses bash "$script" tag $'v2.3.4\nextra'
+refuses bash "$script" tag v0.0.0-dev
+refuses bash "$script" tag v02.3.4
+refuses env HOMETOWER_VERSION_INPUT=v2.3.5 bash "$script" publish v2.3.4
+refuses env HOMETOWER_VERSION_INPUT=v2.3.4 bash "$script" publish v2.3.4
+
+mkdir -p docs/releases
+printf 'Previous notes\n' > docs/releases/v2.3.3.md
+refuses bash "$script" notes v2.3.4
+printf ' \t\n' > docs/releases/v2.3.4.md
+refuses bash "$script" notes v2.3.4
+printf '# Current release notes\n' > docs/releases/v2.3.4.md
+[[ "$(bash "$script" notes v2.3.4)" == docs/releases/v2.3.4.md ]]
+echo "release-version selftest: development, explicit version, tag refusal and release notes passed"
