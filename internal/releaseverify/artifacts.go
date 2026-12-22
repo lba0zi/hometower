@@ -21,6 +21,7 @@ const checksums = "SHA256SUMS"
 const notices = "THIRD_PARTY_NOTICES.txt"
 
 var versionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`)
+var commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 var targets = []struct{ os, arch, ext string }{
 	{"darwin", "amd64", ".tar.gz"}, {"darwin", "arm64", ".tar.gz"},
 	{"linux", "amd64", ".tar.gz"}, {"linux", "arm64", ".tar.gz"},
@@ -32,6 +33,9 @@ var targets = []struct{ os, arch, ext string }{
 func Verify(dir, version, commit string) ([]string, error) {
 	if !versionPattern.MatchString(version) {
 		return nil, fmt.Errorf("invalid artifact version")
+	}
+	if !commitPattern.MatchString(commit) {
+		return nil, fmt.Errorf("expected a full lowercase Git commit SHA")
 	}
 	prefix := "hometower-" + version + "-"
 	sbomName := prefix + "sbom.cdx.json"
@@ -59,20 +63,9 @@ func Verify(dir, version, commit string) ([]string, error) {
 			exe = ".exe"
 		}
 		for _, program := range []string{"hometowerd", "hometower-mcp"} {
-			info, err := binaryIdentity(data[program+exe], program, version, t.os, t.arch)
+			info, err := binaryIdentity(data[program+exe], program, version, commit, t.os, t.arch)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s: %w", name, program, err)
-			}
-			if commit != "" {
-				found := false
-				for _, setting := range info.Settings {
-					if setting.Key == "vcs.revision" && setting.Value == commit {
-						found = true
-					}
-				}
-				if !found {
-					return nil, fmt.Errorf("%s/%s does not identify the selected source commit", name, program)
-				}
 			}
 			if !components["Go standard library "+info.GoVersion] {
 				return nil, fmt.Errorf("%s/%s standard library version is missing from the shipped SBOM", name, program)

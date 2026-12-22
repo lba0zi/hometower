@@ -58,7 +58,7 @@ archives and the loopback protocol/mock suites are verified locally.
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| Six-platform release archives | Verified | `make release VERSION=v0.1.0-preview` produces deterministic `CGO_ENABLED=0` archives for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`, `windows/amd64` and `windows/arm64` |
+| Six-platform release archives | Verified | `make release VERSION=v0.1.0` produces deterministic `CGO_ENABLED=0` archives for `linux/amd64`, `linux/arm64`, `darwin/arm64`, `darwin/amd64`, `windows/amd64` and `windows/arm64` |
 | Deterministic Windows zip | Verified | `tools/make-zip` writes sorted entries with a fixed `SOURCE_DATE_EPOCH` UTC time and deterministic modes (`0755` for `.exe`, `0644` for documentation) without an external `zip` binary |
 | Checksums and SBOM | Verified | `dist/SHA256SUMS` covers all six archives and the CycloneDX 1.5 SBOM in deterministic sorted order; `sha256sum --check SHA256SUMS` passes |
 | Archive contents | Verified | `tests/acceptance/m3_lifecycle_test.go` asserts every archive exists and checks that `windows-amd64.zip` and `darwin-arm64.tar.gz` contain the expected binaries and documentation with the expected modes; release archives include `THIRD_PARTY_NOTICES.txt` |
@@ -98,7 +98,7 @@ projector network ADB endpoint were ever used.
 | Area | Status | Notes |
 | --- | --- | --- |
 | Build identity injection | Verified | `-ldflags -X` sets the version, the commit, the build date and the stage; `hometowerd --version` and `hometower-mcp --version` print all four |
-| Reproducible release archives | Verified | `make release VERSION=v0.1.0-preview` produces six platform archives, the CycloneDX 1.5 bill of materials and `SHA256SUMS`, and `sha256sum --check` passes |
+| Reproducible release archives | Verified | `make release VERSION=v0.1.0` produces six platform archives, the CycloneDX 1.5 bill of materials and `SHA256SUMS`, and `sha256sum --check` passes |
 | Dependency license gate | Verified | `tests/scripts/check-licenses.sh` reads the real license of every shipped component, refuses an unknown or incompatible one and cross-checks `NOTICE` |
 | Fresh install, upgrade and restore | Verified | `tests/acceptance/m3_lifecycle_test.go`: a version 1 ledger upgrades to the current schema version 7 with a 0600 backup; a backup and restore keeps the device ledger and the audit trail complete and revives nothing |
 | Refusal to downgrade | Verified | A ledger of a newer schema version is refused with an error that names both versions, and the backup restores the previous state |

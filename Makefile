@@ -42,7 +42,7 @@ RELEASE_PLATFORMS := linux-amd64 linux-arm64 darwin-arm64 darwin-amd64 windows-a
 NOTICES := $(DIST_DIR)/THIRD_PARTY_NOTICES.txt
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 BUILD_DATE ?= $(shell date -u -d "@$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
-COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
+COMMIT ?= $(shell git rev-parse --verify HEAD 2>/dev/null || echo unknown)
 BUILDINFO := github.com/lba0zi/hometower/internal/buildinfo
 LDFLAGS := -w -X $(BUILDINFO).Version=$$semver -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildDate=$(BUILD_DATE) -X $(BUILDINFO).Stage=$$version
 
@@ -75,7 +75,7 @@ embed-web: web-build sync-demo-data
 	rm -rf $(EMBED_OUTPUT)
 	cp -R $(WEB_DIST)/. $(EMBED_DIR)/
 
-test: web-test fmt-check vet go-test acceptance licenses privacy-scan doc-links check-release-version check-pre-push check-audit-wrapper
+test: web-test fmt-check vet go-test acceptance licenses privacy-scan doc-links check-release-version check-release-assets check-pre-push check-audit-wrapper
 
 fmt:
 	$(GOFMT) -w $(GOFMT_PATHS)
@@ -137,7 +137,10 @@ privacy-scan:
 check-release-version:
 	bash tests/scripts/check-release-version.sh
 
-.PHONY: check-pre-push check-audit-wrapper
+.PHONY: check-release-assets check-pre-push check-audit-wrapper
+check-release-assets:
+	bash tests/scripts/check-release-assets.sh
+
 check-pre-push:
 	bash tests/scripts/check-pre-push.sh
 
@@ -192,7 +195,7 @@ release: embed-web
 	sha256sum --check SHA256SUMS
 
 release-check:
-	HOMETOWER_DIST_DIR="$(abspath $(DIST_DIR))" $(GO) test ./tests/acceptance -run '^TestRelease' -count=1
+	HOMETOWER_DIST_DIR="$(abspath $(DIST_DIR))" HOMETOWER_EXPECTED_COMMIT="$${HOMETOWER_EXPECTED_COMMIT:-$$(git rev-parse --verify HEAD)}" $(GO) test ./tests/acceptance -run '^TestRelease' -count=1
 
 # HOMETOWER_ADDR from the environment overrides the default demo address.
 demo: build
@@ -210,7 +213,7 @@ distclean: clean
 
 help:
 	@echo "make build              build the web console and both binaries"
-	@echo "make test               run gofmt, vet, go test, web checks, acceptance, license check, privacy scan and doc link check"
+	@echo "make test               run web checks, Go checks, acceptance, licenses, privacy, doc links and script self-tests"
 	@echo "make demo               start the demo console on $(DEMO_ADDR) or HOMETOWER_ADDR"
 	@echo "make demo-client        drive the MCP adapter through the first experience walkthrough"
 	@echo "make release            build the release archives for all six platforms, the SBOM and SHA256SUMS into dist/"

@@ -15,6 +15,46 @@ valid_version() {
   [[ "$1" =~ $pattern ]]
 }
 
+validate_notes() {
+  local tag="$1" notes="$2" heading='' line remainder match
+  # Capture the entire concrete version, including unsupported suffixes.
+  local concrete='v[0-9]+[.][0-9]+[.][0-9]+[0-9A-Za-z]*([.+_-][0-9A-Za-z-]+)*'
+  local asset="hometower-($concrete)-((linux|darwin|windows)-(amd64|arm64)|sbom[.]cdx[.]json)"
+  local assignment="(^|[^[:alnum:]_])VERSION[[:blank:]]*=[[:blank:]]*[\"']?($concrete)"
+  IFS= read -r heading < "$notes" || true
+  case "${heading%$'\r'}" in
+    "# HomeTower $tag" | "# HomeTower $tag — "*) ;;
+    *) fail "release notes must open with the exact HomeTower version $tag" ;;
+  esac
+  if ! sed '1d' "$notes" | grep '[^[:space:]]' >/dev/null; then
+    fail "missing release notes body"
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    remainder="$line"
+    while [[ "$remainder" =~ $asset ]]; do
+      [[ "${BASH_REMATCH[1]}" == "$tag" ]] ||
+        fail "release notes asset ${BASH_REMATCH[0]} must identify $tag"
+      match="${BASH_REMATCH[0]}"
+      remainder="${remainder#*"$match"}"
+    done
+    while [[ "$line" =~ $assignment ]]; do
+      [[ "${BASH_REMATCH[2]}" == "$tag" ]] ||
+        fail "release notes build version ${BASH_REMATCH[2]} must identify $tag"
+      match="${BASH_REMATCH[0]}"
+      line="${line#*"$match"}"
+    done
+  done < "$notes"
+}
+
+release_notes_path() {
+  local notes="docs/releases/$1.md"
+  if [[ ! -f "$notes" || -L "$notes" || -L docs/releases || -L docs ]] ||
+     ! grep -q '[^[:space:]]' "$notes"; then
+    fail "missing or blank release notes at $notes"
+  fi
+  printf '%s\n' "$notes"
+}
+
 case "${1:-}" in
   resolve)
     if [[ ${HOMETOWER_VERSION_INPUT+x} ]]; then
@@ -39,22 +79,18 @@ case "${1:-}" in
     [[ "$2" != v0.0.0-dev ]] || fail "the development version cannot be published"
     printf '%s\n' "$2"
     ;;
+  event-tag)
+    case "${2:-}" in
+      push) tag="${3:-}" ;;
+      workflow_dispatch) tag="${4:-}" ;;
+      *) fail "publication requires a tag push or a manual dispatch" ;;
+    esac
+    bash "${BASH_SOURCE[0]}" tag "$tag"
+    ;;
   notes)
     tag="$(bash "${BASH_SOURCE[0]}" tag "${2:-}")"
-    notes="docs/releases/$tag.md"
-    if [[ ! -f "$notes" || -L "$notes" || -L docs/releases || -L docs ]] ||
-       ! grep -q '[^[:space:]]' "$notes"; then
-      fail "missing or blank release notes at $notes"
-    fi
-    heading=''
-    IFS= read -r heading < "$notes" || true
-    case "${heading%$'\r'}" in
-      "# HomeTower $tag" | "# HomeTower $tag — "*) ;;
-      *) fail "release notes must open with the exact HomeTower version $tag" ;;
-    esac
-    if ! sed '1d' "$notes" | grep '[^[:space:]]' >/dev/null; then
-      fail "missing release notes body at $notes"
-    fi
+    notes="$(release_notes_path "$tag")"
+    validate_notes "$tag" "$notes"
     printf '%s\n' "$notes"
     ;;
   publish)
@@ -65,7 +101,17 @@ case "${1:-}" in
       fail "the publication tag does not point to a commit"
     [[ "$(git rev-parse HEAD)" == "$peeled" ]] ||
       fail "the publication tag does not point to HEAD"
-    bash "${BASH_SOURCE[0]}" notes "$tag"
+    notes="$(release_notes_path "$tag")"
+    if [[ "$tag:$peeled" == v0.1.0:2c580ff2382624182ef7c7080d3c96e8becc1b73 ]]; then
+      # Only the original, immutable preview notes get this mapping.
+      [[ "$(git hash-object "$notes")" == "$(git rev-parse "$peeled:$notes")" ]] ||
+        fail "the historical notes differ from the audited tag"
+      [[ -n "${3:-}" ]] || fail "the historical release requires a rendered notes path"
+      sed 's/v0[.]1[.]0-preview/v0.1.0/g' "$notes" > "$3"
+      notes="$3"
+    fi
+    validate_notes "$tag" "$notes"
+    printf '%s\n' "$notes"
     ;;
   prerelease)
     tag="$(bash "${BASH_SOURCE[0]}" tag "${2:-}")"
@@ -83,5 +129,5 @@ case "${1:-}" in
       *) printf '%s\n' false ;;
     esac
     ;;
-  *) fail "expected resolve, tag, notes, publish, prerelease or legacy" ;;
+  *) fail "expected resolve, tag, event-tag, notes, publish, prerelease or legacy" ;;
 esac

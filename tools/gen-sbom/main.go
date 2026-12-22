@@ -189,12 +189,12 @@ func build(components []releasegraph.Component, name, version, timestamp string)
 			document.Metadata.Component = entry
 			continue
 		}
-		if c.License == releasegraph.UnknownLicense {
-			entry.Licenses = nil
-		} else if strings.ContainsAny(c.License, " ()") {
-			entry.Licenses = []bomLicense{{Expression: c.License}}
-		} else {
-			entry.Licenses = []bomLicense{{License: &bomLicenseID{ID: c.License}}}
+		if c.License.Valid() {
+			if c.License.Compound() {
+				entry.Licenses = []bomLicense{{Expression: c.License.String()}}
+			} else {
+				entry.Licenses = []bomLicense{{License: &bomLicenseID{ID: c.License.String()}}}
+			}
 		}
 		properties := []bomProperty{{Name: "hometower:kind", Value: c.Kind}}
 		if c.Role != "" {

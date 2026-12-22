@@ -19,7 +19,7 @@ type executable struct {
 	read    func(uint64, []byte) error
 }
 
-func binaryIdentity(data []byte, program, version, goos, goarch string) (*buildinfo.BuildInfo, error) {
+func binaryIdentity(data []byte, program, version, commit, goos, goarch string) (*buildinfo.BuildInfo, error) {
 	info, err := buildinfo.Read(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -31,7 +31,7 @@ func binaryIdentity(data []byte, program, version, goos, goarch string) (*buildi
 	for _, setting := range info.Settings {
 		settings[setting.Key] = setting.Value
 	}
-	for key, want := range map[string]string{"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0", "-buildmode": "exe"} {
+	for key, want := range map[string]string{"GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0", "-buildmode": "exe", "vcs.revision": commit} {
 		// Several Go targets use PIE by default.
 		if key == "-buildmode" && settings[key] == "pie" {
 			continue
@@ -44,7 +44,7 @@ func binaryIdentity(data []byte, program, version, goos, goarch string) (*buildi
 	if err != nil {
 		return nil, err
 	}
-	for name, want := range map[string]string{"Version": strings.TrimPrefix(version, "v"), "Stage": version} {
+	for name, want := range map[string]string{"Version": strings.TrimPrefix(version, "v"), "Stage": version, "Commit": commit} {
 		symbol := module + "/internal/buildinfo." + name
 		addr, ok := exe.address(symbol)
 		if !ok {

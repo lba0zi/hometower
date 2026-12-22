@@ -385,6 +385,20 @@ func expectedReleaseVersion(t *testing.T, root string) string {
 	return strings.TrimSpace(string(out))
 }
 
+func expectedReleaseCommit(t *testing.T, root string) string {
+	t.Helper()
+	if commit := os.Getenv("HOMETOWER_EXPECTED_COMMIT"); commit != "" {
+		return commit
+	}
+	cmd := exec.Command("git", "rev-parse", "--verify", "HEAD")
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("resolve the expected release commit: %v (%s)", err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func findReleaseTarball(t *testing.T, root, version string) string {
 	t.Helper()
 	dist := releaseDistDir(t, root)
@@ -478,7 +492,7 @@ func TestReleaseMatrixCoversAllPlatforms(t *testing.T) {
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		findReleaseTarball(t, root, version)
 	}
-	if _, err := releaseverify.Verify(dist, version, ""); err != nil {
+	if _, err := releaseverify.Verify(dist, version, expectedReleaseCommit(t, root)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -680,6 +694,7 @@ func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 	root := repoRoot(t)
 	version := expectedReleaseVersion(t, root)
 	semver := strings.TrimPrefix(version, "v")
+	commit := expectedReleaseCommit(t, root)
 	tarball := findReleaseTarball(t, root, version)
 
 	// Everything below runs from the extracted archive only.
@@ -707,9 +722,9 @@ func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		if len(lines) != 4 || lines[0] != program+" "+semver ||
 			strings.TrimSpace(lines[1]) != "stage:      "+version ||
-			!strings.HasPrefix(strings.TrimSpace(lines[2]), "commit:") ||
+			strings.TrimSpace(lines[2]) != "commit:     "+commit ||
 			!strings.HasPrefix(strings.TrimSpace(lines[3]), "build date:") {
-			t.Fatalf("%s --version must report %s and stage %s, got %q", program, semver, version, out)
+			t.Fatalf("%s --version must report %s, stage %s and commit %s, got %q", program, semver, version, commit, out)
 		}
 	}
 

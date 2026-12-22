@@ -41,7 +41,7 @@ func webComponents(webDir string) ([]Component, []string, error) {
 		entry := Component{
 			Kind: "npm", Name: pkg.name, Version: pkg.version, PURL: npmPURL(pkg.name, pkg.version),
 			Direct: direct[key] != "", Dev: direct[key] == "development",
-			Scope: "excluded", Role: "not-installed", License: UnknownLicense,
+			Scope: "excluded", Role: "not-installed",
 			LicenseSrc: "not installed on this platform",
 		}
 		if local, present := installed[key]; present {

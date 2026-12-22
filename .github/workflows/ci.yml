@@ -51,6 +51,8 @@ jobs:
         run: make build release
 
       - name: Check the exact release artifact versions and contents
+        env:
+          HOMETOWER_EXPECTED_COMMIT: ${{ github.sha }}
         run: make release-check
 
       - name: Run the standard checks

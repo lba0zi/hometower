@@ -48,7 +48,7 @@ type Component struct {
 	Name       string
 	Version    string
 	PURL       string
-	License    string
+	License    LicenseExpression
 	Scope      string // required or excluded
 	Direct     bool
 	Dev        bool
@@ -91,7 +91,7 @@ func Collect(webDir, name, version string) ([]Component, error) {
 		Name:       name,
 		Version:    version,
 		PURL:       golangPURL(mainPath, version),
-		License:    "Apache-2.0",
+		License:    ParseLicense("Apache-2.0"),
 		Scope:      "required",
 		Direct:     true,
 		LicenseSrc: "repository LICENSE file",
@@ -109,7 +109,6 @@ func Collect(webDir, name, version string) ([]Component, error) {
 				Name:       module.Path,
 				Version:    module.Version,
 				PURL:       golangPURL(module.Path, module.Version),
-				License:    UnknownLicense,
 				Scope:      "excluded",
 				Role:       "not-linked",
 				Direct:     !module.Indirect,
@@ -127,7 +126,7 @@ func Collect(webDir, name, version string) ([]Component, error) {
 			Name:       module.Path,
 			Version:    module.Version,
 			PURL:       golangPURL(module.Path, module.Version),
-			License:    license,
+			License:    ParseLicense(license),
 			Scope:      "required",
 			Direct:     !module.Indirect,
 			LicenseSrc: source,
@@ -236,7 +235,7 @@ func goStdlib() (Component, error) {
 		return Component{}, err
 	}
 	return Component{Kind: "go-stdlib", Name: "Go standard library", Version: env.GOVERSION,
-		PURL: golangPURL(stdlibPath, env.GOVERSION), License: license, Scope: "required", Direct: true,
+		PURL: golangPURL(stdlibPath, env.GOVERSION), License: ParseLicense(license), Scope: "required", Direct: true,
 		LicenseSrc: source, Dirs: []string{env.GOROOT}}, nil
 }
 
@@ -413,7 +412,7 @@ type installedPackage struct {
 	name    string
 	version string
 	dir     string
-	license string
+	license LicenseExpression
 }
 
 // installedPackages maps "name@version" to every package pnpm installed, by
@@ -475,14 +474,11 @@ func readInstalledPackage(dir string) (installedPackage, error) {
 	if manifest.Name == "" || manifest.Version == "" {
 		return installedPackage{}, errors.New("the manifest has no name or version")
 	}
-	license := normalizeNpmLicense(manifest.License)
-	if license == "" {
-		license = UnknownLicense
-	}
+	license := ParseLicense(npmLicenseText(manifest.License))
 	return installedPackage{name: manifest.Name, version: manifest.Version, dir: dir, license: license}, nil
 }
 
-func normalizeNpmLicense(raw json.RawMessage) string {
+func npmLicenseText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
 	}
@@ -529,11 +525,11 @@ func CheckLicenses(components []Component) error {
 			excluded++
 			continue
 		}
-		if allowedLicenseExpression(c.License) {
+		if c.License.allowed {
 			continue
 		}
 		if c.Scope == "excluded" && c.Role == "build-tooling" {
-			if reason, reviewed := reviewedBuildTooling[c.Name+"@"+c.Version+" "+c.License]; reviewed {
+			if reason, reviewed := reviewedBuildTooling[c.Name+"@"+c.Version+" "+c.License.String()]; reviewed {
 				fmt.Printf("gen-sbom: reviewed build time exception: %s %s %s carries %s: %s\n", c.Kind, c.Name, c.Version, c.License, reason)
 				continue
 			}
@@ -549,30 +545,6 @@ func CheckLicenses(components []Component) error {
 		len(components)-excluded, excluded)
 	return nil
 }
-
-// All branches of an AND/OR expression must be allowed. License exceptions
-// require their own review, so WITH expressions are refused here.
-func allowedLicenseExpression(expression string) bool {
-	fields := strings.Fields(strings.NewReplacer("(", " ( ", ")", " ) ").Replace(expression))
-	expectLicense := true
-	depth := 0
-	for _, field := range fields {
-		switch {
-		case expectLicense && field == "(":
-			depth++
-		case expectLicense && allowedLicenses[field]:
-			expectLicense = false
-		case !expectLicense && field == ")" && depth > 0:
-			depth--
-		case !expectLicense && (field == "AND" || field == "OR"):
-			expectLicense = true
-		default:
-			return false
-		}
-	}
-	return !expectLicense && depth == 0
-}
-
 func golangPURL(path, version string) string {
 	return "pkg:golang/" + path + "@" + version
 }

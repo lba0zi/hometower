@@ -38,7 +38,7 @@ func TestBundleGraphControlsLicensesAndNotices(t *testing.T) {
 				t.Fatal(err)
 			}
 			c := components[0]
-			if c.Scope != "required" || c.License != tc.license || !c.Direct || c.Dev != (tc.role == "devDependencies") || len(c.DependsOn) != 0 {
+			if c.Scope != "required" || c.License.String() != tc.license || !c.Direct || c.Dev != (tc.role == "devDependencies") || len(c.DependsOn) != 0 {
 				t.Fatalf("unexpected shipped component: %+v", c)
 			}
 			if len(roots) != 1 || roots[0] != c.PURL || components[1].Role != "not-installed" || components[2].Role != "not-installed" {

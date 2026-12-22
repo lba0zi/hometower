@@ -9,11 +9,11 @@ import (
 
 func TestNoticeChecksIdentityAndEntireExpression(t *testing.T) {
 	const section = "## Third-party software\n"
-	first := "    npm fixture 1.0.0 | MIT OR ISC\n"
-	second := "    npm fixture 2.0.0 | MIT AND (ISC OR 0BSD)\n"
+	first := "    npm fixture 1.0.0 | (MIT OR ISC) AND BSD-3-Clause\n"
+	second := "    npm fixture 2.0.0 | MIT OR ISC\n"
 	components := []releasegraph.Component{
-		{Kind: "npm", Name: "fixture", Version: "1.0.0", License: "MIT OR ISC", Scope: "required"},
-		{Kind: "npm", Name: "fixture", Version: "2.0.0", License: "MIT AND (ISC OR 0BSD)", Scope: "required"},
+		{Kind: "npm", Name: "fixture", Version: "1.0.0", License: releasegraph.ParseLicense("((MIT OR ISC)AND BSD-3-Clause)"), Scope: "required"},
+		{Kind: "npm", Name: "fixture", Version: "2.0.0", License: releasegraph.ParseLicense("MIT\tOR\tISC"), Scope: "required"},
 	}
 	for _, tc := range []struct {
 		rows string
@@ -25,6 +25,7 @@ func TestNoticeChecksIdentityAndEntireExpression(t *testing.T) {
 		{"    npm fixture 1.0.0 | MIT\n" + second, false},
 		{"    npm fixture 1.0.1 | MIT OR ISC\n" + second, false},
 		{"    go fixture 1.0.0 | MIT OR ISC\n" + second, false},
+		{first + "    npm fixture 2.0.0 | MIT AND ISC\n", false},
 	} {
 		if err := checkNotice(section+tc.rows, components, false); (err == nil) != tc.ok {
 			t.Errorf("%q: %v", tc.rows, err)
@@ -33,14 +34,27 @@ func TestNoticeChecksIdentityAndEntireExpression(t *testing.T) {
 	if err := checkNotice(section+"    fixture MIT\n", components, true); err == nil {
 		t.Fatal("legacy NOTICE matched ambiguous versions")
 	}
+	if err := releasegraph.CheckLicenses(components); err != nil {
+		t.Fatal(err)
+	}
+	bom, err := build(components, "app", "1.0.0", "2000-01-01T00:00:00Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"(MIT OR ISC) AND BSD-3-Clause", "MIT OR ISC"} {
+		licenses := bom.Components[i].Licenses
+		if len(licenses) != 1 || licenses[0].License != nil || licenses[0].Expression != want {
+			t.Fatalf("fixture %s licenses: %+v", bom.Components[i].Version, licenses)
+		}
+	}
 }
 
 func TestSBOMKeepsShippedEdges(t *testing.T) {
 	components := []releasegraph.Component{
 		{Kind: "app", Name: "app", PURL: "app", Scope: "required", DependsOn: []string{"direct", "direct"}},
-		{Kind: "npm", Name: "direct", PURL: "direct", License: "MIT", Scope: "required", DependsOn: []string{"indirect"}},
-		{Kind: "npm", Name: "indirect", PURL: "indirect", License: "ISC", Scope: "required"},
-		{Kind: "npm", Name: "tool", PURL: "tool", License: "MIT", Scope: "excluded"},
+		{Kind: "npm", Name: "direct", PURL: "direct", License: releasegraph.ParseLicense("MIT"), Scope: "required", DependsOn: []string{"indirect"}},
+		{Kind: "npm", Name: "indirect", PURL: "indirect", License: releasegraph.ParseLicense("ISC"), Scope: "required"},
+		{Kind: "npm", Name: "tool", PURL: "tool", License: releasegraph.ParseLicense("MIT"), Scope: "excluded"},
 	}
 	bom, err := build(components, "app", "1.0.0", "2000-01-01T00:00:00Z")
 	if err != nil {

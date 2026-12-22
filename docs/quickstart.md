@@ -45,6 +45,12 @@ frontend package the console bundles:
     node --version    # 22.13 or newer on Node 22, or Node 24 or newer
     pnpm --version    # 12.11.2, pinned in web/package.json
     make --version
+    bash --version    # 4 or newer for the repository checks
+
+Use GNU make. Release packaging also uses GNU tar, GNU `date` and
+`sha256sum`. On macOS, use a newer Bash for the repository scripts. The
+full Makefile checks run on Linux in CI, while native macOS and Windows CI
+runs Go vet, tests and builds.
 
 ## 2. Build
 
@@ -60,12 +66,14 @@ run, builds the React console, embeds it into the Go binaries and writes:
 
     make test
 
-The target runs, in order: gofmt check, `go vet`, `go test ./...`, the
-frontend typecheck and build, the acceptance tests (including the isolated SSH
-takeover tests), the static privacy and credential scan (including its self
-test) and the Markdown relative link check. All of it runs offline once the
-dependencies are installed, and none of it touches a real device or a real
-network.
+A serial run builds the frontend, checks translations, types and lint, and
+runs the frontend tests. It then checks Go formatting, runs `go vet`,
+`go test ./...` and the acceptance tests, verifies dependency licenses and
+NOTICE, scans tracked files and reachable Git history for privacy patterns,
+checks relative documentation links, and runs the release, pre-push and
+dependency audit script self-tests. With dependencies cached, the tests use
+synthetic data and loopback services. `make dependency-audit` separately
+queries the public advisory services.
 
 ## 4. Start the demo console
 

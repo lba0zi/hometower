@@ -47,12 +47,7 @@ jobs:
           DISPATCH_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            tag="${GITHUB_REF_NAME}"
-          else
-            tag="${DISPATCH_TAG}"
-          fi
-          tag="$(bash tests/scripts/release-version.sh tag "$tag")"
+          tag="$(bash tests/scripts/release-version.sh event-tag "$GITHUB_EVENT_NAME" "$GITHUB_REF_NAME" "$DISPATCH_TAG")"
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
 
       - name: Verify the tag ref, peeled commit and ancestry
@@ -95,8 +90,8 @@ jobs:
           set -euo pipefail
           validator="$GITHUB_WORKSPACE/tests/scripts/release-version.sh"
           cd "$RUNNER_TEMP/hometower-source"
-          notes="$(HOMETOWER_VERSION_INPUT="$TAG" bash "$validator" publish "$TAG")"
-          echo "path=$PWD/$notes" >> "$GITHUB_OUTPUT"
+          notes="$(HOMETOWER_VERSION_INPUT="$TAG" bash "$validator" publish "$TAG" "$RUNNER_TEMP/hometower-release-notes.md")"
+          echo "path=$(realpath "$notes")" >> "$GITHUB_OUTPUT"
           echo "prerelease=$(bash "$validator" prerelease "$TAG")" >> "$GITHUB_OUTPUT"
           echo "legacy=$(bash "$validator" legacy "$TAG")" >> "$GITHUB_OUTPUT"
 
@@ -140,28 +135,30 @@ jobs:
             dependency-audit RELEASE_SCRIPTS="$GITHUB_WORKSPACE/tests/scripts"
 
       - name: Verify the exact set of release assets
-        id: assets
         shell: bash
         env:
           TAG: ${{ steps.release.outputs.tag }}
+          TAG_SHA: ${{ steps.verify.outputs.tag_sha }}
           PEELED_SHA: ${{ steps.verify.outputs.peeled_sha }}
         run: |
-          set -euo pipefail
-          verifier="$RUNNER_TEMP/hometower-tools/verify-release"
-          paths="$("$verifier" -dist "$RUNNER_TEMP/hometower-source/dist" -version "$TAG" -commit "$PEELED_SHA")"
-          printf "%s\n" "$paths" > "$RUNNER_TEMP/hometower-release-assets"
-          sha256sum "$RUNNER_TEMP/hometower-source/dist/SHA256SUMS" > "$RUNNER_TEMP/hometower-attested-checksums"
-          {
-            echo "paths<<HOMETOWER_ASSETS"
-            printf "%s\n" "$paths"
-            echo "HOMETOWER_ASSETS"
-          } >> "$GITHUB_OUTPUT"
+          bash tests/scripts/release-assets.sh prepare "$RUNNER_TEMP/hometower-tools/verify-release" \
+            "$RUNNER_TEMP/hometower-source/dist" "$RUNNER_TEMP/hometower-release"
 
-      - name: Attest the build provenance
+      - name: Attest the build provenance for a tag push
+        if: github.event_name == 'push'
         # actions/attest-build-provenance v4.2.2
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
-          subject-path: ${{ steps.assets.outputs.paths }}
+          subject-checksums: ${{ runner.temp }}/hometower-release/subjects.sha256
+
+      - name: Attest the selected source and dispatch workflow
+        if: github.event_name == 'workflow_dispatch'
+        # actions/attest-build-provenance v4.2.2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-checksums: ${{ runner.temp }}/hometower-release/subjects.sha256
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/hometower-release/provenance.json
 
       - name: Publish the release
         # Only a validated v* tag can reach this step: the resolve step above
@@ -205,14 +202,9 @@ jobs:
             echo "refusing to publish: ${TAG} now peels to ${effective_sha}, not the built commit ${PEELED_SHA}" >&2
             exit 1
           fi
-          # Reverify and require the exact list already sent to attestation.
-          verifier="$RUNNER_TEMP/hometower-tools/verify-release"
-          paths="$("$verifier" -dist "$RUNNER_TEMP/hometower-source/dist" -version "$TAG" -commit "$PEELED_SHA")"
-          if [ "$paths" != "$(cat "$RUNNER_TEMP/hometower-release-assets")" ]; then
-            echo "refusing to publish: the verified file list changed" >&2
-            exit 1
-          fi
-          sha256sum --check "$RUNNER_TEMP/hometower-attested-checksums"
+          # Upload only the verified files covered by the signed subjects.
+          paths="$(bash tests/scripts/release-assets.sh recheck "$RUNNER_TEMP/hometower-tools/verify-release" \
+            "$RUNNER_TEMP/hometower-source/dist" "$RUNNER_TEMP/hometower-release")"
           mapfile -t assets <<< "$paths"
           flags=()
           if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi

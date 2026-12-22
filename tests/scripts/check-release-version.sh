@@ -2,6 +2,13 @@
 set -euo pipefail
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/release-version.sh"
+(
+  cd "$(dirname "$script")/../.."
+  for released in docs/releases/*.md; do
+    tag="${released##*/}"
+    bash "$script" notes "${tag%.md}" >/dev/null
+  done
+)
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
@@ -24,6 +31,10 @@ refuses env HOMETOWER_VERSION_INPUT=../../bad bash "$script" resolve
 refuses bash "$script" tag $'v2.3.4\nextra'
 refuses bash "$script" tag v0.0.0-dev
 refuses bash "$script" tag v02.3.4
+[[ "$(bash "$script" event-tag push v2.3.4 '')" == v2.3.4 ]]
+[[ "$(bash "$script" event-tag workflow_dispatch main v2.3.4)" == v2.3.4 ]]
+[[ "$(bash "$script" event-tag workflow_dispatch v2.3.3 v2.3.4)" == v2.3.4 ]]
+refuses bash "$script" event-tag workflow_dispatch v2.3.3 ''
 refuses env HOMETOWER_VERSION_INPUT=v2.3.5 bash "$script" publish v2.3.4
 refuses env HOMETOWER_VERSION_INPUT=v2.3.4 bash "$script" publish v2.3.4
 
@@ -50,4 +61,19 @@ printf '# HomeTower v2.3.4\n' > docs/releases/v2.3.4.md
 refuses bash "$script" notes v2.3.4
 printf '# HomeTower v2.3.4\n\nCurrent notes.\n' > docs/releases/v2.3.4.md
 [[ "$(bash "$script" notes v2.3.4)" == docs/releases/v2.3.4.md ]]
-echo "release-version selftest: explicit and exact tags, ambiguous and stale tags, exact notes and prerelease passed"
+for stale in \
+  'hometower-v2.3.3-linux-amd64.tar.gz' \
+  'hometower-v2.3.4-rc.1-windows-arm64.zip' \
+  'hometower-v2.3.3-darwin-arm64' \
+  'hometower-v2.3.3-sbom.cdx.json' \
+  'make release VERSION=v2.3.3' \
+  'make release VERSION=v2.3.4+metadata' \
+  'make VERSION="v2.3.3-rc.2" release-check'; do
+  printf '# HomeTower v2.3.4\n\n%s\n' "$stale" > docs/releases/v2.3.4.md
+  refuses bash "$script" notes v2.3.4
+done
+printf '# HomeTower v2.3.4\n\nImproves [v2.3.3](v2.3.3.md).\n`make release VERSION=v2.3.4`\n' > docs/releases/v2.3.4.md
+printf '`hometower-v2.3.4-linux-amd64.tar.gz` and `hometower-v2.3.4-sbom.cdx.json`.\n' >> docs/releases/v2.3.4.md
+[[ "$(bash "$script" notes v2.3.4)" == docs/releases/v2.3.4.md ]]
+[[ "$(bash "$script" prerelease v0.1.42)" == true ]]
+echo "release-version selftest: exact tags, notes titles and artifact/build versions, historical mentions and prerelease passed"

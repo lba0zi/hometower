@@ -41,8 +41,8 @@ func checkNotice(text string, components []releasegraph.Component, legacy bool) 
 			}
 			id, expression, ok = fields[0], fields[1], true
 		}
-		expression = canonicalExpression(expression)
-		if !ok || expression == "" || expression == releasegraph.UnknownLicense {
+		license := releasegraph.ParseLicense(expression)
+		if !ok || !license.Valid() {
 			return fmt.Errorf("NOTICE row for %s has no verifiable license expression", id)
 		}
 		if listed[id] {
@@ -54,11 +54,11 @@ func checkNotice(text string, components []releasegraph.Component, legacy bool) 
 			return fmt.Errorf("NOTICE row for %s must match exactly one component", id)
 		}
 		c := matches[0]
-		if releasegraph.LicenseExempt(c) && c.License == releasegraph.UnknownLicense {
+		if releasegraph.LicenseExempt(c) && c.License.String() == releasegraph.UnknownLicense {
 			continue
 		}
-		if expression != canonicalExpression(c.License) {
-			return fmt.Errorf("NOTICE states %q for %s %s, but the dependency reports %q", expression, c.Name, c.Version, c.License)
+		if license != c.License {
+			return fmt.Errorf("NOTICE states %q for %s %s, but the dependency reports %q", license, c.Name, c.Version, c.License)
 		}
 	}
 	for _, c := range components {
@@ -67,8 +67,4 @@ func checkNotice(text string, components []releasegraph.Component, legacy bool) 
 		}
 	}
 	return nil
-}
-
-func canonicalExpression(expression string) string {
-	return strings.Join(strings.Fields(strings.NewReplacer("(", " ( ", ")", " ) ").Replace(expression)), " ")
 }

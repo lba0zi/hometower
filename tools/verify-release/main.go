@@ -12,7 +12,7 @@ import (
 func main() {
 	dir := flag.String("dist", "dist", "release artifact directory")
 	version := flag.String("version", "", "expected version with leading v")
-	commit := flag.String("commit", "", "expected vcs.revision in every binary")
+	commit := flag.String("commit", "", "expected full Git SHA in vcs.revision and the displayed Commit")
 	flag.Parse()
 	paths, err := releaseverify.Verify(*dir, *version, *commit)
 	if err != nil {

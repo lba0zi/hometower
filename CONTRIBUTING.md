@@ -9,7 +9,12 @@ changes.
 - Go 1.26 or newer. CI uses Go 1.27.5.
 - Node.js 22.13 or newer on the Node 22 line, or Node.js 24 or newer. The frontend uses pnpm 12.11.2, pinned in `web/package.json`.
 - Use a current Corepack if you use it to install the pinned pnpm version.
-- GNU make, Bash and GNU tar for release packaging
+- GNU make and Bash 4 or newer for the repository scripts. The Bash 3.2
+  bundled with macOS lacks associative arrays used by the privacy scan.
+- GNU tar, GNU `date` and `sha256sum` from GNU coreutils, and `gzip` for release
+  packaging. The release recipe uses `/bin/bash`. Use a Linux environment to
+  match CI's packaging toolchain. The workflow and release asset self-test
+  also use `jq`.
 
 Clone the repository and run `make build` once to fetch the frontend
 dependencies.
@@ -21,12 +26,12 @@ Use the Makefile targets, locally and in CI, instead of ad hoc commands:
 | Target | What it does |
 | --- | --- |
 | `make build` | Builds the web console and compiles `bin/hometowerd` and `bin/hometower-mcp` |
-| `make test` | Go formatting, vet and tests, frontend i18n, typecheck, lint, unit and component tests, production build, acceptance, licenses, privacy and documentation links |
+| `make test` | Frontend production build, i18n, typecheck, lint and tests, then Go formatting, vet, Go and acceptance tests, licenses and NOTICE, tracked and history privacy scans with self-test, documentation links, and release, pre-push and advisory script self-tests |
 | `make pre-push` | Runs Go race tests and vet for all six release targets |
 | `make coverage` | Checks core Go package statement coverage against `tests/coverage-baseline.tsv` and writes a text report and coverage profile to `tests/.tmp/` |
 | `make dependency-audit` | Checks the Go package graph for each release platform and the full frontend lockfile for known advisories |
 | `make release` | Builds six archives, the CycloneDX SBOM and checksums in `dist/` |
-| `make release-check` | Verifies the exact asset set, SBOM, notices and checksums, plus the format, architecture, command and version of all 12 binaries. Runs a demo smoke test on Linux amd64 |
+| `make release-check` | Verifies the exact asset set, SBOM, notices and checksums, plus the format, architecture, command, version, VCS revision and displayed commit of all 12 binaries. Runs a demo smoke test on Linux amd64 |
 | `make demo` | Starts the demo console on a loopback address |
 | `make clean` | Removes build and temporary output |
 
@@ -35,6 +40,9 @@ Helpers: `make fmt`, `make web-install`,
 
 `make demo` and `make test` must never require a real home
 network, a private key or an external AI account.
+
+Linux CI runs the full Makefile checks. Native macOS and Windows CI runs
+`go vet ./...`, `go test ./...` and a Go build of both commands.
 
 On Linux, run `make pre-push` directly or opt in to the checked-in hook
 with `git config --local core.hooksPath .githooks`. That Git setting is
@@ -56,7 +64,9 @@ gate on the tagged source before attestation and publication.
 
 `make build` and `make release` take an explicit `VERSION=vMAJOR.MINOR.PATCH`
 with an optional prerelease suffix. With no override they use the release tag
-pointing at HEAD, or `v0.0.0-dev` if there is no exact tag. If several release
+pointing at HEAD, or `v0.0.0-dev` if there is no exact tag. The entire
+`v0.1.x` series is published as prerelease, along with versions that carry an
+explicit prerelease suffix. If several release
 tags point at HEAD, specify the intended version. Archive names and the
 `stage` field in `--version` use the leading `v`. The binary's semantic
 version and SBOM component version omit it.
@@ -74,14 +84,19 @@ personal names or email addresses are outside its coverage.
 
 Publishing requires a version tag on the exact checked-out commit. Put the
 notes in `docs/releases/<tag>.md` and start with `# HomeTower <tag>`, optionally
-followed by ` — <title>`, then write the release notes below it. The workflow
+followed by ` — <title>`. Use that tag in concrete artifact names and
+`VERSION=...` examples. Earlier versions can appear in the changelog and
+upgrade history. The workflow
 uses the validator from its own revision, builds the tagged source, verifies
 ancestry on `main`, and rechecks the remote tag before publishing. The two
-historical preview tags use their original notes, source and lockfiles with
-the same artifact and advisory gates.
+historical preview tags use their original source and lockfiles with the
+same artifact and advisory gates. For the original v0.1.0 notes, publication
+renders the artifact and build examples with the v0.1.0 tag. Manual
+publication attests the workflow revision and the selected source ref, tag
+object and peeled commit together with the verified assets.
 
 `make licenses` builds the web console first. The tools use Vite's emitted
-module inventory and the six Go package graphs to determine required
+module and CSS import inventory and the six Go package graphs to determine required
 dependencies. Write each NOTICE dependency row as
 `ecosystem package version | SPDX expression`, with four leading spaces.
 Build-only entries are included in the SBOM inventory with excluded scope.

@@ -139,8 +139,9 @@ scan_username() {
 # Use the same rules for committed trees and complete commit messages. No
 # matched text, user-controlled filename or ref name is written to a log.
 scan_history() {
-  local repo="$1" shallow commits commit message status identities refs oid type ref tag
+  local repo="$1" shallow commits commit message status identities refs oid type ref tag target
   local -a result
+  local -A seen_tags=()
   local pattern="$addresses|$private_ten|$private_172|$personal|$notes"
   local rule
   for rule in "${KEY_MARKERS[@]}" "${TOKEN_PATTERNS[@]}"; do
@@ -190,12 +191,18 @@ scan_history() {
     if grep -Eq "$pattern" <<< "$ref"; then
       report "object $oid has a privacy or credential pattern in a ref name"
     fi
-    if [ "$type" = tag ]; then
+    while [ "$type" = tag ] && [[ ! ${seen_tags[$oid]+seen} ]]; do
+      seen_tags["$oid"]=1
       tag="$("${git_repo[@]}" cat-file tag "$oid" 2>/dev/null)" || return 2
       if grep -Eq "$pattern" <<< "$tag"; then
         report "tag object $oid has a privacy or credential pattern in its annotation or tagger metadata"
       fi
-    fi
+      # Follow the immediate target instead of peeling past inner annotations.
+      target="${tag%%$'\n'*}"
+      [[ "$target" =~ ^object\ ([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 2
+      oid="${BASH_REMATCH[1]}"
+      type="$("${git_repo[@]}" cat-file -t "$oid" 2>/dev/null)" || return 2
+    done
   done <<< "$refs"
 }
 
@@ -247,6 +254,24 @@ history_selftest() (
   grep -q 'history is shallow' "$log"
 )
 
+nested_tag_selftest() (
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  local repo="$SELFTEST_TMP/nested" log="$SELFTEST_TMP/nested.log" fake="$1" inner status=0
+  git init -q --template= "$repo"
+  cd "$repo"
+  git -c user.name=Fixture -c user.email=fixture@example.com commit -qm clean --allow-empty
+  git -c user.name=Fixture -c user.email=fixture@example.com tag -am "synthetic annotation $fake" inner
+  inner="$(git rev-parse refs/tags/inner)"
+  git -c user.name=Fixture -c user.email=fixture@example.com -c advice.nestedTag=false tag -am clean outer inner
+  git tag alias refs/tags/outer
+  git tag -d inner >/dev/null
+  bash "$ROOT/tests/scripts/privacy-scan.sh" --history . >"$log" 2>&1 || status=$?
+  test "$status" -eq 1
+  test "$(grep -Fc "tag object $inner has a privacy or credential pattern in its annotation or tagger metadata" "$log")" -eq 1
+  grep -q '1 violation(s) found' "$log"
+  ! grep -Fq "$fake" "$log"
+)
+
 selftest() {
   SELFTEST_TMP="$(mktemp -d)"
   trap 'rm -rf "$SELFTEST_TMP"' EXIT
@@ -287,7 +312,8 @@ selftest() {
   done
   violations=0
   history_selftest "$fake_github_token"
-  echo "privacy-scan selftest: history checks passed (text, filenames, identities, refs, annotated tags, redaction and shallow checkout)"
+  nested_tag_selftest "$fake_github_token"
+  echo "privacy-scan selftest: history checks passed (text, filenames, identities, refs, nested tags, relative paths, redaction and shallow checkout)"
   echo "privacy-scan selftest: ok (address, path, key and token rules all fired)"
 }
 
@@ -296,11 +322,11 @@ if [ "${1:-}" = "--selftest" ]; then
   exit 0
 fi
 
-cd "$ROOT"
 violations=0
 if [ "${1:-}" = "--history" ]; then
   scan_history "${2:-$ROOT}" || { echo "privacy-scan: could not scan complete Git history" >&2; exit 2; }
 else
+  cd "$ROOT"
   scan_tree . tracked
   scan_username . tracked
 fi

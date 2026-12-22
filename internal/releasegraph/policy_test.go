@@ -54,7 +54,7 @@ func TestLicenseExclusionsRequireExplicitScopeAndRole(t *testing.T) {
 		{"required", "not-installed", false},
 		{"required", "not-linked", false},
 	} {
-		c := Component{Name: "fixture", Scope: tc.scope, Role: tc.role, License: UnknownLicense}
+		c := Component{Name: "fixture", Scope: tc.scope, Role: tc.role}
 		if err := CheckLicenses([]Component{c}); (err == nil) != tc.ok {
 			t.Errorf("CheckLicenses(%s, %s) = %v, want success %v", tc.scope, tc.role, err, tc.ok)
 		}
