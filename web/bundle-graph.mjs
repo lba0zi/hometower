@@ -32,6 +32,12 @@ export default function bundleGraph() {
         }
         if (file.isEntry && file.facadeModuleId) starts.add(file.facadeModuleId);
         for (const [id, info] of Object.entries(file.modules)) {
+          // Vite emits browser code from virtual modules as well as from
+          // resolved files. The CommonJS helper is bundled in Vite's toolchain.
+          if (info.renderedLength && (id.startsWith("\0vite/") || id === "\0commonjsHelpers.js")) {
+            owners.set(id, "node_modules/vite/package.json");
+            continue;
+          }
           const source = id.split("?")[0];
           if (!isAbsolute(source) || !fromPackage(source)) continue;
           if (info.renderedLength || /\.css$/.test(source)) owners.set(id, path(source));

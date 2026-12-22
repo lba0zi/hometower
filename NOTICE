@@ -37,16 +37,16 @@ packages emitted by the frontend build.
     go github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause
 
 The web console bundles the following runtime packages, pinned by
-web/pnpm-lock.yaml.
+web/pnpm-lock.yaml. Vite contributes browser-side helpers generated at build time.
 
     npm react 19.3.1 | MIT
     npm react-dom 19.3.1 | MIT
     npm scheduler 0.28.0 | MIT
+    npm vite 6.4.6 | MIT
 
 The following packages are used for frontend builds or tests.
 
     npm typescript 5.9.3 | Apache-2.0
-    npm vite 6.4.6 | MIT
     npm @vitejs/plugin-react 4.7.0 | MIT
     npm @types/react 19.3.0 | MIT
     npm @types/react-dom 19.3.0 | MIT

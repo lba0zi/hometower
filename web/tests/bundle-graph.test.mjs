@@ -39,6 +39,10 @@ test("production output records directly imported optional and development packa
   assert.doesNotMatch(code, /unused fixture/);
   const optional = "node_modules/optional/index.js";
   const testing = "node_modules/testing/index.js";
+  const vite = "node_modules/vite/package.json";
   const manifest = JSON.parse(await readFile(join(root, "node_modules/.hometower-bundle-graph.json"), "utf8"));
-  assert.deepEqual(manifest, { modules: { [optional]: [testing], [testing]: [] }, roots: [optional, testing] });
+  assert.deepEqual(manifest, {
+    modules: { [vite]: [], [optional]: [testing], [testing]: [] },
+    roots: [optional, testing, vite],
+  });
 });
