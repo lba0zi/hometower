@@ -492,8 +492,31 @@ func TestReleaseMatrixCoversAllPlatforms(t *testing.T) {
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 		findReleaseTarball(t, root, version)
 	}
-	if _, err := releaseverify.Verify(dist, version, expectedReleaseCommit(t, root)); err != nil {
+	paths, err := releaseverify.Verify(dist, version, expectedReleaseCommit(t, root))
+	if err != nil {
 		t.Fatal(err)
+	}
+	// Exercise the notes validator with the verifier's actual upload list.
+	// Substitute a publishable tag even for a development build.
+	const tag = "v2.3.4-rc.1"
+	var notes strings.Builder
+	fmt.Fprintf(&notes, "# HomeTower %s\n\n", tag)
+	for _, path := range paths {
+		name := strings.Replace(filepath.Base(path), version, tag, 1)
+		fmt.Fprintf(&notes, "[%s](/releases/download/%s/%s)\n", name, tag, name)
+	}
+	dir := t.TempDir()
+	releases := filepath.Join(dir, "docs", "releases")
+	if err := os.MkdirAll(releases, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(releases, tag+".md"), []byte(notes.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.Join(root, "tests/scripts/release-version.sh"), "notes", tag)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("release notes rejected verified assets: %v (%s)", err, out)
 	}
 }
 

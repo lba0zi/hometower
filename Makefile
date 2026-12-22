@@ -136,6 +136,7 @@ privacy-scan:
 
 check-release-version:
 	bash tests/scripts/check-release-version.sh
+	bash tests/scripts/check-tagged-privacy.sh
 
 .PHONY: check-release-assets check-pre-push check-audit-wrapper
 check-release-assets:
@@ -149,6 +150,7 @@ check-audit-wrapper:
 
 doc-links:
 	bash tests/scripts/check-doc-links.sh
+	bash tests/scripts/check-quickstart.sh
 
 pre-public-check:
 	bash tests/scripts/pre-public-check.sh

@@ -123,11 +123,8 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          set -euo pipefail
-          source="$RUNNER_TEMP/hometower-source"
-          make -C "$source" test pre-public-check VERSION="$TAG"
-          bash tests/scripts/privacy-scan.sh --history "$source"
+          LEGACY: ${{ steps.notes.outputs.legacy }}
+        run: bash tests/scripts/check-tagged-source.sh "$RUNNER_TEMP/hometower-source" "$TAG" "$LEGACY"
 
       - name: Recheck dependency advisories on the tagged source for every release target
         run: |

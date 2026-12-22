@@ -19,7 +19,19 @@ validate_notes() {
   local tag="$1" notes="$2" heading='' line remainder match
   # Capture the entire concrete version, including unsupported suffixes.
   local concrete='v[0-9]+[.][0-9]+[.][0-9]+[0-9A-Za-z]*([.+_-][0-9A-Za-z-]+)*'
-  local asset="hometower-($concrete)-((linux|darwin|windows)-(amd64|arm64)|sbom[.]cdx[.]json)"
+  # Match the whole candidate before checking membership. A platform prefix
+  # alone cannot distinguish a directory, a wrong extension or a stale file.
+  local asset='[[:alnum:]_+-]*(hometower-v?[0-9]|SHA256SUMS)[[:alnum:].+_%-]*'
+  local download='/releases/download/([[:alnum:].+_%/-]*)'
+  local arch os dir file path
+  local -A files=([SHA256SUMS]=1 ["hometower-$tag-sbom.cdx.json"]=1) dirs=()
+  for arch in amd64 arm64; do
+    for os in linux darwin windows; do
+      dir="hometower-$tag-$os-$arch"
+      dirs[$dir]=1
+      if [[ "$os" == windows ]]; then files[$dir.zip]=1; else files[$dir.tar.gz]=1; fi
+    done
+  done
   local assignment="(^|[^[:alnum:]_])VERSION[[:blank:]]*=[[:blank:]]*[\"']?($concrete)"
   IFS= read -r heading < "$notes" || true
   case "${heading%$'\r'}" in
@@ -31,10 +43,23 @@ validate_notes() {
   fi
   while IFS= read -r line || [[ -n "$line" ]]; do
     remainder="$line"
-    while [[ "$remainder" =~ $asset ]]; do
-      [[ "${BASH_REMATCH[1]}" == "$tag" ]] ||
-        fail "release notes asset ${BASH_REMATCH[0]} must identify $tag"
+    while [[ "$remainder" =~ $download ]]; do
       match="${BASH_REMATCH[0]}"
+      path="${BASH_REMATCH[1]}"
+      file="${path##*/}"
+      # Other projects may also be linked from an upgrade guide.
+      if [[ "${remainder%%"$match"*}" == */[Hh]ome[Tt]ower || "$file" == hometower-* || "$file" == SHA256SUMS* ]]; then
+        [[ -n "$file" && "$path" == "$tag/$file" && -n "${files[$file]:-}" ]] ||
+          fail "release notes download must reference a published asset of $tag"
+      fi
+      remainder="${remainder#*"$match"}"
+    done
+    remainder="$line"
+    while [[ "$remainder" =~ $asset ]]; do
+      match="${BASH_REMATCH[0]}"
+      file="${match%.}"
+      [[ -n "${files[$file]:-}" || -n "${dirs[$file]:-}" ]] ||
+        fail "release notes reference an unknown asset or directory for $tag"
       remainder="${remainder#*"$match"}"
     done
     while [[ "$line" =~ $assignment ]]; do

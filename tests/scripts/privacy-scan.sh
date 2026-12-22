@@ -82,6 +82,7 @@ files() {
 scan_tree() {
   local root="$1"
   while IFS= read -r -d '' file; do
+    if [ "${2:-}" = tracked ]; then file="./$file"; fi
     [ -f "$file" ] && [ ! -L "$file" ] || continue
     grep -Iq . "$file" 2>/dev/null || continue
     if grep -Eq "$addresses|$private_ten|$private_172" "$file"; then
@@ -126,6 +127,7 @@ scan_username() {
     fi
   done
   while IFS= read -r -d '' file; do
+    if [ "${2:-}" = tracked ]; then file="./$file"; fi
     [ -f "$file" ] && [ ! -L "$file" ] || continue
     grep -Iq . "$file" 2>/dev/null || continue
     # The Go module placeholder path is the single documented exception.
@@ -323,9 +325,11 @@ if [ "${1:-}" = "--selftest" ]; then
 fi
 
 violations=0
-if [ "${1:-}" = "--history" ]; then
+if [[ "${1:-}" == --history || "${1:-}" == --release ]]; then
   scan_history "${2:-$ROOT}" || { echo "privacy-scan: could not scan complete Git history" >&2; exit 2; }
-else
+fi
+if [[ "${1:-}" != --history ]]; then
+  if [[ "${1:-}" == --release ]]; then ROOT="${2:?missing release tree}"; fi
   cd "$ROOT"
   scan_tree . tracked
   scan_username . tracked

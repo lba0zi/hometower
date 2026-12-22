@@ -43,14 +43,16 @@ frontend package the console bundles:
 
     go version        # 1.26.0 or newer
     node --version    # 22.13 or newer on Node 22, or Node 24 or newer
-    pnpm --version    # 12.11.2, pinned in web/package.json
+    (cd web && pnpm --version)  # 12.11.2, pinned in web/package.json
+    jq --version      # required by make test
     make --version
     bash --version    # 4 or newer for the repository checks
 
-Use GNU make. Release packaging also uses GNU tar, GNU `date` and
-`sha256sum`. On macOS, use a newer Bash for the repository scripts. The
-full Makefile checks run on Linux in CI, while native macOS and Windows CI
-runs Go vet, tests and builds.
+Run these commands from the repository root. Use GNU make and install
+`jq` for the release checks in `make test`. Release packaging also uses
+GNU tar, GNU `date` and `sha256sum`. On macOS, use a newer Bash for the
+repository scripts. The full Makefile checks run on Linux in CI, while
+native macOS and Windows CI runs Go vet, tests and builds.
 
 ## 2. Build
 

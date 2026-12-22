@@ -6,6 +6,8 @@ source="$1"
 tool_dir="$2"
 tag="$3"
 legacy="$4"
+# Check the source before executing any target from the tag.
+bash "$trusted/tests/scripts/privacy-scan.sh" --release "$source"
 mkdir -p "$tool_dir"
 go build -o "$tool_dir/" ./tools/gen-sbom ./tools/make-zip ./tools/verify-release
 settings=()

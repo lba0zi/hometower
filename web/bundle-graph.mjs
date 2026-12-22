@@ -18,11 +18,14 @@ export default function bundleGraph() {
       const imports = result.messages.filter(({ type, plugin, parent }) =>
         type === "dependency" && plugin === "postcss-import" && parent);
       const sources = new Set();
+      const comments = [];
       css.walk((node) => {
         const file = node.source?.input.file;
-        if (file && node.type !== "comment") sources.add(sourcePath(file));
+        if (!file) return;
+        if (node.type === "comment") comments.push([sourcePath(file), node.toString()]);
+        else sources.add(sourcePath(file));
       });
-      styles.set(id, { imports, sources });
+      styles.set(id, { imports, sources, comments });
     },
   };
   return {
@@ -64,10 +67,17 @@ export default function bundleGraph() {
       const owners = new Map();
       const starts = new Set(entries);
       const cssEdges = new Map();
+      const css = Object.values(bundle).filter((file) =>
+        file.type === "asset" && file.fileName.endsWith(".css")).map((file) => file.source);
       for (const id of renderedStyles) {
-        const { imports, sources } = styles.get(id);
+        const { imports, sources, comments } = styles.get(id);
+        // Minification removes ordinary comments but can preserve license
+        // notices. Check the output instead of guessing from their spelling.
+        for (const [file, comment] of comments) {
+          if (css.some((output) => output.includes(comment))) sources.add(file);
+        }
         const entry = sourcePath(id);
-        if (fromPackage(entry)) owners.set(id, path(entry));
+        if (sources.has(entry) && fromPackage(entry)) owners.set(id, path(entry));
         // Namespace inlined sources by the stylesheet being compiled. The
         // same file can also occur as a separate Rollup module.
         const key = (file) => file === entry ? id : `\0css-import:${id}\0${file}`;
@@ -101,7 +111,10 @@ export default function bundleGraph() {
           }
           const source = sourcePath(id);
           if (!fromPackage(source)) continue;
-          if (info.renderedLength || /\.css$/.test(source)) owners.set(id, path(source));
+          // A CSS import may survive as a zero-byte side-effect module.
+          // Its sources and import edges were handled above. Nonempty JS
+          // (including CSS module exports) is itself a contribution.
+          if (info.renderedLength) owners.set(id, path(source));
         }
       }
       const deps = (id) => {

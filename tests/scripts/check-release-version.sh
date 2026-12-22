@@ -66,6 +66,16 @@ for stale in \
   'hometower-v2.3.4-rc.1-windows-arm64.zip' \
   'hometower-v2.3.3-darwin-arm64' \
   'hometower-v2.3.3-sbom.cdx.json' \
+  'bad-hometower-v2.3.4-windows-arm64.zip' \
+  'hometower-v2.3.4-windows-arm64.tar.gz' \
+  'hometower-v2.3.3-freebsd-amd64.tar.gz' \
+  'hometower-v2.3.4-linux-riscv64.tar.gz' \
+  'hometower-v2.3.4-darwin-arm64.zip' \
+  'hometower-v2.3.4-sbom.cdx.json.bak' \
+  '[Download](https://github.com/example/hometower/releases/download/v2.3.3/SHA256SUMS)' \
+  '/releases/download/v2.3.3/hometower-v2.3.4-windows-arm64.zip' \
+  '/releases/download/v2.3.4/hometower-v2.3.4-linux-arm64' \
+  '/hometower/releases/download/v2.3.4/unknown.zip' \
   'make release VERSION=v2.3.3' \
   'make release VERSION=v2.3.4+metadata' \
   'make VERSION="v2.3.3-rc.2" release-check'; do
@@ -74,6 +84,9 @@ for stale in \
 done
 printf '# HomeTower v2.3.4\n\nImproves [v2.3.3](v2.3.3.md).\n`make release VERSION=v2.3.4`\n' > docs/releases/v2.3.4.md
 printf '`hometower-v2.3.4-linux-amd64.tar.gz` and `hometower-v2.3.4-sbom.cdx.json`.\n' >> docs/releases/v2.3.4.md
+[[ "$(bash "$script" notes v2.3.4)" == docs/releases/v2.3.4.md ]]
+printf 'cd hometower-v2.3.4-linux-amd64/\ncd .\\hometower-v2.3.4-windows-arm64\n' >> docs/releases/v2.3.4.md
+printf '[Checksums](https://github.com/example/hometower/releases/download/v2.3.4/SHA256SUMS)\n' >> docs/releases/v2.3.4.md
 [[ "$(bash "$script" notes v2.3.4)" == docs/releases/v2.3.4.md ]]
 [[ "$(bash "$script" prerelease v0.1.42)" == true ]]
 echo "release-version selftest: exact tags, notes titles and artifact/build versions, historical mentions and prerelease passed"
