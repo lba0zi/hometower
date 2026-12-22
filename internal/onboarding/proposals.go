@@ -128,6 +128,7 @@ func (m *Manager) ApproveProposal(id, aliasOverride, usernameOverride string) (d
 	family, protocol := platformForLead(hint)
 	device, err := m.buildDevice(AddRequest{
 		Alias:    alias,
+		Group:    lead.Group,
 		Address:  lead.Address,
 		Port:     lead.Port,
 		Username: username,

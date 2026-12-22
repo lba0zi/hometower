@@ -71,6 +71,9 @@ const (
 	// ResultDeniedInvalidArgument means an onboarding argument was refused,
 	// for example a privileged username.
 	ResultDeniedInvalidArgument ResultCode = "denied_invalid_argument"
+	// ResultDeniedDevicePaused means the device access was paused by the
+	// operator; the binding stays intact but no call may run.
+	ResultDeniedDevicePaused ResultCode = "denied_device_paused"
 )
 
 // AuditEvent is a redacted record of one call.

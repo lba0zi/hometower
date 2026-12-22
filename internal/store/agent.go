@@ -159,13 +159,14 @@ func (s *Store) SaveGrant(grant domain.AgentGrant) error {
 	if err != nil {
 		return fmt.Errorf("store: encode grant actions: %w", err)
 	}
-	_, err = s.db.Exec(`INSERT INTO grants (client_id, device_id, actions, revoked, policy_version, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?)
+	_, err = s.db.Exec(`INSERT INTO grants (client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(client_id, device_id) DO UPDATE SET
 			actions = excluded.actions, revoked = excluded.revoked,
-			policy_version = excluded.policy_version, updated_at = excluded.updated_at`,
+			policy_version = excluded.policy_version, updated_at = excluded.updated_at,
+			revoked_at = excluded.revoked_at`,
 		grant.ClientID, grant.DeviceID, string(actions), boolToInt(grant.Revoked),
-		grant.PolicyVersion, formatTime(grant.UpdatedAt))
+		grant.PolicyVersion, formatTime(grant.UpdatedAt), formatTime(grant.RevokedAt))
 	if err != nil {
 		return fmt.Errorf("store: save grant: %w", err)
 	}
@@ -180,7 +181,7 @@ func actionNames(actions []domain.Action) []string {
 	return out
 }
 
-const grantColumns = `client_id, device_id, actions, revoked, policy_version, updated_at`
+const grantColumns = `client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at`
 
 // Grant returns one authorization record.
 func (s *Store) Grant(clientID, deviceID string) (domain.AgentGrant, error) {
@@ -223,9 +224,10 @@ func scanGrant(row scanner) (domain.AgentGrant, error) {
 		actions   string
 		revoked   int
 		updatedAt string
+		revokedAt string
 	)
 	if err := row.Scan(&grant.ClientID, &grant.DeviceID, &actions, &revoked,
-		&grant.PolicyVersion, &updatedAt); err != nil {
+		&grant.PolicyVersion, &updatedAt, &revokedAt); err != nil {
 		return domain.AgentGrant{}, err
 	}
 	names := []string{}
@@ -238,6 +240,7 @@ func scanGrant(row scanner) (domain.AgentGrant, error) {
 	}
 	grant.Revoked = revoked != 0
 	grant.UpdatedAt = parseTime(updatedAt)
+	grant.RevokedAt = parseTime(revokedAt)
 	return grant, nil
 }
 

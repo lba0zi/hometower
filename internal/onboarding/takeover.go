@@ -75,10 +75,11 @@ func (m *Manager) networkTimeout() time.Duration { return m.timeout }
 
 // ProbeResult is what a probe observed. An observation is never a binding.
 type ProbeResult struct {
-	Device      domain.OnboardDevice `json:"device"`
-	Algorithm   string               `json:"algorithm"`
-	Fingerprint string               `json:"fingerprint"`
-	ObservedAt  time.Time            `json:"observedAt"`
+	Device      domain.OnboardDevice     `json:"device"`
+	Algorithm   string                   `json:"algorithm"`
+	Fingerprint string                   `json:"fingerprint"`
+	ObservedAt  time.Time                `json:"observedAt"`
+	Failure     *domain.OperationFailure `json:"failure,omitempty"`
 }
 
 // Probe contacts the device, records the presented host key and returns it
@@ -94,9 +95,19 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 		return ProbeResult{}, err
 	}
 	if err := m.requireKeyring(); err != nil {
+		failure := classifyConnectFailure("reachability", device, err, false)
+		device = m.present(device)
+		device.LastFailure = failure
+		_ = m.save(device)
 		m.audit("device_probe", &device, domain.AuditDecisionBlocked, domain.ResultError,
 			"probe refused: no usable secure keyring")
-		return ProbeResult{Device: device}, err
+		return ProbeResult{Device: m.present(device), Failure: failure}, err
+	}
+	if device.Paused {
+		failure := newFailure("reachability", "device_paused", "Access to this device is paused; no probe was sent.", device, true)
+		m.audit("device_probe", &device, domain.AuditDecisionBlocked, domain.ResultError,
+			"probe refused: access to this device is paused")
+		return ProbeResult{Device: m.present(device), Failure: failure}, ErrDevicePaused
 	}
 	switch device.Adoption {
 	case domain.AdoptionRevoked, domain.AdoptionUnsupported:
@@ -129,15 +140,18 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 	}
 	if probeErr != nil {
 		device.Reachability = domain.ReachabilityOffline
+		failure := classifyConnectFailure("reachability", device, probeErr, false)
+		device.LastFailure = failure
 		_ = m.save(device)
 		m.audit("device_probe", &device, domain.AuditDecisionFailed, domain.ResultError, "the device did not answer the probe")
-		return ProbeResult{Device: device}, probeErr
+		return ProbeResult{Device: m.present(device), Failure: failure}, probeErr
 	}
 
 	device.ObservedAlgorithm = algorithm
 	device.ObservedFingerprint = fingerprint
 	device.ObservedAt = m.clock()
-	if device.Reachability == domain.ReachabilityUnknown {
+	device.LastFailure = nil
+	if device.Reachability == domain.ReachabilityUnknown || device.Reachability == domain.ReachabilityOffline {
 		device.Reachability = domain.ReachabilityOnline
 	}
 	if err := m.save(device); err != nil {
@@ -145,10 +159,10 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 	}
 	if auditErr := m.audit("device_probe", &device, domain.AuditDecisionAutoAllowed, domain.ResultOK,
 		"host key observed; the operator must confirm it out of band"); auditErr != nil {
-		return ProbeResult{Device: device, Algorithm: algorithm, Fingerprint: fingerprint, ObservedAt: device.ObservedAt}, auditErr
+		return ProbeResult{Device: m.present(device), Algorithm: algorithm, Fingerprint: fingerprint, ObservedAt: device.ObservedAt}, auditErr
 	}
 	return ProbeResult{
-		Device:      device,
+		Device:      m.present(device),
 		Algorithm:   algorithm,
 		Fingerprint: fingerprint,
 		ObservedAt:  device.ObservedAt,
@@ -173,6 +187,9 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 		m.audit("host_key_confirm", &device, domain.AuditDecisionBlocked, domain.ResultError,
 			"confirmation refused: no usable secure keyring")
 		return Wizard{}, err
+	}
+	if device.Paused {
+		return Wizard{}, ErrDevicePaused
 	}
 	switch device.Adoption {
 	case domain.AdoptionRevoked, domain.AdoptionUnsupported:
@@ -241,10 +258,11 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 		}
 	}
 
+	device.LastFailure = nil
 	if err := m.save(device); err != nil {
 		return Wizard{}, err
 	}
-	wizard, wizardErr := wizardFor(device)
+	wizard, wizardErr := m.wizardForDeviceLocked(device)
 	if wizardErr != nil {
 		return Wizard{}, wizardErr
 	}
@@ -257,10 +275,11 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 
 // VerifyResult is the outcome of a read-only connection.
 type VerifyResult struct {
-	Device          domain.OnboardDevice `json:"device"`
-	Online          bool                 `json:"online"`
-	HostKeyMismatch *HostKeyDiff         `json:"hostKeyMismatch,omitempty"`
-	Message         string               `json:"message,omitempty"`
+	Device          domain.OnboardDevice     `json:"device"`
+	Online          bool                     `json:"online"`
+	HostKeyMismatch *HostKeyDiff             `json:"hostKeyMismatch,omitempty"`
+	Message         string                   `json:"message,omitempty"`
+	Failure         *domain.OperationFailure `json:"failure,omitempty"`
 }
 
 // Verify performs the read-only takeover verification of a pairable device.
@@ -286,36 +305,59 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 	if reconnect {
 		action = "device_reconnect"
 	}
+	if device.Paused {
+		failure := newFailure("connection", "device_paused", "Access to this device is paused; no connection was attempted.", device, true)
+		m.audit(action, &device, domain.AuditDecisionBlocked, domain.ResultDeniedDevicePaused,
+			"connection refused: access to this device is paused")
+		return VerifyResult{Device: m.present(device), Failure: failure}, ErrDevicePaused
+	}
 	if err := m.requireKeyring(); err != nil {
+		failure := classifyConnectFailure("connection", device, err, false)
 		m.audit(action, &device, domain.AuditDecisionBlocked, domain.ResultError,
 			"connection refused: no usable secure keyring")
-		return VerifyResult{Device: device}, err
+		return VerifyResult{Device: m.present(device), Failure: failure}, err
 	}
 	switch device.Adoption {
 	case domain.AdoptionRevoked:
 		m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultDeniedDeviceNotManaged,
 			"connection refused: the device was revoked")
-		return VerifyResult{Device: device}, fmt.Errorf("%w: the device was revoked", ErrInvalidState)
+		return VerifyResult{Device: m.present(device)}, fmt.Errorf("%w: the device was revoked", ErrInvalidState)
 	case domain.AdoptionUnsupported:
-		return VerifyResult{Device: device}, fmt.Errorf("%w: the device is marked unsupported", ErrInvalidState)
+		return VerifyResult{Device: m.present(device)}, fmt.Errorf("%w: the device is marked unsupported", ErrInvalidState)
 	case domain.AdoptionPendingVerify:
-		return VerifyResult{Device: device}, fmt.Errorf("%w: the host key is not confirmed", ErrInvalidState)
+		return VerifyResult{Device: m.present(device)}, fmt.Errorf("%w: the host key is not confirmed", ErrInvalidState)
 	}
 	if reconnect && device.Adoption != domain.AdoptionManaged {
-		return VerifyResult{Device: device}, fmt.Errorf("%w: only a managed device can be reconnected", ErrInvalidState)
+		return VerifyResult{Device: m.present(device)}, fmt.Errorf("%w: only a managed device can be reconnected", ErrInvalidState)
 	}
 	if !device.Bound() {
-		return VerifyResult{Device: device}, ErrNotBound
+		return VerifyResult{Device: m.present(device)}, ErrNotBound
 	}
 	if m.emergencyStopActive() {
+		failure := newFailure("connection", "emergency_stop", "The emergency stop is engaged; the connection was refused.", device, true)
 		m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 			"connection refused: the emergency stop is engaged")
-		return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+		return VerifyResult{Device: m.present(device), Failure: failure}, ErrEmergencyStopEngaged
 	}
 
 	protocol := deviceProtocol(device)
 	dialCtx, cancel := context.WithTimeout(ctx, m.networkTimeout())
 	defer cancel()
+	failVerify := func(stage, message string, cause error, commandPhase bool) (VerifyResult, error) {
+		failure := classifyConnectFailure(stage, device, cause, commandPhase)
+		device.LastFailure = failure
+		switch failure.Code {
+		case "ssh_key_rejected", "account_permission_insufficient", "probe_command_failed":
+			// The port answered and reached authentication or the remote
+			// command phase, so reachability succeeded even though the
+			// credential or account permission check failed.
+			device.Reachability = domain.ReachabilityOnline
+		case "host_key_mismatch":
+			device.Reachability = domain.ReachabilityOnline
+		}
+		_ = m.save(device)
+		return VerifyResult{Device: m.present(device), Message: message, Failure: failure}, cause
+	}
 
 	var out []byte
 	if isADBProtocol(protocol) {
@@ -323,7 +365,7 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 		if err != nil {
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultError,
 				"the device credential could not be read from the secure keyring")
-			return VerifyResult{Device: device}, err
+			return failVerify("connection", "", err, false)
 		}
 		expected := adbclient.HostKey{Algorithm: device.HostKeyAlgorithm, Fingerprint: device.HostKeyFingerprint}
 		cfg := adbclient.Config{
@@ -348,7 +390,7 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 			if m.emergencyStopActive() {
 				m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 					"the emergency stop aborted the ADB verification")
-				return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+				return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 			}
 			var mismatch *adbclient.MismatchError
 			if errors.As(err, &mismatch) {
@@ -357,43 +399,41 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 					mismatch.Presented.Algorithm, mismatch.Presented.Fingerprint)
 			}
 			device.Reachability = domain.ReachabilityOffline
-			_ = m.save(device)
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultDeniedDeviceOffline,
 				"the device could not be reached; the binding and the credential were kept")
-			return VerifyResult{Device: device, Message: "the device could not be reached"}, err
+			return failVerify("connection", "the device could not be reached", err, false)
 		}
 		defer conn.Close()
 		if m.emergencyStopActive() {
 			m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 				"the emergency stop engaged before the ADB probe dispatch")
-			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+			return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 		}
 		out, err = conn.RunLimited(dialCtx, executor.AndroidProbeCommand, 64*1024)
 		if err != nil {
 			if m.emergencyStopActive() {
 				m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 					"the emergency stop aborted the ADB verification before it could be confirmed")
-				return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+				return failVerify("connection", "", ErrEmergencyStopEngaged, true)
 			}
 			device.Reachability = domain.ReachabilityOffline
-			_ = m.save(device)
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultError,
 				"the read-only probe command failed")
-			return VerifyResult{Device: device, Message: "the read-only probe failed"}, err
+			return failVerify("connection", "the read-only probe failed", err, true)
 		}
 	} else {
 		signer, err := m.signer(ctx, device)
 		if err != nil {
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultError,
 				"the device credential could not be read from the secure keyring")
-			return VerifyResult{Device: device}, err
+			return failVerify("credentials", "", err, false)
 		}
 
 		expected := sshclient.HostKey{Algorithm: device.HostKeyAlgorithm, Fingerprint: device.HostKeyFingerprint}
 		if m.emergencyStopActive() {
 			m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 				"connection refused before the SSH dispatch: the emergency stop is engaged")
-			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+			return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 		}
 		conn, err := sshclient.Dial(dialCtx, sshclient.Config{
 			Address:  device.Address,
@@ -407,7 +447,7 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 			if m.emergencyStopActive() {
 				m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 					"the emergency stop aborted the SSH verification")
-				return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+				return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 			}
 			var mismatch *sshclient.MismatchError
 			if errors.As(err, &mismatch) {
@@ -418,30 +458,28 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 					mismatch.Presented.Algorithm, mismatch.Presented.Fingerprint)
 			}
 			device.Reachability = domain.ReachabilityOffline
-			_ = m.save(device)
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultDeniedDeviceOffline,
 				"the device could not be reached; the binding and the credential were kept")
-			return VerifyResult{Device: device, Message: "the device could not be reached"}, err
+			return failVerify("connection", "the device could not be reached", err, false)
 		}
 		defer conn.Close()
 
 		if m.emergencyStopActive() {
 			m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 				"the emergency stop engaged before the SSH probe dispatch")
-			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+			return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 		}
 		out, err = conn.Run(dialCtx, probeCommandFor(device), nil)
 		if err != nil {
 			if m.emergencyStopActive() {
 				m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 					"the emergency stop aborted the SSH verification before it could be confirmed")
-				return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+				return failVerify("connection", "", ErrEmergencyStopEngaged, true)
 			}
 			device.Reachability = domain.ReachabilityOffline
-			_ = m.save(device)
 			m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultError,
 				"the read-only probe command failed")
-			return VerifyResult{Device: device, Message: "the read-only probe failed"}, err
+			return failVerify("connection", "the read-only probe failed", err, true)
 		}
 	}
 
@@ -451,15 +489,16 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 	if m.emergencyStopActive() {
 		m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 			"verification aborted by the emergency stop; the device was not marked managed")
-		return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+		return failVerify("connection", "", ErrEmergencyStopEngaged, false)
 	}
 	if err := ctx.Err(); err != nil {
 		m.audit(action, &device, domain.AuditDecisionFailed, domain.ResultError,
 			"verification was cancelled before the managed state was saved")
-		return VerifyResult{Device: device}, err
+		return failVerify("connection", "", err, false)
 	}
 	device.Adoption = domain.AdoptionManaged
 	device.Reachability = domain.ReachabilityOnline
+	device.LastFailure = nil
 	device.LastSeen = m.clock()
 	if isADBProtocol(protocol) {
 		if platform := androidPlatform(out); platform != "" {
@@ -486,9 +525,9 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 	}
 	if auditErr := m.audit(action, &device, domain.AuditDecisionAutoAllowed, domain.ResultOK,
 		"read-only verification succeeded against the pinned host key"); auditErr != nil {
-		return VerifyResult{Device: device, Online: true, Message: "read-only verification succeeded"}, auditErr
+		return VerifyResult{Device: m.present(device), Online: true, Message: "read-only verification succeeded"}, auditErr
 	}
-	return VerifyResult{Device: device, Online: true, Message: "read-only verification succeeded"}, nil
+	return VerifyResult{Device: m.present(device), Online: true, Message: "read-only verification succeeded"}, nil
 }
 
 // hostKeyMismatch records a refused connection and returns the structured
@@ -500,9 +539,14 @@ func (m *Manager) hostKeyMismatch(action string, device *domain.OnboardDevice, e
 		PresentedAlgorithm:   presentedAlgorithm,
 		PresentedFingerprint: presentedFingerprint,
 	}
+	failure := newFailure("fingerprint", "host_key_mismatch",
+		"The device presented a different host key; the connection was aborted and the binding was kept.", *device, true)
+	device.LastFailure = failure
+	device.Reachability = domain.ReachabilityOnline
+	_ = m.save(*device)
 	m.audit(action, device, domain.AuditDecisionBlocked, domain.ResultError,
 		"host key mismatch: the connection was aborted and the binding was kept")
-	return VerifyResult{Device: *device, HostKeyMismatch: &diff},
+	return VerifyResult{Device: m.present(*device), HostKeyMismatch: &diff, Failure: failure},
 		&HostKeyMismatchError{Diff: diff}
 }
 

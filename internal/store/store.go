@@ -35,7 +35,7 @@ import (
 const FileName = "hometower.db"
 
 // SchemaVersion is the schema version this build expects.
-const SchemaVersion = 7
+const SchemaVersion = 8
 
 // ErrNotFound is returned when a record does not exist.
 var ErrNotFound = errors.New("store: record not found")
@@ -227,7 +227,7 @@ const deviceColumns = `id, code, alias, address, port, username, platform, adopt
 	observed_algorithm, observed_fingerprint, observed_at,
 	key_ref, public_key, key_comment, unsupported_reason,
 	remote_cleanup_pending, source, created_at, updated_at, last_seen, cleanup_note,
-	cleanup_verification, os_family, protocol`
+	cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure`
 
 // SaveDevice inserts or replaces one device.
 func (s *Store) SaveDevice(device domain.OnboardDevice) error {
@@ -245,8 +245,8 @@ func (s *Store) SaveDevice(device domain.OnboardDevice) error {
 		observed_algorithm, observed_fingerprint, observed_at,
 		key_ref, public_key, key_comment, unsupported_reason,
 		remote_cleanup_pending, source, created_at, updated_at, last_seen, cleanup_note,
-		cleanup_verification, os_family, protocol
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		code = excluded.code, alias = excluded.alias, address = excluded.address,
 		port = excluded.port, username = excluded.username, platform = excluded.platform,
@@ -263,7 +263,9 @@ func (s *Store) SaveDevice(device domain.OnboardDevice) error {
 		source = excluded.source, updated_at = excluded.updated_at, last_seen = excluded.last_seen,
 		cleanup_note = excluded.cleanup_note,
 		cleanup_verification = excluded.cleanup_verification,
-		os_family = excluded.os_family, protocol = excluded.protocol`,
+		os_family = excluded.os_family, protocol = excluded.protocol,
+		group_name = excluded.group_name, paused = excluded.paused, paused_at = excluded.paused_at,
+		last_failure = excluded.last_failure`,
 		device.ID, device.Code, device.Alias, device.Address, device.Port, device.Username,
 		device.Platform, string(device.Adoption), string(device.Reachability),
 		device.HostKeyAlgorithm, device.HostKeyFingerprint, formatTime(device.HostKeyConfirmedAt),
@@ -272,7 +274,8 @@ func (s *Store) SaveDevice(device domain.OnboardDevice) error {
 		boolToInt(device.RemoteCleanupPending), device.Source,
 		formatTime(device.CreatedAt), formatTime(device.UpdatedAt), formatTime(device.LastSeen),
 		device.CleanupNote, string(device.CleanupVerification),
-		deviceOSFamily(device), deviceProtocol(device))
+		deviceOSFamily(device), deviceProtocol(device), device.Group,
+		boolToInt(device.Paused), formatTime(device.PausedAt), encodeFailure(device.LastFailure))
 	if err != nil {
 		return fmt.Errorf("store: save device: %w", err)
 	}
@@ -338,6 +341,9 @@ func scanDevice(row scanner) (domain.OnboardDevice, error) {
 		remoteCleanupPending           int
 		cleanupVerification            string
 		osFamily, protocol             string
+		paused                         int
+		pausedAt                       string
+		lastFailure                    string
 	)
 	err := row.Scan(
 		&device.ID, &device.Code, &device.Alias, &device.Address, &device.Port, &device.Username,
@@ -346,7 +352,7 @@ func scanDevice(row scanner) (domain.OnboardDevice, error) {
 		&device.ObservedAlgorithm, &device.ObservedFingerprint, &observedAt,
 		&device.KeyRef, &device.PublicKey, &device.KeyComment, &device.UnsupportedReason,
 		&remoteCleanupPending, &device.Source, &createdAt, &updatedAt, &lastSeen, &device.CleanupNote,
-		&cleanupVerification, &osFamily, &protocol)
+		&cleanupVerification, &osFamily, &protocol, &device.Group, &paused, &pausedAt, &lastFailure)
 	if err != nil {
 		return domain.OnboardDevice{}, err
 	}
@@ -361,7 +367,32 @@ func scanDevice(row scanner) (domain.OnboardDevice, error) {
 	device.CleanupVerification = domain.CleanupVerification(cleanupVerification)
 	device.OSFamily = domain.OSFamily(osFamily)
 	device.Protocol = domain.DeviceProtocol(protocol)
+	device.Paused = paused != 0
+	device.PausedAt = parseTime(pausedAt)
+	device.LastFailure = decodeFailure(lastFailure)
 	return device, nil
+}
+
+func encodeFailure(failure *domain.OperationFailure) string {
+	if failure == nil {
+		return ""
+	}
+	encoded, err := json.Marshal(failure)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func decodeFailure(raw string) *domain.OperationFailure {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var failure domain.OperationFailure
+	if err := json.Unmarshal([]byte(raw), &failure); err != nil || failure.Code == "" {
+		return nil
+	}
+	return &failure
 }
 
 // deviceOSFamily returns the family to persist. A device written by an older
@@ -396,10 +427,19 @@ func (s *Store) SaveLead(lead domain.DiscoveryLead) error {
 	if err != nil {
 		return fmt.Errorf("store: encode lead sources: %w", err)
 	}
+	evidence, err := marshalStrings(lead.Evidence)
+	if err != nil {
+		return fmt.Errorf("store: encode lead evidence: %w", err)
+	}
+	lastDiscovered := lead.LastDiscoveredAt
+	if lastDiscovered.IsZero() {
+		lastDiscovered = lead.DiscoveredAt
+	}
 	_, err = s.db.Exec(`INSERT INTO leads
 		(id, device_name, hostname, address, port, service_type, source, vendor, mac_prefix,
-		 device_kind, os_hint, protocol_hint, services, sources, state, note, discovered_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 device_kind, os_hint, protocol_hint, services, sources, state, note, discovered_at,
+		 alias, group_name, kind_override, os_override, evidence, last_discovered_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			device_name = excluded.device_name, hostname = excluded.hostname,
 			address = excluded.address, port = excluded.port,
@@ -407,10 +447,15 @@ func (s *Store) SaveLead(lead domain.DiscoveryLead) error {
 			vendor = excluded.vendor, mac_prefix = excluded.mac_prefix,
 			device_kind = excluded.device_kind, os_hint = excluded.os_hint,
 			protocol_hint = excluded.protocol_hint, services = excluded.services,
-			sources = excluded.sources, state = excluded.state, note = excluded.note`,
+			sources = excluded.sources, state = excluded.state, note = excluded.note,
+			discovered_at = excluded.discovered_at,
+			alias = excluded.alias, group_name = excluded.group_name,
+			kind_override = excluded.kind_override, os_override = excluded.os_override,
+			evidence = excluded.evidence, last_discovered_at = excluded.last_discovered_at`,
 		lead.ID, lead.DeviceName, lead.Hostname, lead.Address, lead.Port, lead.ServiceType, lead.Source,
 		lead.Vendor, lead.MACPrefix, lead.DeviceKind, string(lead.OSHint), string(lead.ProtocolHint),
-		services, sources, string(lead.State), lead.Note, formatTime(lead.DiscoveredAt))
+		services, sources, string(lead.State), lead.Note, formatTime(lastDiscovered),
+		lead.Alias, lead.Group, lead.KindOverride, string(lead.OSOverride), evidence, formatTime(lastDiscovered))
 	if err != nil {
 		return fmt.Errorf("store: save lead: %w", err)
 	}
@@ -422,8 +467,9 @@ func (s *Store) Leads() ([]domain.DiscoveryLead, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.Query(`SELECT id, device_name, hostname, address, port, service_type, source,
-		vendor, mac_prefix, device_kind, os_hint, protocol_hint, services, sources, state, note, discovered_at
-		FROM leads ORDER BY discovered_at DESC, id`)
+		vendor, mac_prefix, device_kind, os_hint, protocol_hint, services, sources, state, note, discovered_at,
+		alias, group_name, kind_override, os_override, evidence, last_discovered_at
+		FROM leads ORDER BY last_discovered_at DESC, discovered_at DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: list leads: %w", err)
 	}
@@ -431,25 +477,35 @@ func (s *Store) Leads() ([]domain.DiscoveryLead, error) {
 	leads := make([]domain.DiscoveryLead, 0, 8)
 	for rows.Next() {
 		var (
-			lead         domain.DiscoveryLead
-			osHint       string
-			protocolHint string
-			services     string
-			sources      string
-			state        string
-			discoveredAt string
+			lead             domain.DiscoveryLead
+			osHint           string
+			osOverride       string
+			protocolHint     string
+			services         string
+			sources          string
+			evidence         string
+			state            string
+			discoveredAt     string
+			lastDiscoveredAt string
 		)
 		if err := rows.Scan(&lead.ID, &lead.DeviceName, &lead.Hostname, &lead.Address, &lead.Port,
 			&lead.ServiceType, &lead.Source, &lead.Vendor, &lead.MACPrefix, &lead.DeviceKind,
-			&osHint, &protocolHint, &services, &sources, &state, &lead.Note, &discoveredAt); err != nil {
+			&osHint, &protocolHint, &services, &sources, &state, &lead.Note, &discoveredAt,
+			&lead.Alias, &lead.Group, &lead.KindOverride, &osOverride, &evidence, &lastDiscoveredAt); err != nil {
 			return nil, fmt.Errorf("store: scan lead: %w", err)
 		}
 		lead.OSHint = domain.OSFamily(osHint)
+		lead.OSOverride = domain.OSFamily(osOverride)
 		lead.ProtocolHint = domain.DeviceProtocol(protocolHint)
 		lead.Services = unmarshalStrings(services)
 		lead.Sources = unmarshalStrings(sources)
+		lead.Evidence = unmarshalStrings(evidence)
 		lead.State = domain.LeadState(state)
 		lead.DiscoveredAt = parseTime(discoveredAt)
+		lead.LastDiscoveredAt = parseTime(lastDiscoveredAt)
+		if lead.LastDiscoveredAt.IsZero() {
+			lead.LastDiscoveredAt = lead.DiscoveredAt
+		}
 		// The randomized flag is derived reliably from the stored OUI prefix,
 		// so older ledgers need no schema migration.
 		lead.RandomizedMAC = discovery.IsRandomizedMAC(lead.MACPrefix)

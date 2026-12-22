@@ -26,6 +26,13 @@ func (s *Server) wireControlCoordination() {
 func (s *Server) localRoutes() {
 	s.mux.HandleFunc("GET /api/local/devices", s.localDevices)
 	s.mux.HandleFunc("POST /api/local/devices", s.localAddDevice)
+	s.mux.HandleFunc("GET /api/local/devices/{id}", s.localDeviceDetail)
+	s.mux.HandleFunc("PATCH /api/local/devices/{id}", s.localDeviceMetadata)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/metadata", s.localDeviceMetadata)
+	s.mux.HandleFunc("DELETE /api/local/devices/{id}", s.localRemoveDevice)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/pause", s.localPauseDevice)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/resume", s.localResumeDevice)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/retest", s.localReconnect)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/address", s.localUpdateAddress)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/unsupported", s.localUnsupported)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/probe", s.localProbe)
@@ -44,6 +51,8 @@ func (s *Server) localRoutes() {
 
 	s.mux.HandleFunc("GET /api/local/leads", s.localLeads)
 	s.mux.HandleFunc("POST /api/local/leads/scan", s.localScan)
+	s.mux.HandleFunc("PATCH /api/local/leads/{id}", s.localLeadCorrect)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/correct", s.localLeadCorrect)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/ignore", s.localLeadIgnore)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/unsupported", s.localLeadUnsupported)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/adopt", s.localLeadAdopt)
@@ -62,7 +71,7 @@ func (s *Server) localRoutes() {
 // localStatus maps a takeover error to an HTTP status and a stable code.
 func localStatus(err error) (int, string) {
 	switch {
-	case errors.Is(err, onboarding.ErrDeviceNotFound), errors.Is(err, onboarding.ErrProposalNotFound):
+	case errors.Is(err, onboarding.ErrDeviceNotFound), errors.Is(err, onboarding.ErrProposalNotFound), errors.Is(err, onboarding.ErrLeadNotFound):
 		return http.StatusNotFound, "not_found"
 	case errors.Is(err, onboarding.ErrInvalidInput):
 		return http.StatusBadRequest, "invalid_input"
@@ -97,6 +106,10 @@ func localStatus(err error) (int, string) {
 		return http.StatusConflict, "discovery_unavailable"
 	case errors.Is(err, onboarding.ErrEmergencyStopEngaged):
 		return http.StatusConflict, "emergency_stop"
+	case errors.Is(err, onboarding.ErrDevicePaused):
+		return http.StatusConflict, "device_paused"
+	case errors.Is(err, onboarding.ErrNotRemovable):
+		return http.StatusConflict, "not_removable"
 	case errors.Is(err, onboarding.ErrInvalidState),
 		errors.Is(err, onboarding.ErrProposalNotPending),
 		errors.Is(err, onboarding.ErrNotBound),
@@ -119,6 +132,25 @@ func localStatus(err error) (int, string) {
 func (s *Server) writeLocalError(w http.ResponseWriter, err error, extra map[string]any) {
 	status, code := localStatus(err)
 	payload := map[string]any{"error": err.Error(), "code": code}
+	for key, value := range extra {
+		payload[key] = value
+	}
+	writeJSON(w, status, payload)
+}
+
+// writeFailureLocalError adds the structured onboarding failure and keeps a
+// classified, actionable failure at a conflict status instead of a generic
+// internal error.
+func (s *Server) writeFailureLocalError(w http.ResponseWriter, err error, failure *domain.OperationFailure, extra map[string]any) {
+	status, code := localStatus(err)
+	if failure != nil && status == http.StatusInternalServerError {
+		status = http.StatusConflict
+		code = failure.Code
+	}
+	payload := map[string]any{"error": err.Error(), "code": code}
+	if failure != nil {
+		payload["failure"] = failure
+	}
 	for key, value := range extra {
 		payload[key] = value
 	}
@@ -193,8 +225,94 @@ func (s *Server) localDevices(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"devices": devices})
 }
 
+func (s *Server) localDeviceDetail(w http.ResponseWriter, r *http.Request) {
+	detail, err := s.cfg.Onboarding.DeviceDetail(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+type deviceMetadataRequest struct {
+	Alias string `json:"alias"`
+	Group string `json:"group"`
+}
+
+func (s *Server) localDeviceMetadata(w http.ResponseWriter, r *http.Request) {
+	var body deviceMetadataRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	device, err := s.cfg.Onboarding.UpdateMetadata(r.PathValue("id"), body.Alias, body.Group)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
+type pauseRequest struct {
+	Reason string `json:"reason"`
+}
+
+func (s *Server) localPauseDevice(w http.ResponseWriter, r *http.Request) {
+	var body pauseRequest
+	if err := decodeOptionalBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	id := r.PathValue("id")
+	device, err := s.cfg.Onboarding.PauseAccess(id, body.Reason)
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"device": device})
+		return
+	}
+	if s.cfg.Control != nil {
+		if _, policyErr := s.cfg.Control.NoteDeviceChange(id); policyErr != nil {
+			s.writeLocalError(w, policyErr, map[string]any{"device": device})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
+func (s *Server) localResumeDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	device, err := s.cfg.Onboarding.ResumeAccess(id)
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"device": device})
+		return
+	}
+	if s.cfg.Control != nil {
+		if _, policyErr := s.cfg.Control.NoteDeviceChange(id); policyErr != nil {
+			s.writeLocalError(w, policyErr, map[string]any{"device": device})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
+func (s *Server) localRemoveDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	device, err := s.cfg.Onboarding.RemoveDevice(id)
+	if err != nil {
+		s.writeLocalError(w, err, map[string]any{"device": device})
+		return
+	}
+	if s.cfg.Control != nil {
+		if _, policyErr := s.cfg.Control.NoteDeviceChange(id); policyErr != nil {
+			s.writeLocalError(w, policyErr, map[string]any{"device": device})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device, "removed": true})
+}
+
 type addDeviceRequest struct {
 	Alias    string `json:"alias"`
+	Group    string `json:"group"`
 	Address  string `json:"address"`
 	Port     int    `json:"port"`
 	Username string `json:"username"`
@@ -211,7 +329,7 @@ func (s *Server) localAddDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	device, err := s.cfg.Onboarding.AddDevice(onboarding.AddRequest{
-		Alias: body.Alias, Address: body.Address, Port: body.Port, Username: body.Username,
+		Alias: body.Alias, Group: body.Group, Address: body.Address, Port: body.Port, Username: body.Username,
 		OSFamily: body.OSFamily, Protocol: body.Protocol,
 	})
 	if err != nil {
@@ -268,7 +386,7 @@ func (s *Server) localUnsupported(w http.ResponseWriter, r *http.Request) {
 func (s *Server) localProbe(w http.ResponseWriter, r *http.Request) {
 	result, err := s.cfg.Onboarding.Probe(r.Context(), r.PathValue("id"))
 	if err != nil {
-		s.writeLocalError(w, err, map[string]any{"probe": result})
+		s.writeFailureLocalError(w, err, result.Failure, map[string]any{"probe": result})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"probe": result})
@@ -318,7 +436,7 @@ func (s *Server) writeConnectResult(w http.ResponseWriter, result onboarding.Ver
 		if result.HostKeyMismatch != nil {
 			extra["hostKeyMismatch"] = result.HostKeyMismatch
 		}
-		s.writeLocalError(w, err, extra)
+		s.writeFailureLocalError(w, err, result.Failure, extra)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"result": result})
@@ -399,7 +517,7 @@ func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 		if result.HostKeyMismatch != nil {
 			extra["hostKeyMismatch"] = result.HostKeyMismatch
 		}
-		s.writeLocalError(w, err, extra)
+		s.writeFailureLocalError(w, err, result.Failure, extra)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"result": result})
@@ -490,6 +608,29 @@ func (s *Server) localScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"leads": leads})
+}
+
+type leadCorrectionRequest struct {
+	Alias    *string `json:"alias"`
+	Group    *string `json:"group"`
+	Kind     *string `json:"kind"`
+	OSFamily *string `json:"osFamily"`
+}
+
+func (s *Server) localLeadCorrect(w http.ResponseWriter, r *http.Request) {
+	var body leadCorrectionRequest
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
+		return
+	}
+	lead, err := s.cfg.Onboarding.CorrectLead(r.PathValue("id"), onboarding.LeadCorrection{
+		Alias: body.Alias, Group: body.Group, Kind: body.Kind, OS: body.OSFamily,
+	})
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lead": lead})
 }
 
 func (s *Server) localLeadIgnore(w http.ResponseWriter, r *http.Request) {

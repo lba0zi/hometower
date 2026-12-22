@@ -221,6 +221,25 @@ var migrations = []migration{
 			"CREATE INDEX IF NOT EXISTS idx_proposals_lead ON onboarding_proposals(lead_id)",
 		},
 	},
+	{
+		Version: 8,
+		Statements: []string{
+			// Operator display metadata and temporary pause on a device.
+			"ALTER TABLE devices ADD COLUMN group_name TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE devices ADD COLUMN paused INTEGER NOT NULL DEFAULT 0",
+			"ALTER TABLE devices ADD COLUMN paused_at TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE devices ADD COLUMN last_failure TEXT NOT NULL DEFAULT ''",
+			// Operator corrections and recognition evidence on discovery leads.
+			"ALTER TABLE leads ADD COLUMN alias TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE leads ADD COLUMN group_name TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE leads ADD COLUMN kind_override TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE leads ADD COLUMN os_override TEXT NOT NULL DEFAULT ''",
+			"ALTER TABLE leads ADD COLUMN evidence TEXT NOT NULL DEFAULT '[]'",
+			"ALTER TABLE leads ADD COLUMN last_discovered_at TEXT NOT NULL DEFAULT ''",
+			// Revocation time of a grant so the device detail can show it.
+			"ALTER TABLE grants ADD COLUMN revoked_at TEXT NOT NULL DEFAULT ''",
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

@@ -144,11 +144,21 @@ func (m *Manager) Leads() ([]domain.DiscoveryLead, error) {
 }
 
 func leadID(lead discovery.Lead) string {
-	// One lead represents one LAN address, however many sources found it.
-	// Falling back to the old composite key keeps a hostname-only lead stable.
-	key := strings.ToLower(strings.TrimSpace(lead.Address))
-	if key == "" {
-		key = strings.ToLower(lead.Source) + "|" + strings.ToLower(lead.Hostname) + "|" + lead.ServiceType + "|" + fmt.Sprint(lead.Port)
+	// Identity is deliberately conservative. Two observations that only share
+	// a name or an IP address are different leads: a DHCP reuse or two devices
+	// called "office printer" must never be merged automatically.
+	parts := []string{
+		strings.ToLower(strings.TrimSpace(lead.Address)),
+		fmt.Sprint(lead.Port),
+		strings.ToLower(strings.TrimSpace(lead.ServiceType)),
+		strings.ToLower(strings.TrimSpace(lead.Hostname)),
+		strings.ToLower(strings.TrimSpace(lead.DeviceName)),
+		strings.ToLower(strings.TrimSpace(lead.Source)),
+	}
+	key := strings.Join(parts, "|")
+	if strings.TrimSpace(lead.Address) == "" && strings.TrimSpace(lead.Hostname) == "" &&
+		strings.TrimSpace(lead.DeviceName) == "" {
+		key = strings.ToLower(lead.Source) + "|" + lead.ServiceType + "|" + fmt.Sprint(lead.Port)
 	}
 	sum := sha256.Sum256([]byte(key))
 	return "lead-" + hex.EncodeToString(sum[:])[:12]
@@ -208,9 +218,9 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 	if err != nil {
 		return nil, err
 	}
-	previous := make(map[string]domain.LeadState, len(stored))
+	previous := make(map[string]domain.DiscoveryLead, len(stored))
 	for _, lead := range stored {
-		previous[lead.ID] = lead.State
+		previous[lead.ID] = lead
 	}
 
 	now := m.clock()
@@ -223,29 +233,50 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 			continue
 		}
 		state := domain.LeadPending
-		if existing, ok := previous[id]; ok && existing != domain.LeadPending {
+		existing, existed := previous[id]
+		if existed && existing.State != domain.LeadPending {
 			// An ignored or unsupported lead is never resurrected by a scan.
-			state = existing
+			state = existing.State
 		}
 		randomized := item.RandomizedMAC || discovery.IsRandomizedMAC(item.MACPrefix)
 		lead := domain.DiscoveryLead{
-			ID:            id,
-			DeviceName:    item.DeviceName,
-			Hostname:      item.Hostname,
-			Address:       item.Address,
-			Port:          item.Port,
-			ServiceType:   item.ServiceType,
-			Source:        item.Source,
-			Vendor:        item.Vendor,
-			MACPrefix:     item.MACPrefix,
-			DeviceKind:    item.DeviceKind,
-			OSHint:        item.OSHint,
-			ProtocolHint:  item.ProtocolHint,
-			RandomizedMAC: randomized,
-			Services:      append([]string(nil), item.Services...),
-			Sources:       append([]string(nil), item.Sources...),
-			State:         state,
-			DiscoveredAt:  now,
+			ID:               id,
+			DeviceName:       item.DeviceName,
+			Hostname:         item.Hostname,
+			Address:          item.Address,
+			Port:             item.Port,
+			ServiceType:      item.ServiceType,
+			Source:           item.Source,
+			Vendor:           item.Vendor,
+			MACPrefix:        item.MACPrefix,
+			DeviceKind:       item.DeviceKind,
+			OSHint:           item.OSHint,
+			ProtocolHint:     item.ProtocolHint,
+			RandomizedMAC:    randomized,
+			Services:         append([]string(nil), item.Services...),
+			Sources:          append([]string(nil), item.Sources...),
+			Evidence:         discovery.LeadEvidence(item),
+			State:            state,
+			DiscoveredAt:     now,
+			LastDiscoveredAt: now,
+		}
+		if existed {
+			// User naming, grouping, type corrections and notes survive every
+			// refresh. Nothing in a scan may overwrite an operator decision.
+			lead.Alias = existing.Alias
+			lead.Group = existing.Group
+			lead.KindOverride = existing.KindOverride
+			lead.OSOverride = existing.OSOverride
+			lead.Note = existing.Note
+		}
+		if lead.Alias == "" && existed && existing.Alias != "" {
+			lead.Alias = existing.Alias
+		}
+		if lead.KindOverride != "" || lead.OSOverride != "" {
+			lead.Evidence = append(lead.Evidence, "operator-correction")
+		}
+		if len(lead.Evidence) == 0 {
+			lead.Evidence = []string{"source:" + strings.ToLower(strings.TrimSpace(item.Source))}
 		}
 		if err := m.store.SaveLead(lead); err != nil {
 			return nil, err
@@ -313,12 +344,22 @@ func (m *Manager) AdoptLeadWithAlias(id, username, requestedAlias string) (domai
 		ProtocolHint: lead.ProtocolHint,
 	}
 	family, protocol := platformForLead(hint)
+	if lead.OSOverride != "" && protocol == domain.ProtocolSSH.String() {
+		switch lead.OSOverride {
+		case domain.OSFamilyLinux, domain.OSFamilyMacOS, domain.OSFamilyWindows:
+			family = lead.OSOverride.String()
+		}
+	}
 	alias := strings.TrimSpace(requestedAlias)
+	if alias == "" {
+		alias = strings.TrimSpace(lead.Alias)
+	}
 	if alias == "" {
 		alias = safeLeadAlias(lead)
 	}
 	device, err := m.addLocked(AddRequest{
 		Alias:    alias,
+		Group:    lead.Group,
 		Address:  lead.Address,
 		Port:     lead.Port,
 		Username: username,

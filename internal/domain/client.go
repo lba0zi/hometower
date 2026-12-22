@@ -43,6 +43,7 @@ type AgentGrant struct {
 	DeviceID      string    `json:"deviceId"`
 	Actions       []Action  `json:"actions"`
 	Revoked       bool      `json:"revoked"`
+	RevokedAt     time.Time `json:"revokedAt,omitempty"`
 	PolicyVersion string    `json:"policyVersion"`
 	UpdatedAt     time.Time `json:"updatedAt"`
 }

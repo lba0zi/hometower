@@ -53,9 +53,23 @@ type DiscoveryLead struct {
 	RandomizedMAC bool           `json:"randomizedMac,omitempty"`
 	Services      []string       `json:"services,omitempty"`
 	Sources       []string       `json:"sources,omitempty"`
-	State         LeadState      `json:"state"`
-	Note          string         `json:"note,omitempty"`
-	DiscoveredAt  time.Time      `json:"discoveredAt"`
+	// Alias, Group, KindOverride and OSOverride are operator corrections.
+	// A scan never overwrites them, and they are empty until the operator
+	// edits the lead.
+	Alias        string   `json:"alias,omitempty"`
+	Group        string   `json:"group,omitempty"`
+	KindOverride string   `json:"kindOverride,omitempty"`
+	OSOverride   OSFamily `json:"osOverride,omitempty"`
+	// Evidence records why HomeTower assigned the trusted name, type, OS and
+	// vendor hints. It is shown in the console so an operator can disagree.
+	Evidence []string `json:"evidence,omitempty"`
+	// DiscoveredAt is kept for backward compatibility and is refreshed on
+	// every successful observation. LastDiscoveredAt is the same timestamp
+	// under its clearer name.
+	DiscoveredAt     time.Time `json:"discoveredAt"`
+	LastDiscoveredAt time.Time `json:"lastDiscoveredAt,omitempty"`
+	State            LeadState `json:"state"`
+	Note             string    `json:"note,omitempty"`
 }
 
 // CleanupVerification records how the removal of a device key from the
@@ -218,6 +232,17 @@ type OnboardDevice struct {
 
 	Adoption     AdoptionState `json:"adoption"`
 	Reachability Reachability  `json:"reachability"`
+
+	// Group is an operator chosen display group. Paused temporarily refuses
+	// new device operations and agent access without revoking the binding.
+	Group    string    `json:"group,omitempty"`
+	Paused   bool      `json:"paused"`
+	PausedAt time.Time `json:"pausedAt,omitempty"`
+
+	// CredentialStatus and LastFailure are derived presentation fields. They
+	// are never persisted in the ledger.
+	CredentialStatus CredentialStatus  `json:"credentialStatus,omitempty"`
+	LastFailure      *OperationFailure `json:"lastFailure,omitempty"`
 
 	// HostKeyAlgorithm and HostKeyFingerprint are the binding the operator
 	// confirmed. They are empty until a host key was confirmed.

@@ -390,18 +390,29 @@ func combineAuditErr(base, auditErr error) error {
 	return auditErr
 }
 
-// Devices returns every device in the ledger.
+// Devices returns every device in the ledger with derived presentation state.
 func (m *Manager) Devices() ([]domain.OnboardDevice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.store.Devices()
+	devices, err := m.store.Devices()
+	if err != nil {
+		return nil, err
+	}
+	for index := range devices {
+		devices[index] = m.present(devices[index])
+	}
+	return devices, nil
 }
 
 // Device returns one device.
 func (m *Manager) Device(id string) (domain.OnboardDevice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.load(id)
+	device, err := m.load(id)
+	if err != nil {
+		return domain.OnboardDevice{}, err
+	}
+	return m.present(device), nil
 }
 
 // AuditEvents returns the redacted audit trail.
@@ -414,6 +425,7 @@ func (m *Manager) AuditEvents(limit int) ([]domain.AuditEvent, error) {
 // AddRequest describes a manually registered device.
 type AddRequest struct {
 	Alias    string
+	Group    string
 	Address  string
 	Port     int
 	Username string
@@ -536,6 +548,7 @@ func (m *Manager) buildDevice(req AddRequest) (domain.OnboardDevice, error) {
 		ID:           id,
 		Code:         "node-" + id[len(id)-6:],
 		Alias:        alias,
+		Group:        strings.TrimSpace(req.Group),
 		Address:      address,
 		Port:         port,
 		Username:     username,
@@ -600,6 +613,7 @@ func (m *Manager) UpdateAddress(id, address string, port int) (domain.OnboardDev
 	device.ObservedFingerprint = ""
 	device.ObservedAt = time.Time{}
 	device.Reachability = domain.ReachabilityUnknown
+	device.LastFailure = nil
 	if device.Adoption != domain.AdoptionUnsupported {
 		device.Adoption = domain.AdoptionPendingVerify
 	}
@@ -653,8 +667,8 @@ func (m *Manager) MarkUnsupported(id, reason string) (domain.OnboardDevice, erro
 	return device, nil
 }
 
-// Wizard is the takeover guide shown to the operator. It never contains
-// private key material.
+// Wizard is the takeover guide and resumable step state shown to the
+// operator. It never contains private key material.
 type Wizard struct {
 	DeviceID           string   `json:"deviceId"`
 	Code               string   `json:"code"`
@@ -673,6 +687,19 @@ type Wizard struct {
 	VerifySteps        []string `json:"verifySteps"`
 	RemovalCommand     string   `json:"removalCommand"`
 	RemovalMarkerHint  string   `json:"removalMarkerHint"`
+	// Five explicitly separated onboarding steps: SSH reachability, verified
+	// fingerprint, account and key, connection verification, authorization.
+	Steps               []domain.WizardStep      `json:"steps"`
+	CurrentStep         string                   `json:"currentStep"`
+	Failure             *domain.OperationFailure `json:"failure,omitempty"`
+	SSHReachable        bool                     `json:"sshReachable"`
+	FingerprintVerified bool                     `json:"fingerprintVerified"`
+	ConnectionVerified  bool                     `json:"connectionVerified"`
+	CredentialStatus    domain.CredentialStatus  `json:"credentialStatus"`
+	AuthorizationState  string                   `json:"authorizationState"`
+	EntryModes          []string                 `json:"entryModes"`
+	ResumeAvailable     bool                     `json:"resumeAvailable"`
+	Paused              bool                     `json:"paused"`
 }
 
 // macOSSetupHint is the one platform specific step of the guide: on macOS the
@@ -681,7 +708,9 @@ type Wizard struct {
 const macOSSetupHint = "On macOS, switch Remote Login on first: System Settings -> General -> Sharing -> Remote Login. " +
 	"The restricted account below is the macOS user the Remote Login service accepts."
 
-// Wizard returns the takeover guide of a device that already has a key.
+// Wizard returns the resumable takeover state of a device. It works before
+// and after the host key is confirmed so an interrupted onboarding can resume
+// at the current step.
 func (m *Manager) Wizard(id string) (Wizard, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -690,10 +719,7 @@ func (m *Manager) Wizard(id string) (Wizard, error) {
 	if err != nil {
 		return Wizard{}, err
 	}
-	if device.PublicKey == "" {
-		return Wizard{}, fmt.Errorf("%w: no device key exists yet, confirm the host key first", ErrInvalidState)
-	}
-	return wizardFor(device)
+	return m.wizardForDeviceLocked(device)
 }
 
 // windowsSetupHint is the platform specific step of the Windows guide.

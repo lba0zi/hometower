@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/keyring"
 	"github.com/lba0zi/hometower/internal/sshclient"
 	"github.com/lba0zi/hometower/internal/sshkey"
 )
@@ -49,7 +50,11 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 		return VerifyResult{}, fmt.Errorf("%w: a one-time password is required", ErrInvalidInput)
 	}
 	if err := m.requireKeyring(); err != nil {
-		return VerifyResult{}, err
+		failure := newFailure("credentials", "keyring_unavailable", "No usable secure system keyring is available for the device key.", domain.OnboardDevice{}, true)
+		if errors.Is(err, keyring.ErrKeyringLocked) {
+			failure = newFailure("credentials", "keyring_locked", "The system keyring is locked, so the device key cannot be used.", domain.OnboardDevice{}, true)
+		}
+		return VerifyResult{Failure: failure}, err
 	}
 
 	m.mu.Lock()
@@ -57,6 +62,13 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 	if err != nil {
 		m.mu.Unlock()
 		return VerifyResult{}, err
+	}
+	if device.Paused {
+		m.mu.Unlock()
+		failure := newFailure("connection", "device_paused", "Access to this device is paused; no key installation was attempted.", device, true)
+		m.audit("device_key_install", &device, domain.AuditDecisionBlocked, domain.ResultDeniedDevicePaused,
+			"one-time password key installation refused: access to the device is paused")
+		return VerifyResult{Device: m.present(device), Failure: failure}, ErrDevicePaused
 	}
 	if deviceProtocol(device) != domain.ProtocolSSH {
 		m.mu.Unlock()
@@ -137,18 +149,35 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 				PresentedAlgorithm:   mismatch.Presented.Algorithm,
 				PresentedFingerprint: mismatch.Presented.Fingerprint,
 			}
+			failure := newFailure("fingerprint", "host_key_mismatch",
+				"The device presented a different host key; the password connection was aborted and the binding was kept.", device, true)
+			m.mu.Lock()
+			if current, loadErr := m.load(id); loadErr == nil {
+				current.LastFailure = failure
+				device = m.present(current)
+				_ = m.save(current)
+			}
+			m.mu.Unlock()
 			m.audit("device_key_install", &device, domain.AuditDecisionBlocked, domain.ResultError,
 				"host key mismatch: the one-time password connection was aborted and the binding was kept")
-			return VerifyResult{Device: device, HostKeyMismatch: &diff}, &HostKeyMismatchError{Diff: diff}
+			return VerifyResult{Device: device, HostKeyMismatch: &diff, Failure: failure}, &HostKeyMismatchError{Diff: diff}
 		}
 		if m.emergencyStopActive() || errors.Is(err, ErrEmergencyStopEngaged) {
 			m.audit("device_key_install", &device, domain.AuditDecisionDenied, domain.ResultError,
 				"one-time password key installation was aborted before any command ran: the emergency stop is engaged")
-			return VerifyResult{Device: device}, ErrEmergencyStopEngaged
+			return VerifyResult{Device: m.present(device), Failure: newFailure("connection", "emergency_stop", "The emergency stop is engaged; the installation was refused.", device, true)}, ErrEmergencyStopEngaged
 		}
+		failure := classifyConnectFailure("credentials", device, err, false)
+		m.mu.Lock()
+		if current, loadErr := m.load(id); loadErr == nil {
+			current.LastFailure = failure
+			_ = m.save(current)
+			device = m.present(current)
+		}
+		m.mu.Unlock()
 		m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
 			"one-time password key installation failed before any command ran")
-		return VerifyResult{Device: device}, fmt.Errorf("%w: the device rejected the one-time password or could not be reached", ErrInvalidInput)
+		return VerifyResult{Device: device, Failure: failure}, fmt.Errorf("%w: the device rejected the one-time password or could not be reached", ErrInvalidInput)
 	}
 	defer conn.Close()
 
@@ -307,6 +336,9 @@ func (m *Manager) recheckInstallable(id string, original domain.OnboardDevice) e
 	}
 	if current.Adoption == domain.AdoptionRevoked || current.Adoption == domain.AdoptionUnsupported {
 		return fmt.Errorf("%w: the device state changed to %s before the key could be written", ErrInvalidState, current.Adoption)
+	}
+	if current.Paused {
+		return ErrDevicePaused
 	}
 	if current.Adoption != original.Adoption {
 		return fmt.Errorf("%w: the device adoption state changed to %s before the key could be written", ErrInvalidState, current.Adoption)

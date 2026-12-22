@@ -58,6 +58,10 @@ func TestSchemaV4UpgradesAnExistingLedgerWithABackup(t *testing.T) {
 		"DROP TABLE IF EXISTS audit_probe",
 		"ALTER TABLE devices DROP COLUMN os_family",
 		"ALTER TABLE devices DROP COLUMN protocol",
+		"ALTER TABLE devices DROP COLUMN group_name",
+		"ALTER TABLE devices DROP COLUMN paused",
+		"ALTER TABLE devices DROP COLUMN paused_at",
+		"ALTER TABLE devices DROP COLUMN last_failure",
 		"ALTER TABLE leads DROP COLUMN device_name",
 		"ALTER TABLE leads DROP COLUMN vendor",
 		"ALTER TABLE leads DROP COLUMN mac_prefix",
@@ -66,6 +70,12 @@ func TestSchemaV4UpgradesAnExistingLedgerWithABackup(t *testing.T) {
 		"ALTER TABLE leads DROP COLUMN protocol_hint",
 		"ALTER TABLE leads DROP COLUMN services",
 		"ALTER TABLE leads DROP COLUMN sources",
+		"ALTER TABLE leads DROP COLUMN alias",
+		"ALTER TABLE leads DROP COLUMN group_name",
+		"ALTER TABLE leads DROP COLUMN kind_override",
+		"ALTER TABLE leads DROP COLUMN os_override",
+		"ALTER TABLE leads DROP COLUMN evidence",
+		"ALTER TABLE leads DROP COLUMN last_discovered_at",
 		"PRAGMA user_version = 3",
 	} {
 		if _, err := raw.Exec(statement); err != nil {

@@ -1,0 +1,152 @@
+{
+  "schemaVersion": "v0.2.0-m0",
+  "description": "Synthetic M0/M1 fixture. All addresses are RFC 5737 documentation addresses and all hostnames use reserved example domains; no real device or credential is represented.",
+  "clients": [
+    {
+      "role": "agent-a",
+      "displayName": "Synthetic Agent A",
+      "allowDiscoveryRead": true,
+      "allowOnboardingRequest": true,
+      "actions": ["devices_list", "device_profile", "disk_usage"]
+    },
+    {
+      "role": "agent-b",
+      "displayName": "Synthetic Agent B",
+      "allowDiscoveryRead": false,
+      "allowOnboardingRequest": false,
+      "actions": ["devices_list", "device_profile"]
+    }
+  ],
+  "leads": [
+    {
+      "role": "windows-pc",
+      "lead": {
+        "deviceName": "Studio PC",
+        "hostname": "DESKTOP-STUDIO1.example",
+        "address": "192.0.2.11",
+        "port": 22,
+        "serviceType": "_ssh._tcp.local.",
+        "source": "mdns",
+        "vendor": "Microsoft",
+        "macPrefix": "00:0D:3A",
+        "deviceKind": "computer",
+        "osHint": "windows",
+        "protocolHint": "ssh",
+        "services": ["SSH"],
+        "sources": ["mdns", "arp"]
+      },
+      "expect": {"kind": "computer", "os": "windows"}
+    },
+    {
+      "role": "linux-nas",
+      "lead": {
+        "deviceName": "Home NAS",
+        "hostname": "home-nas.example",
+        "address": "192.0.2.12",
+        "port": 22,
+        "serviceType": "_ssh._tcp.local.",
+        "source": "mdns",
+        "vendor": "Synology",
+        "macPrefix": "00:11:32",
+        "deviceKind": "server",
+        "osHint": "linux",
+        "protocolHint": "ssh",
+        "services": ["SSH", "SMB"],
+        "sources": ["mdns", "netbios", "arp"]
+      },
+      "expect": {"kind": "server", "os": "linux"}
+    },
+    {
+      "role": "router",
+      "lead": {
+        "deviceName": "Home Router",
+        "hostname": "router.example",
+        "address": "192.0.2.13",
+        "port": 0,
+        "serviceType": "_workstation._tcp.local.",
+        "source": "netbios",
+        "vendor": "TP-Link",
+        "macPrefix": "50:C7:BF",
+        "deviceKind": "network",
+        "osHint": "",
+        "services": ["Workstation", "SMB", "Router"],
+        "sources": ["netbios", "mdns"]
+      },
+      "expect": {"kind": "network", "os": ""}
+    },
+    {
+      "role": "printer",
+      "lead": {
+        "deviceName": "Office Printer",
+        "hostname": "printer.example",
+        "address": "192.0.2.14",
+        "port": 0,
+        "serviceType": "_smb._tcp.local.",
+        "source": "mdns",
+        "vendor": "Brother",
+        "macPrefix": "00:80:77",
+        "deviceKind": "network",
+        "osHint": "",
+        "services": ["Printer", "SMB", "Workstation"],
+        "sources": ["mdns", "netbios"]
+      },
+      "expect": {"kind": "network", "os": ""}
+    },
+    {
+      "role": "same-name-one",
+      "lead": {
+        "deviceName": "Shared PC",
+        "hostname": "shared-one.example",
+        "address": "192.0.2.15",
+        "port": 22,
+        "serviceType": "_ssh._tcp.local.",
+        "source": "mdns",
+        "vendor": "Dell",
+        "macPrefix": "00:14:22",
+        "deviceKind": "computer",
+        "osHint": "linux",
+        "protocolHint": "ssh",
+        "services": ["SSH"],
+        "sources": ["mdns"]
+      },
+      "expect": {"kind": "computer", "os": "linux"}
+    },
+    {
+      "role": "same-name-two",
+      "lead": {
+        "deviceName": "Shared PC",
+        "hostname": "shared-two.example",
+        "address": "192.0.2.16",
+        "port": 22,
+        "serviceType": "_ssh._tcp.local.",
+        "source": "mdns",
+        "vendor": "Dell",
+        "macPrefix": "00:14:22",
+        "deviceKind": "computer",
+        "osHint": "linux",
+        "protocolHint": "ssh",
+        "services": ["SSH"],
+        "sources": ["mdns"]
+      },
+      "expect": {"kind": "computer", "os": "linux"}
+    },
+    {
+      "role": "unknown",
+      "lead": {
+        "deviceName": "",
+        "hostname": "",
+        "address": "192.0.2.17",
+        "port": 0,
+        "serviceType": "",
+        "source": "arp",
+        "vendor": "",
+        "macPrefix": "02:00:00",
+        "deviceKind": "unknown",
+        "osHint": "",
+        "services": [],
+        "sources": ["arp"]
+      },
+      "expect": {"kind": "unknown", "os": ""}
+    }
+  ]
+}

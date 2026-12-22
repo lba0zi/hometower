@@ -525,6 +525,7 @@ func (m *Manager) RevokeGrant(clientID, deviceID string) (domain.AgentGrant, Act
 		return grant, ActionResult{}, err
 	}
 	grant.Revoked = true
+	grant.RevokedAt = now
 	grant.PolicyVersion = version
 	grant.UpdatedAt = now
 	if err := m.store.SaveGrant(grant); err != nil {
@@ -1109,6 +1110,10 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultError, domain.AuditDecisionFailed, "the device could not be read")
 	}
 	deviceCode = device.Code
+	if device.Paused {
+		return deny(domain.ResultDeniedDevicePaused, domain.AuditDecisionDenied,
+			"access to this device is paused by the operator")
+	}
 	if !device.Adoption.Executable() {
 		return deny(domain.ResultDeniedDeviceNotManaged, domain.AuditDecisionDenied,
 			"the device is not in the managed state")
@@ -1249,6 +1254,7 @@ func (m *Manager) visibleDevicesLocked(client domain.Client) ([]map[string]any, 
 			"platform":     safePlatform(device.Platform),
 			"adoption":     device.Adoption,
 			"reachability": device.Reachability,
+			"paused":       device.Paused,
 			"actions":      actionsOrEmpty(grant.Actions),
 		})
 	}
@@ -1271,6 +1277,7 @@ func (m *Manager) profileLocked(device domain.OnboardDevice, grant domain.AgentG
 		"platform":            safePlatform(device.Platform),
 		"adoption":            device.Adoption,
 		"reachability":        device.Reachability,
+		"paused":              device.Paused,
 		"actions":             actionsOrEmpty(grant.Actions),
 		"allowedMountCount":   len(devicePolicy.AllowedMounts),
 		"allowedServiceCount": len(devicePolicy.AllowedServices),
