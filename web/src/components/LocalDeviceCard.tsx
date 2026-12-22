@@ -16,6 +16,7 @@ export interface DeviceActions {
   retryCleanup: (id: string) => Promise<void>;
   declareRemoval: (id: string, note: string) => Promise<void>;
   updateAddress: (id: string, address: string, port: number) => Promise<void>;
+  details: (id: string) => Promise<void>;
 }
 
 interface LocalDeviceCardProps {
@@ -101,6 +102,12 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         {device.protocol === "adb-tcp" && (
           <span className="chip plaintext">{t("dev.adb.plaintext")}</span>
         )}
+        {(device.group ?? "") !== "" && (
+          <span className="chip brand">
+            {t("disc.group")}: {device.group}
+          </span>
+        )}
+        {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
         <span className="chip">{deviceSourceLabel(t, device.source)}</span>
       </div>
 
@@ -240,7 +247,25 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         </div>
       )}
 
+      {device.credentialStatus === "missing" && (
+        <div className="notice stop">
+          <span className="notice-dot" />
+          <div className="notice-body">
+            <span className="notice-title">{t("detail.credential.missing")}</span>
+            <span>{t("detail.credential.missingHint")}</span>
+          </div>
+        </div>
+      )}
+
       <div className="btn-row">
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          disabled={busy}
+          onClick={() => void guard(() => actions.details(device.id))}
+        >
+          {t("detail.open")}
+        </button>
         {active && (
           <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.probe(device.id))}>
             {t("ld.probe")}

@@ -6,11 +6,13 @@ import {
   approveLocalProposal,
   confirmLocalCleanup,
   confirmLocalHostKey,
+  correctLocalLead,
   createLocalClient,
   decideLocalApproval,
   fetchLocalApprovals,
   fetchLocalAudit,
   fetchLocalClients,
+  fetchLocalDeviceDetail,
   fetchLocalDevicePolicies,
   fetchLocalDevices,
   fetchLocalGrants,
@@ -22,9 +24,12 @@ import {
   installLocalKey,
   markLeadUnsupported,
   markLocalUnsupported,
+  pauseLocalDevice,
   probeLocalDevice,
   reconnectLocalDevice,
   rejectLocalProposal,
+  removeLocalDevice,
+  resumeLocalDevice,
   retryLocalCleanup,
   revokeLocalClient,
   revokeLocalDevice,
@@ -36,10 +41,12 @@ import {
   setLocalGrant,
   updateLocalAddress,
   updateLocalClientCapabilities,
+  updateLocalDeviceMetadata,
   verifyLocalDevice,
 } from "./api";
 import ApprovalCards from "./components/ApprovalCards";
 import AuditTimeline from "./components/AuditTimeline";
+import DeviceDetail from "./components/DeviceDetail";
 import Discovery from "./components/Discovery";
 import { AuditCard, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
@@ -61,6 +68,7 @@ import type {
   AgentGrant,
   Approval,
   AuditEvent,
+  DeviceDetail as DeviceDetailData,
   DevicePolicy,
   DeviceProtocol,
   DiscoveryLead,
@@ -98,6 +106,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [proposals, setProposals] = useState<OnboardingProposal[]>([]);
   const [wizard, setWizard] = useState<Wizard | null>(null);
+  const [detail, setDetail] = useState<DeviceDetailData | null>(null);
+  const detailIdRef = useRef<string>("");
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [mismatch, setMismatch] = useState<HostKeyDiff | null>(null);
   const [verifyNote, setVerifyNote] = useState<{ deviceId: string; online: boolean; message?: string } | null>(null);
@@ -112,6 +122,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [tab, setTab] = useState<Tab>("devices");
 
   const [alias, setAlias] = useState<string>("");
+  const [group, setGroup] = useState<string>("");
   const [address, setAddress] = useState<string>("");
   const [port, setPort] = useState<string>("22");
   const [username, setUsername] = useState<string>("");
@@ -192,6 +203,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
       setPolicies(nextPolicies);
       setApprovals(nextApprovals);
       setProposals(nextProposals);
+      if (detailIdRef.current !== "") {
+        try {
+          setDetail(await fetchLocalDeviceDetail(detailIdRef.current));
+        } catch {
+          detailIdRef.current = "";
+          setDetail(null);
+        }
+      }
       setSyncError("");
       setLastSync(formatClock(new Date().toISOString(), lang));
     } catch (cause) {
@@ -213,6 +232,27 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const openId = params.get("device");
+    if (openId === null || openId === "") {
+      return;
+    }
+    detailIdRef.current = openId;
+    void fetchLocalDeviceDetail(openId)
+      .then((next) => setDetail(next))
+      .catch(() => {
+        detailIdRef.current = "";
+      });
+    if (params.get("wizard") === "1") {
+      void fetchWizard(openId)
+        .then((next) => setWizard(next))
+        .catch(() => {
+          /* the wizard is optional for a deep link */
+        });
+    }
+  }, []);
 
   const pushReceipt = useCallback((result: ActionResult) => {
     setReceipts((current) => [result, ...current].slice(0, 3));
@@ -304,6 +344,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
       updateAddress: async (id, nextAddress, nextPort) => {
         await act(async () => {
           await updateLocalAddress(id, nextAddress, nextPort);
+        });
+      },
+      details: async (id) => {
+        await act(async () => {
+          detailIdRef.current = id;
+          setDetail(await fetchLocalDeviceDetail(id));
         });
       },
     }),
@@ -617,7 +663,85 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
                 await adoptLead(id, user, alias);
               })
             }
+            onCorrect={(id, correction) =>
+              act(async () => {
+                await correctLocalLead(id, correction);
+              })
+            }
           />
+
+          {detail !== null && (
+            <DeviceDetail
+              detail={detail}
+              clients={clients}
+              busy={busy}
+              onClose={() => {
+                detailIdRef.current = "";
+                setDetail(null);
+              }}
+              onWizard={(id) =>
+                act(async () => {
+                  setWizard(await fetchWizard(id));
+                })
+              }
+              onUpdateMetadata={(id, nextAlias, nextGroup) =>
+                act(async () => {
+                  await updateLocalDeviceMetadata(id, nextAlias, nextGroup);
+                })
+              }
+              onPause={(id, reason) =>
+                act(async () => {
+                  await pauseLocalDevice(id, reason);
+                })
+              }
+              onResume={(id) =>
+                act(async () => {
+                  await resumeLocalDevice(id);
+                })
+              }
+              onRetest={(id) =>
+                act(async () => {
+                  const result = await reconnectLocalDevice(id);
+                  setVerifyNote({ deviceId: id, online: result.online, message: result.message });
+                })
+              }
+              onRevoke={(id) =>
+                act(async () => {
+                  const result = await revokeLocalDevice(id);
+                  const device = devices.find((item) => item.id === id);
+                  setRevokeReceipt({ alias: device?.alias ?? id, result });
+                })
+              }
+              onRemove={(id) =>
+                act(async () => {
+                  await removeLocalDevice(id);
+                  detailIdRef.current = "";
+                  setDetail(null);
+                })
+              }
+              onRetryCleanup={(id) =>
+                act(async () => {
+                  const result = await retryLocalCleanup(id);
+                  const device = devices.find((item) => item.id === id);
+                  setRevokeReceipt({ alias: device?.alias ?? id, result });
+                })
+              }
+              onDeclareRemoval={(id, note) =>
+                act(async () => {
+                  const result = await confirmLocalCleanup(id, note);
+                  const device = devices.find((item) => item.id === id);
+                  setRevokeReceipt({ alias: device?.alias ?? id, result });
+                })
+              }
+              onRevokeGrant={(clientId, deviceId) =>
+                act(async () => {
+                  const response = await revokeLocalGrant(clientId, deviceId);
+                  pushReceipt(response.result);
+                })
+              }
+              onOpenVault={() => setTab("vault")}
+            />
+          )}
 
           <article className="card">
             <div className="card-head">
@@ -631,6 +755,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
               <label className="field">
                 <span>{t("reg.alias")}</span>
                 <input className="input" value={alias} onChange={(event) => setAlias(event.target.value)} />
+              </label>
+              <label className="field">
+                <span>{t("disc.group")}</span>
+                <input className="input" value={group} onChange={(event) => setGroup(event.target.value)} />
               </label>
               <label className="field">
                 <span>{t("reg.address")}</span>
@@ -702,9 +830,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
                         nextUsername,
                         osFamily,
                         nextProtocol,
+                        group.trim(),
                       );
                     });
                     setAlias("");
+                    setGroup("");
                     setAddress("");
                     setUsername("");
                   })

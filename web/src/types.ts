@@ -130,10 +130,34 @@ export interface Session {
 /* M1: real takeover mode                                              */
 /* ------------------------------------------------------------------ */
 
+export type CredentialStatus =
+  | "none"
+  | "stored"
+  | "missing"
+  | "revoked"
+  | "keyring_locked"
+  | "keyring_unavailable";
+
+export interface OperationFailure {
+  code: string;
+  stage: string;
+  message: string;
+  nextStep: string;
+  outcome: string;
+  retryable: boolean;
+}
+
+export interface WizardStep {
+  key: string;
+  status: "pending" | "current" | "done" | "blocked" | string;
+  detail?: string;
+}
+
 export interface OnboardDevice {
   id: string;
   code: string;
   alias: string;
+  group?: string;
   address: string;
   port: number;
   username: string;
@@ -144,6 +168,10 @@ export interface OnboardDevice {
   protocol: DeviceProtocol;
   adoption: AdoptionState;
   reachability: Reachability;
+  paused?: boolean;
+  pausedAt?: string;
+  credentialStatus?: CredentialStatus;
+  lastFailure?: OperationFailure;
   hostKeyAlgorithm?: string;
   hostKeyFingerprint?: string;
   hostKeyConfirmedAt?: string;
@@ -186,6 +214,17 @@ export interface Wizard {
   verifySteps: string[];
   removalCommand: string;
   removalMarkerHint: string;
+  steps?: WizardStep[];
+  currentStep?: string;
+  failure?: OperationFailure;
+  sshReachable?: boolean;
+  fingerprintVerified?: boolean;
+  connectionVerified?: boolean;
+  credentialStatus?: CredentialStatus;
+  authorizationState?: "none" | "authorized" | string;
+  entryModes?: string[];
+  resumeAvailable?: boolean;
+  paused?: boolean;
 }
 
 export interface ProbeResult {
@@ -193,6 +232,7 @@ export interface ProbeResult {
   algorithm: string;
   fingerprint: string;
   observedAt: string;
+  failure?: OperationFailure;
 }
 
 export interface HostKeyDiff {
@@ -207,6 +247,16 @@ export interface VerifyResult {
   online: boolean;
   hostKeyMismatch?: HostKeyDiff;
   message?: string;
+  failure?: OperationFailure;
+}
+
+export interface DeviceDetail {
+  device: OnboardDevice;
+  wizard: Wizard;
+  grants: AgentGrant[];
+  events: AuditEvent[];
+  authorizationState: string;
+  credentialStatus: CredentialStatus;
 }
 
 export interface RevokeResult {
@@ -262,6 +312,7 @@ export interface AgentGrant {
   deviceId: string;
   actions: Action[];
   revoked: boolean;
+  revokedAt?: string;
   policyVersion: string;
   updatedAt: string;
 }
@@ -304,9 +355,15 @@ export interface DiscoveryLead {
   protocolHint?: DeviceProtocol | "";
   services?: string[];
   sources?: string[];
+  alias?: string;
+  group?: string;
+  kindOverride?: string;
+  osOverride?: OSFamily | "";
+  evidence?: string[];
   state: string;
   note?: string;
   discoveredAt: string;
+  lastDiscoveredAt?: string;
 }
 
 export interface LocalStatus {

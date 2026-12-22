@@ -93,6 +93,25 @@ projector network ADB endpoint were ever used.
 | Cross compilation | Verified | `CGO_ENABLED=0` vet/build of `./cmd/hometowerd` and `./cmd/hometower-mcp` for `windows/amd64`, `windows/arm64`, `darwin/arm64` and `darwin/amd64`; `go test` and protocol/mock suites run on Linux |
 | Real Android hardware | Not verified | No Android phone, Android TV, projector, `adbd`, pairing dialogue or real wireless debugging endpoint was ever used; `adb-tls` and `adb-tcp` are verified against isolated loopback ADB mock servers only |
 
+## Verified in v0.2.0 M0 and M1 (2026-12-22)
+
+Everything here was verified on Linux against loopback mocks, synthetic
+documentation addresses and an in-memory keyring. No real LAN scan, real home
+device, real credential or deployed service was used.
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Baseline and synthetic fixture | Verified | Work started exactly at `v0.1.2` / `d81a658`; `testdata/v0.2.0-fixtures.json` covers Windows PC, Linux NAS, router, printer, two same-name devices, unknown and two client roles |
+| Discovery naming and corrections | Verified | Alias, group, type/OS override, recognition evidence and last discovered time survive rescans; manual additions keep their naming; see `docs/v0.2.0-m0.md` |
+| No name/IP auto-merge | Verified | Same-name different-address and same-address different-name observations stay separate leads |
+| Printer/router classification | Verified | Unit and fixture assertions keep network appliances off the Windows OS hint |
+| Resumable five-step wizard | Verified | Wizard works before and after confirmation, exposes five steps, failure guidance and manual/Agent entry modes |
+| Failure handling | Verified | Unreachable port, rejected device key, missing credential, host key change and permission classification return stable codes and platform-specific next steps; an unverified device is never `managed` |
+| Device detail and controls | Verified | Detail returns credential status, grants, history, pause/resume, retest, revoke and safe removal; paused devices refuse local and agent calls with `denied_device_paused` |
+| Schema version 8 | Verified | A real version 7 ledger upgrades with backup and keeps old data while the new fields round trip |
+| Frontend ten locales | Verified | 55 new keys added to all ten locales; i18n check, TypeScript, ESLint, Vite build and web tests pass; key pages exercised with synthetic data in headless Firefox |
+| Real hardware and network | Not verified | All device discovery, SSH and UI checks are synthetic or loopback only |
+
 ## Verified in M3 (2026-12-18)
 
 | Area | Status | Notes |

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DiscoveryLead } from "../types";
+import type { DiscoveryLead, OSFamily } from "../types";
 import { osFamilyLabel, useLang, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { formatStamp } from "../format";
@@ -14,6 +14,10 @@ interface DiscoveryProps {
   onIgnore: (id: string) => Promise<void>;
   onUnsupported: (id: string, reason: string) => Promise<void>;
   onAdopt: (id: string, username: string, alias: string) => Promise<void>;
+  onCorrect: (
+    id: string,
+    correction: { alias?: string; group?: string; kind?: string; osFamily?: string },
+  ) => Promise<void>;
 }
 
 type LeadFilter = "all" | "identified" | "connectable";
@@ -152,11 +156,14 @@ function matchesSearch(lead: DiscoveryLead, query: string): boolean {
     return true;
   }
   const haystack = [
+    lead.alias ?? "",
     lead.deviceName ?? "",
     lead.hostname ?? "",
     lead.vendor ?? "",
+    lead.group ?? "",
     lead.address ?? "",
     lead.macPrefix ?? "",
+    ...(lead.evidence ?? []),
     ...leadServices(lead),
   ]
     .join(" ")
@@ -216,6 +223,7 @@ export default function Discovery({
   onIgnore,
   onUnsupported,
   onAdopt,
+  onCorrect,
 }: DiscoveryProps) {
   const t = useT();
   const lang = useLang();
@@ -226,6 +234,31 @@ export default function Discovery({
   const [hideRandomized, setHideRandomized] = useState<boolean>(false);
   const [query, setQuery] = useState<string>("");
   const [expanded, setExpanded] = useState<boolean>(false);
+  const [groupFilter, setGroupFilter] = useState<string>("");
+  const [editingId, setEditingId] = useState<string>("");
+  const [editAlias, setEditAlias] = useState<string>("");
+  const [editGroup, setEditGroup] = useState<string>("");
+  const [editKind, setEditKind] = useState<string>("");
+  const [editOS, setEditOS] = useState<string>("");
+
+  const groups = useMemo(() => {
+    const seen: string[] = [];
+    for (const lead of leads) {
+      const group = (lead.group ?? "").trim();
+      if (group !== "" && !seen.includes(group)) {
+        seen.push(group);
+      }
+    }
+    return seen.sort((a, b) => a.localeCompare(b));
+  }, [leads]);
+
+  const openEditor = (lead: DiscoveryLead) => {
+    setEditingId(lead.id);
+    setEditAlias(lead.alias ?? "");
+    setEditGroup(lead.group ?? "");
+    setEditKind(lead.kindOverride ?? lead.deviceKind ?? "");
+    setEditOS(lead.osOverride ?? lead.osHint ?? "");
+  };
 
   const sorted = useMemo(
     () => [...leads].sort(compareDiscoveryLeads),
@@ -256,9 +289,12 @@ export default function Discovery({
         if (hideRandomized && isRandomizedLead(lead)) {
           return false;
         }
+        if (groupFilter !== "" && (lead.group ?? "").trim() !== groupFilter) {
+          return false;
+        }
         return matchesSearch(lead, normalizedQuery);
       }),
-    [sorted, filter, hideRandomized, normalizedQuery],
+    [sorted, filter, hideRandomized, groupFilter, normalizedQuery],
   );
   const visible = expanded ? filtered : filtered.slice(0, PAGE_SIZE);
 
@@ -396,6 +432,24 @@ export default function Discovery({
                   setExpanded(false);
                 }}
               />
+              {groups.length > 0 && (
+                <select
+                  className="select discovery-group-filter"
+                  value={groupFilter}
+                  aria-label={t("disc.group")}
+                  onChange={(event) => {
+                    setGroupFilter(event.target.value);
+                    setExpanded(false);
+                  }}
+                >
+                  <option value="">{t("disc.group.all")}</option>
+                  {groups.map((group) => (
+                    <option key={group} value={group}>
+                      {group}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 
@@ -405,22 +459,30 @@ export default function Discovery({
             <>
               <div className="discovery-grid">
                 {visible.map((lead) => {
-                  const displayName = (lead.deviceName ?? "").trim() || lead.hostname || lead.address;
+                  const observedName = (lead.deviceName ?? "").trim() || lead.hostname || lead.address;
+                  const displayName = (lead.alias ?? "").trim() || observedName;
                   const hostname = (lead.hostname ?? "").trim();
                   const services = leadServices(lead);
                   const sources =
                     lead.sources !== undefined && lead.sources.length > 0 ? lead.sources : [lead.source];
                   const adb = isADBLead(lead);
                   const username = users[lead.id] ?? "";
-                  const aliasDraft = aliases[lead.id] ?? displayName;
+                  const aliasDraft = aliases[lead.id] ?? ((lead.alias ?? "").trim() || observedName);
                   const adopted = lead.state === "adopted";
                   const randomized = isRandomizedLead(lead);
+                  const effectiveKind = (lead.kindOverride ?? "").trim() || lead.deviceKind || "";
+                  const effectiveOS = ((lead.osOverride ?? "").trim() || lead.osHint || "") as OSFamily | "";
+                  const evidence = lead.evidence ?? [];
+                  const lastDiscovered = lead.lastDiscoveredAt ?? lead.discoveredAt;
                   return (
                     <article className="card discovery-card" key={lead.id}>
                       <div className="discovery-head">
                         <div>
                           <p className="device-name">{displayName}</p>
-                          {hostname !== "" && hostname !== displayName && (
+                          {(lead.alias ?? "").trim() !== "" && observedName !== displayName && (
+                            <p className="device-meta">{observedName}</p>
+                          )}
+                          {hostname !== "" && hostname !== displayName && hostname !== observedName && (
                             <p className="device-meta mono">{hostname}</p>
                           )}
                           <p className="device-meta mono">
@@ -434,9 +496,14 @@ export default function Discovery({
                       </div>
 
                       <div className="chip-row">
-                        <span className="chip">{t(kindKey(lead.deviceKind))}</span>
-                        {lead.osHint !== undefined && lead.osHint !== "" && (
-                          <span className="chip os">{osFamilyLabel(t, lead.osHint)}</span>
+                        <span className="chip">{t(kindKey(effectiveKind))}</span>
+                        {effectiveOS !== "" && (
+                          <span className="chip os">{osFamilyLabel(t, effectiveOS)}</span>
+                        )}
+                        {(lead.group ?? "").trim() !== "" && (
+                          <span className="chip brand">
+                            {t("disc.group")}: {lead.group}
+                          </span>
                         )}
                         {lead.vendor !== undefined && lead.vendor !== "" && (
                           <span className="chip">{lead.vendor}</span>
@@ -471,7 +538,107 @@ export default function Discovery({
                         </div>
                       </div>
 
+                      {evidence.length > 0 && (
+                        <div className="discovery-meta">
+                          <span className="hint">{t("disc.evidence")}</span>
+                          <div className="chip-row">
+                            {evidence.map((item) => (
+                              <span className="chip mono" key={item}>
+                                {item}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {lastDiscovered !== "" && (
+                        <p className="hint">
+                          {t("disc.lastDiscovered")}: {formatStamp(lastDiscovered, lang)}
+                        </p>
+                      )}
+
                       {lead.note !== undefined && lead.note !== "" && <p className="hint">{lead.note}</p>}
+
+                      {editingId === lead.id && (
+                        <div className="correction-panel">
+                          <div className="form-grid">
+                            <label className="field">
+                              <span>{t("disc.alias")}</span>
+                              <input
+                                className="input"
+                                value={editAlias}
+                                placeholder={t("disc.alias")}
+                                onChange={(event) => setEditAlias(event.target.value)}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>{t("disc.group")}</span>
+                              <input
+                                className="input"
+                                value={editGroup}
+                                placeholder={t("disc.group")}
+                                onChange={(event) => setEditGroup(event.target.value)}
+                              />
+                            </label>
+                            <label className="field">
+                              <span>{t("disc.kind")}</span>
+                              <select
+                                className="select"
+                                value={editKind}
+                                onChange={(event) => setEditKind(event.target.value)}
+                              >
+                                <option value="">{t("disc.kind.unknown")}</option>
+                                <option value="computer">{t("disc.kind.computer")}</option>
+                                <option value="server">{t("disc.kind.server")}</option>
+                                <option value="phone">{t("disc.kind.phone")}</option>
+                                <option value="tv">{t("disc.kind.tv")}</option>
+                                <option value="network">{t("disc.kind.network")}</option>
+                              </select>
+                            </label>
+                            <label className="field">
+                              <span>{t("reg.os")}</span>
+                              <select
+                                className="select"
+                                value={editOS}
+                                onChange={(event) => setEditOS(event.target.value)}
+                              >
+                                <option value="">{t("common.unknown")}</option>
+                                <option value="linux">{t("reg.os.linux")}</option>
+                                <option value="macos">{t("reg.os.macos")}</option>
+                                <option value="windows">{t("reg.os.windows")}</option>
+                                <option value="android">{t("reg.os.android")}</option>
+                              </select>
+                            </label>
+                          </div>
+                          <div className="btn-row">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-primary"
+                              disabled={busy || scanning}
+                              onClick={() =>
+                                void guard(async () => {
+                                  await onCorrect(lead.id, {
+                                    alias: editAlias.trim(),
+                                    group: editGroup.trim(),
+                                    kind: editKind,
+                                    osFamily: editOS,
+                                  });
+                                  setEditingId("");
+                                })
+                              }
+                            >
+                              {t("disc.correct.save")}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => setEditingId("")}
+                            >
+                              {t("common.cancel")}
+                            </button>
+                          </div>
+                        </div>
+                      )}
 
                       {!adopted && (
                         <div className="discovery-actions">
@@ -506,6 +673,14 @@ export default function Discovery({
                             }
                           >
                             {t("disc.adopt")}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busy || scanning}
+                            onClick={() => openEditor(lead)}
+                          >
+                            {t("disc.correct")}
                           </button>
                           <button
                             type="button"

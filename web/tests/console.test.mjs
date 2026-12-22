@@ -165,3 +165,209 @@ test("operator edits and clicks issue only the selected mutation, with one CSRF 
     [`${path}/reject`, "POST", "fixture-session-2", {}],
   ]);
 });
+
+test("discovery renders trusted name, group, evidence and persists a correction", async (t) => {
+  const { default: Discovery } = await vite.ssrLoadModule("/src/components/Discovery.tsx");
+  const lead = {
+    id: "lead-fixture-1",
+    alias: "Living Room Printer",
+    deviceName: "Office Printer",
+    hostname: "printer.example",
+    address: "192.0.2.14",
+    port: 0,
+    serviceType: "_smb._tcp.local.",
+    source: "mdns",
+    vendor: "Brother",
+    deviceKind: "network",
+    osHint: "",
+    services: ["SMB"],
+    sources: ["mdns"],
+    evidence: ["source:mdns", "vendor:Brother", "os:txt"],
+    group: "Living Room",
+    lastDiscoveredAt: "2026-12-22T10:00:00Z",
+    discoveredAt: "2026-12-22T10:00:00Z",
+    state: "pending",
+  };
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  Object.assign(globalThis, globals);
+  let root;
+  t.after(async () => {
+    if (root) await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const { createRoot } = await import("react-dom/client");
+  let resolveCorrection;
+  const corrected = new Promise((resolve) => {
+    resolveCorrection = resolve;
+  });
+  const noop = async () => {
+    assert.fail("an unrelated action must not run");
+  };
+  root = createRoot(document.querySelector("main"));
+  await act(() =>
+    root.render(
+      createElement(Discovery, {
+        leads: [lead],
+        discoveryEnabled: true,
+        busy: false,
+        onToggle: noop,
+        onScan: noop,
+        onIgnore: noop,
+        onUnsupported: noop,
+        onAdopt: noop,
+        onCorrect: async (id, correction) => resolveCorrection({ id, correction }),
+      }),
+    ),
+  );
+  assert.match(document.body.textContent, /Living Room Printer/);
+  assert.match(document.body.textContent, /source:mdns/);
+  assert.match(document.body.textContent, /Living Room/);
+
+  const correct = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Correct details",
+  );
+  assert.ok(correct, "a correction button must be rendered");
+  await act(() => correct.click());
+  const inputs = document.querySelectorAll(".correction-panel input");
+  const selects = document.querySelectorAll(".correction-panel select");
+  assert.equal(inputs.length, 2);
+  const setValue = Object.getOwnPropertyDescriptor(
+    dom.window.HTMLInputElement.prototype,
+    "value",
+  ).set;
+  await act(() => {
+    setValue.call(inputs[0], "  Hallway Printer  ");
+    inputs[0].dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    setValue.call(inputs[1], "Hallway");
+    inputs[1].dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    selects[1].value = "linux";
+    selects[1].dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  const save = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Save correction",
+  );
+  assert.ok(save, "a save correction button must be rendered");
+  await act(async () => {
+    save.click();
+    await corrected;
+  });
+  const { id, correction } = await corrected;
+  assert.equal(id, "lead-fixture-1");
+  assert.deepEqual(correction, {
+    alias: "Hallway Printer",
+    group: "Hallway",
+    kind: "network",
+    osFamily: "linux",
+  });
+});
+
+test("device detail shows credential warnings, pause state, grants and history", async () => {
+  const { default: DeviceDetail } = await vite.ssrLoadModule("/src/components/DeviceDetail.tsx");
+  const device = {
+    id: "dev-fixture",
+    code: "node-fixture",
+    alias: "Studio Box",
+    group: "Studio",
+    address: "192.0.2.50",
+    port: 22,
+    username: "hometower",
+    platform: "Linux 6.0",
+    osFamily: "linux",
+    protocol: "ssh",
+    adoption: "managed",
+    reachability: "online",
+    paused: true,
+    credentialStatus: "missing",
+    hostKeyAlgorithm: "ssh-ed25519",
+    hostKeyFingerprint: "SHA256:fixture",
+    remoteCleanupPending: false,
+    source: "manual",
+    createdAt: "2026-12-22T00:00:00Z",
+    updatedAt: "2026-12-22T00:00:00Z",
+  };
+  const detail = {
+    device,
+    wizard: {
+      deviceId: "dev-fixture",
+      code: "node-fixture",
+      alias: "Studio Box",
+      address: "192.0.2.50",
+      port: 22,
+      username: "hometower",
+      osFamily: "linux",
+      protocol: "ssh",
+      hostKeyAlgorithm: "ssh-ed25519",
+      hostKeyFingerprint: "SHA256:fixture",
+      keyComment: "fixture",
+      authorizedKeyLine: "",
+      installCommand: "",
+      verifySteps: [],
+      removalCommand: "",
+      removalMarkerHint: "",
+      steps: [],
+      entryModes: ["manual", "agent"],
+      authorizationState: "authorized",
+    },
+    grants: [
+      {
+        clientId: "cli-fixture",
+        deviceId: "dev-fixture",
+        actions: ["device_profile"],
+        revoked: false,
+        policyVersion: "m2-local-1",
+        updatedAt: "2026-12-22T00:00:00Z",
+      },
+    ],
+    events: [
+      {
+        id: "aud-fixture",
+        time: "2026-12-22T00:00:00Z",
+        clientCode: "operator",
+        deviceCode: "node-fixture",
+        action: "device_pause",
+        decision: "blocked",
+        resultCode: "ok",
+        policyVersion: "m2-local-1",
+        durationMs: 0,
+        note: "operator paused access",
+      },
+    ],
+    authorizationState: "authorized",
+    credentialStatus: "missing",
+  };
+  const noop = async () => {};
+  const html = renderToStaticMarkup(
+    createElement(DeviceDetail, {
+      detail,
+      clients: [{ id: "cli-fixture", code: "client-fixture", displayName: "Synthetic Agent", revoked: false }],
+      busy: false,
+      onClose: () => {},
+      onWizard: noop,
+      onUpdateMetadata: noop,
+      onPause: noop,
+      onResume: noop,
+      onRetest: noop,
+      onRevoke: noop,
+      onRemove: noop,
+      onRetryCleanup: noop,
+      onDeclareRemoval: noop,
+      onRevokeGrant: noop,
+      onOpenVault: () => {},
+    }),
+  );
+  assert.match(html, /Studio Box/);
+  assert.match(html, /Studio/);
+  assert.match(html, /Access paused/);
+  assert.match(html, /Device key missing from secure keyring/);
+  assert.match(html, /device_pause/);
+  assert.match(html, /Synthetic Agent/);
+  assert.doesNotMatch(html, /PRIVATE KEY/);
+});

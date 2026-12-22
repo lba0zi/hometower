@@ -2045,6 +2045,82 @@ textarea {
 /* Responsive                                                          */
 /* ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ */
+/* M1 device correction and detail                                     */
+/* ------------------------------------------------------------------ */
+
+.correction-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 10px 0;
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+}
+
+.detail-card {
+  border-color: var(--line-strong);
+}
+
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+
+.detail-inline-input {
+  max-width: 220px;
+}
+
+.detail-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.detail-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+
+.discovery-group-filter {
+  max-width: 180px;
+}
+
+.step-status {
+  margin-left: 6px;
+  font-size: 0.68rem;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.step-detail {
+  display: block;
+  margin-left: 28px;
+  font-size: 0.7rem;
+  color: var(--ink-3);
+}
+
+.step.stop {
+  border-color: var(--stop);
+}
+
+@media (max-width: 760px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1200px) {
   .span-8,
   .span-4 {

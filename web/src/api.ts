@@ -7,6 +7,7 @@ import type {
   AuditEvent,
   CreateClientResponse,
   Device,
+  DeviceDetail,
   DevicePolicy,
   DeviceProtocol,
   DiscoveryLead,
@@ -202,12 +203,29 @@ function normalizeLead(lead: DiscoveryLead | null | undefined): DiscoveryLead {
     ...value,
     services: asArray<string>(value.services),
     sources: asArray<string>(value.sources),
+    evidence: asArray<string>(value.evidence),
   };
 }
 
 function normalizeWizard(wizard: Wizard | null | undefined): Wizard {
   const value = wizard ?? ({} as Wizard);
-  return { ...value, verifySteps: asArray<string>(value.verifySteps) };
+  return {
+    ...value,
+    verifySteps: asArray<string>(value.verifySteps),
+    steps: asArray(value.steps),
+    entryModes: asArray<string>(value.entryModes),
+  };
+}
+
+function normalizeDeviceDetail(detail: DeviceDetail | null | undefined): DeviceDetail {
+  const value = detail ?? ({} as DeviceDetail);
+  return {
+    ...value,
+    device: normalizeOnboardDevice(value.device),
+    wizard: normalizeWizard(value.wizard),
+    grants: asArray<AgentGrant>(value.grants).map(normalizeGrant),
+    events: asArray<AuditEvent>(value.events),
+  };
 }
 
 function normalizeVerifyResult(result: VerifyResult | null | undefined): VerifyResult {
@@ -380,9 +398,11 @@ export async function addLocalDevice(
   username: string,
   osFamily: OSFamily,
   protocol: DeviceProtocol = osFamily === "android" ? "adb-tls" : "ssh",
+  group = "",
 ): Promise<OnboardDevice> {
   const payload = await post<{ device: OnboardDevice }>("/api/local/devices", {
     alias,
+    group,
     address,
     port,
     username,
@@ -390,6 +410,70 @@ export async function addLocalDevice(
     protocol,
   });
   return normalizeOnboardDevice(payload.device);
+}
+
+export async function fetchLocalDeviceDetail(id: string): Promise<DeviceDetail> {
+  const payload = await request<DeviceDetail>(
+    `/api/local/devices/${encodeURIComponent(id)}`,
+  );
+  return normalizeDeviceDetail(payload);
+}
+
+export async function updateLocalDeviceMetadata(
+  id: string,
+  alias: string,
+  group: string,
+): Promise<OnboardDevice> {
+  const payload = await request<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ alias, group }),
+    },
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function pauseLocalDevice(id: string, reason: string): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}/pause`,
+    { reason },
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function resumeLocalDevice(id: string): Promise<OnboardDevice> {
+  const payload = await post<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}/resume`,
+    {},
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export async function removeLocalDevice(id: string): Promise<OnboardDevice> {
+  const payload = await request<{ device: OnboardDevice }>(
+    `/api/local/devices/${encodeURIComponent(id)}`,
+    { method: "DELETE", body: JSON.stringify({}) },
+  );
+  return normalizeOnboardDevice(payload.device);
+}
+
+export interface LeadCorrection {
+  alias?: string;
+  group?: string;
+  kind?: string;
+  osFamily?: string;
+}
+
+export async function correctLocalLead(
+  id: string,
+  correction: LeadCorrection,
+): Promise<DiscoveryLead> {
+  const payload = await request<{ lead: DiscoveryLead }>(
+    `/api/local/leads/${encodeURIComponent(id)}`,
+    { method: "PATCH", body: JSON.stringify(correction) },
+  );
+  return normalizeLead(payload.lead);
 }
 
 export async function updateLocalAddress(

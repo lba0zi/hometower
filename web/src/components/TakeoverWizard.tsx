@@ -1,8 +1,60 @@
 import { useEffect, useState } from "react";
 import type { VerifyResult, Wizard } from "../types";
 import { osFamilyLabel, protocolLabel, useT } from "../i18n";
+import type { MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
 import { KeyIcon } from "./Icons";
+
+const FALLBACK_STEPS = [
+  "ssh_reachable",
+  "fingerprint_verified",
+  "account_key",
+  "connection_verified",
+  "authorization",
+] as const;
+
+function stepLabel(key: string): MessageKey {
+  switch (key) {
+    case "ssh_reachable":
+      return "wiz.step.ssh_reachable";
+    case "fingerprint_verified":
+      return "wiz.step.fingerprint_verified";
+    case "account_key":
+      return "wiz.step.account_key";
+    case "connection_verified":
+      return "wiz.step.connection_verified";
+    case "authorization":
+      return "wiz.step.authorization";
+    default:
+      return "ld.stage.register";
+  }
+}
+
+function statusClass(status: string): string {
+  switch (status) {
+    case "done":
+      return "step done";
+    case "current":
+      return "step on";
+    case "blocked":
+      return "step stop";
+    default:
+      return "step";
+  }
+}
+
+function statusLabelKey(status: string): MessageKey {
+  switch (status) {
+    case "done":
+      return "wiz.status.done";
+    case "current":
+      return "wiz.status.current";
+    case "blocked":
+      return "wiz.status.blocked";
+    default:
+      return "wiz.status.pending";
+  }
+}
 
 interface TakeoverWizardProps {
   wizard: Wizard;
@@ -83,22 +135,55 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
       </div>
 
       <ol className="steps">
-        <li className="step done">
-          <span className="step-num">1</span> {t("ld.stage.register")}
-        </li>
-        <li className="step done">
-          <span className="step-num">2</span> {t("ld.stage.probe")}
-        </li>
-        <li className="step done">
-          <span className="step-num">3</span> {t("ld.stage.confirm")}
-        </li>
-        <li className="step on">
-          <span className="step-num">4</span> {t("ld.stage.install")}
-        </li>
-        <li className="step">
-          <span className="step-num">5</span> {t("ld.stage.verify")}
-        </li>
+        {(wizard.steps !== undefined && wizard.steps.length > 0
+          ? wizard.steps
+          : FALLBACK_STEPS.map((key) => ({ key, status: "pending", detail: "" }))
+        ).map((step, index) => (
+          <li className={statusClass(step.status)} key={step.key}>
+            <span className="step-num">{index + 1}</span> {t(stepLabel(step.key))}
+            <span className="step-status">{t(statusLabelKey(step.status))}</span>
+            {step.detail !== undefined && step.detail !== "" && (
+              <span className="step-detail">{step.detail}</span>
+            )}
+          </li>
+        ))}
       </ol>
+
+      {wizard.resumeAvailable === true && (
+        <p className="hint">{t("wiz.resume")}</p>
+      )}
+
+      {wizard.failure !== undefined && (
+        <div className="notice stop" role="alert">
+          <span className="notice-dot" />
+          <div className="notice-body">
+            <span className="notice-title">
+              {t("wiz.failure")} · {wizard.failure.code}
+            </span>
+            <span>{wizard.failure.message}</span>
+            <span className="hint">
+              {t("detail.nextStep")}: {wizard.failure.nextStep}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <dl className="kv">
+        <dt>{t("detail.entryModes")}</dt>
+        <dd>
+          {(wizard.entryModes ?? []).map((mode) => (
+            <span className="chip" key={mode}>
+              {mode === "manual" ? t("detail.entry.manual") : t("detail.entry.agent")}
+            </span>
+          ))}
+        </dd>
+        <dt>{t("detail.authorization")}</dt>
+        <dd>
+          {wizard.authorizationState === "authorized"
+            ? t("detail.authorization.authorized")
+            : t("detail.authorization.none")}
+        </dd>
+      </dl>
 
       <div className="wizard">
         <div className="wizard-block">

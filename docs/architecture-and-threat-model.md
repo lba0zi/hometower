@@ -259,6 +259,39 @@ in the OS keyring under `keyring.DeviceRef(deviceID)`.
 - **Verification status.** Verified against isolated loopback ADB mock
   servers only; real Android phone, TV and projector hardware is pending.
 
+## v0.2.0 M1: discovery corrections, resumable onboarding and device controls
+
+- **Discovery identity is conservative.** Two observations that share only a
+  name or an IP address remain separate discovery leads; the stored identity
+  includes address, port, service, hostname/name and source. A DHCP reuse or two
+  devices with the same name therefore cannot silently merge. Operator edits
+  (alias, group, type/OS correction) are stored on the lead and preserved by
+  every scan, which only refreshes observed fields and `lastDiscoveredAt`.
+- **Recognition evidence is visible.** Every lead carries `evidence` entries
+  such as `source:mdns`, `vendor:Brother`, `service:SMB`, `os:txt` or
+  `os:windows-hostname`. Printers, routers, switches and network appliances never
+  receive a Windows hint from SMB/NetBIOS alone.
+- **Onboarding is a five-step resumable state machine.** The wizard reports
+  `ssh_reachable`, `fingerprint_verified`, `account_key`, `connection_verified`
+  and `authorization` with `pending`, `current`, `done` or `blocked` states.
+  Only `managed` proves the pinned connection was verified; a confirmed key or
+  approved agent proposal never appears as connected. Failures carry a stable
+  code, a safe message, an outcome and a platform-specific next step, and are
+  persisted without raw remote output or credentials.
+- **Pause, retest and removal are operator actions.** Pausing keeps the binding
+  and credential, voids open approvals and bumps the policy version; both local
+  operations and agent calls are refused with `denied_device_paused` until the
+  operator resumes. A paused device never resurrects a voided approval.
+  Removing an entry requires a revoked device with cleanup complete (or an
+  unverified device with no credential/binding).
+- **No new agent capability.** M1 adds no MCP tool and no new permission scope
+  is granted. Reserved authorization scope constants and operation outcome
+  values exist for M2/M3 compatibility only; existing grants keep exactly their
+  previous actions.
+- **Schema version 8** is additive with the usual pre-migration backup:
+  device group/pause/last failure, lead alias/group/overrides/evidence/last
+  discovered time and grant revocation time.
+
 ## SSH host key pinning against man-in-the-middle attacks
 
 This is the control M1 ships:
