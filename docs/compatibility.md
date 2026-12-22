@@ -3,6 +3,10 @@
 This page states what has actually been tested. Anything not listed as
 verified is not verified.
 
+## v0.2.0 candidate
+
+Linux amd64 hosted the isolated SSH and ADB tests. macOS and Windows managed devices use their existing inspection paths. Android uses the TLS and legacy TCP fixtures. Only Linux SSH can register files. The optional [change pilot](quickstart.md#file-change-pilot) requires a restricted account, Python 3 and cooperative locking. See [migration and release notes](releases/v0.2.0.md). Earlier milestone entries below describe the capabilities at that time.
+
 ## Verified in P1 (cross-platform foundation and macOS support)
 
 Everything in this section was verified on Linux. The macOS controller and

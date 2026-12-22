@@ -28,7 +28,7 @@ Use the Makefile targets, locally and in CI, instead of ad hoc commands:
 | `make build` | Builds the web console and compiles `bin/hometowerd` and `bin/hometower-mcp` |
 | `make test` | Frontend production build, i18n, typecheck, lint and tests, then Go formatting, vet, Go and acceptance tests, licenses and NOTICE, tracked and history privacy scans with self-test, documentation links, and release, pre-push and advisory script self-tests |
 | `make pre-push` | Runs Go race tests and vet for all six release targets |
-| `make coverage` | Checks core Go package statement coverage against `tests/coverage-baseline.tsv` and writes a text report and coverage profile to `tests/.tmp/` |
+| `make coverage` | Checks combined unit and loopback acceptance statement coverage for core Go packages against `tests/coverage-baseline.tsv` and writes a text report and coverage profile to `tests/.tmp/` |
 | `make dependency-audit` | Checks the Go package graph for each release platform and the full frontend lockfile for known advisories |
 | `make release` | Builds six archives, the CycloneDX SBOM and checksums in `dist/` |
 | `make release-check` | Verifies the exact asset set, SBOM, notices and checksums, plus the format, architecture, command, version, VCS revision and displayed commit of all 12 binaries. Runs a demo smoke test on Linux amd64 |

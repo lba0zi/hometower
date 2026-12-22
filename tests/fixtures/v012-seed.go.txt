@@ -1,0 +1,37 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"time"
+
+	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/store"
+)
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func main() {
+	s, err := store.OpenInDir(os.Args[1])
+	check(err)
+	if store.SchemaVersion != 7 {
+		panic("unexpected baseline")
+	}
+	now := time.Now().UTC()
+	for _, id := range []string{"linux", "macos", "windows", "android"} {
+		proto := domain.ProtocolSSH
+		if id == "android" {
+			proto = domain.ProtocolADBTLS
+		}
+		check(s.SaveDevice(domain.OnboardDevice{Protocol: proto, ID: id, Code: "node-" + id, Alias: "Synthetic " + id, Address: "192.0.2.90", Port: 22, Username: "fixture", OSFamily: domain.OSFamily(id), Adoption: "managed", CreatedAt: now, UpdatedAt: now}))
+	}
+	for _, id := range []string{"a", "b"} {
+		check(s.SaveClient(domain.Client{ID: id, Code: "client-" + id, DisplayName: "Synthetic " + id, TokenHash: strings.Repeat(id, 64), Revoked: id == "b", CreatedAt: now}))
+		check(s.SaveGrant(domain.AgentGrant{ClientID: id, DeviceID: "linux", Actions: []domain.Action{domain.ActionDeviceProfile}, Revoked: id == "b", UpdatedAt: now}))
+	}
+	check(s.Close())
+}

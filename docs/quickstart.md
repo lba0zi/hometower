@@ -188,7 +188,7 @@ The four read-only base tools can now run against a managed device, through a
 per client credential. Demo mode exposes exactly those four tools; local mode
 adds three opt-in onboarding/discovery tools (`discovered_devices`,
 `onboarding_guide`, `request_onboarding`) that stay disabled by default for
-each client, plus `connection_check`, `file_read` and `file_download`, for ten
+each client, plus `connection_check`, `file_read`, `file_download`, `config_update` and `change_status`, for twelve
 local tools in total. `connection_check` reports the authenticated client,
 self-check results and a shared preview of visible devices and allowed
 operations. The console client list can generate MCP instructions/config
@@ -250,3 +250,12 @@ The local mode uses the same token and the same guards under `/api/local`.
 See [docs/troubleshooting-and-uninstall.md](troubleshooting-and-uninstall.md)
 if something does not work, and for how to remove the ledger and the keyring
 entries of the local mode.
+
+## File change pilot
+
+1. Use a verified Linux SSH device with a trusted restricted account. Prepare a private local filesystem directory named `hometower-pilot` (0700) and a non-sensitive regular `.json` or `.txt` file (0600) directly inside it. Require the account to own both. No links, extended attributes or group changes. All writers must take an exclusive flock on the directory. Without these guarantees leave changes disabled. The remote host needs /usr/bin/python3 and the existing file reading utilities.
+2. Register the canonical path in the local file panel. Enable proposals only for that registration. Existing references stay read-only. Read the file, edit it or select a local UTF-8 file up to 32 KiB and preview the changes. JSON must parse. The owner needs no agent.
+3. For an agent, grant `config_update` separately from read and download on the device. Review the scope carefully. It covers all opted-in files on that device. Refresh File changes and approvals, check the client and device codes, file reference, diff, policy and expiration, then deny or confirm once.
+4. A conflict requires a fresh preview. Check the service independently after verified read-back. Preview restore creates a new request which needs another confirmation. After a disconnect, stop or unknown result inspect the actual file before any further action. Never retry blindly.
+
+Keep the controller data directory private. The `blobs` subdirectory contains plaintext originals and proposals outside the SQLite backup. Protect it when moving the installation and remove it when retiring the data.

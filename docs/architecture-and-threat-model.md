@@ -215,7 +215,7 @@ and presents a client credential.
   failure, a closed `failure` (`code`, `stage`, `message`, `nextStep`,
   `outcome`, `retryable`) derived from `OperationFailure`/`OperationOutcome`.
   The same vocabulary covers onboarding, inspection, approvals, pause/revoke,
-  file errors and the future M3 write pilot; MCP projects only the documented
+  file errors and the opt-in M3 write pilot; MCP projects only the documented
   fields.
 - **Registered read-only text files (Linux SSH pilot only).** The owner
   registers a canonical absolute Linux path locally; the ledger stores the path
@@ -229,9 +229,11 @@ and presents a client credential.
   agent boundary and audit trail never see the path; audit records never see
   file content. `file_download` and `file_read` reuse the same pinned host-key
   connection and fail-closed audit/stop checks as the other read-only calls.
-- **No M3 write capability.** No upload, config update or arbitrary command
-  exists in M2. `apply_change`/`submit_change` scopes remain un-granted
-  definitions and cannot pass the grantable-action check.
+## Local file change pilot (schema 10)
+
+The console holds the only approval authority. An agent token is insufficient for console mutations. Loopback does not isolate mutually untrusted local processes. The controller and restricted SSH account must be trusted. Each request binds its origin, file registration, host key, endpoint, credential reference, two content digests, policy generation and expiration. The local file snapshots under `blobs` are private plaintext outside SQLite. Restrict backups accordingly. They persist until removed by the operator. The registry stores the path locally. The audit trail contains no path or text.
+
+A conditional SQLite transition consumes the pending decision with an audit event before dispatch. After dialing, the controller checks the grant, registration, policy, emergency stop, backup and audit availability again. The fixed Python helper uses descriptor-relative operations without following links, locks the private directory, checks owner, mode, link count and content version, syncs the staged file and atomically replaces the target. Every writer must honor that directory lock. A writer bypassing it can race the final check. Keep this feature off on shared or unsupported storage. The controller verifies the digest by reading back over SSH. An interrupted operation can have taken effect. It is never replayed. See [operating constraints](quickstart.md#file-change-pilot).
 
 ## M2: fail closed on the audit, never on the stop
 

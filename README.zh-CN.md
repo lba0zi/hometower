@@ -24,13 +24,15 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 2. **自动局域网探测与设备识别**：本地模式默认自动温和探测局域网（可一键暂停，或用 `-discovery=false` 以暂停状态启动），融合多服务 mDNS、本机 ARP 邻居表、SSDP/UPnP M-SEARCH 与同源直连 HTTP 描述请求、反向 DNS、NetBIOS 机器名与 570+ 常见厂商 OUI，自动标记隐私随机 MAC，并将已开放 SSH/ADB 且已识别名称的设备置顶展示。发现的设备只是候选提示：探测绝不会自动认证、配对或连接。
 
-3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`，合计 10 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或使用仅限本机控制台的一次性密码安装器——密码只经已固定主机密钥的 SSH 连接发送，用后尽力清零内存，绝不存储、写入日志或传给 Agent。
+3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，合计 12 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或使用仅限本机控制台的一次性密码安装器——密码只经已固定主机密钥的 SSH 连接发送，用后尽力清零内存，绝不存储、写入日志或传给 Agent。
 
 4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；每个 Agent 客户端只保存高熵令牌的 SHA-256 哈希；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），绝不触碰个人 `~/.ssh`；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
 
 5. **10 语种离线 Aurora Bento 控制台**：深浅双主题、零外链、零外部字体，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`ru` 十种界面语言，自动检测浏览器语言并支持顶栏切换或 `?lang=<code>`；提供「演示模式（Demo）」与「本地模式（Local）」两种严格隔离的运行模式。
 
-> **当前为 v0.1.0 公开预览版**，暂不暴露任何会修改设备的写操作工具。已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
+**v0.2.0 本地候选版**。从修正设备识别、核对指纹到验证接入和查看客户端权限，都可以在控制台完成。Linux SSH 文件变更试点默认关闭。启用后，所有者可以上传或编辑并预览，另行授权的 Agent 可以提议修改、查询自己的请求。写入和恢复均须在本机逐次确认。远端须具备 Python 3 和私有专用目录，无法保证所有写入方遵守目录锁时请保持只读。[发布说明](docs/releases/v0.2.0.md) · [操作与限制](docs/v0.2.0-m3.md) · [合成预览](docs/screenshots/v0.2.0/change-zh-CN.png)
+
+> 已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
 
 ## 快速开始
 

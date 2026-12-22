@@ -5,7 +5,7 @@ implements `initialize`, `notifications/initialized` (as a notification,
 without a response), `ping`, `tools/list` and `tools/call`. Demo mode exposes
 exactly four read-only tools. Local mode registers three additional opt-in
 onboarding co-pilot tools, plus the M2 tools `connection_check`, `file_read`
-and `file_download` (ten local tools in total). Onboarding capabilities remain
+and `file_download`, plus `config_update` and `change_status` (twelve local tools in total). Onboarding capabilities remain
 disabled by default per MCP client; file actions require an explicit per-device
 grant. All local tools are read-only or proposal-only; there is no write tool.
 
@@ -23,6 +23,12 @@ JSON-RPC error `-32601` (method not found).
 | `connection_check` | Not required | Local mode only; reports the authenticated client code, self-check list, visible devices, allowed operations and opaque file references |
 | `file_read` | Not required | Local mode only; requires a per-device `file_read` grant and a locally registered Linux SSH ordinary text file |
 | `file_download` | Not required | Local mode only; requires a separate per-device `file_download` grant on a locally registered file |
+| `config_update` | Local owner only | Creates a pending change for one opted-in file. Requires its own per-device grant. |
+| `change_status` | Not required | Only the originating active credential may query the request. |
+
+### File proposals in local mode
+
+Call `config_update` with exactly `device_id`, `file_ref` and a string `content` containing the complete replacement. Each reference with `canPropose: true` still requires remote safety checks. The success receipt has `outcome: pending_approval` and `requestId`. Poll `change_status` with only `request_id`. Its data includes status, resultCode, expiresAt, readBackVerified and serviceEffect. Tool success indicates successful submission or lookup. Only `applied` with verified read-back confirms file contents. Service behavior remains unverified. Treat `status_unknown` as requiring manual inspection. Never resubmit automatically. No MCP tool can decide, execute or restore a change. See [the pilot prerequisites](quickstart.md#file-change-pilot).
 
 Additional rules:
 
@@ -286,7 +292,7 @@ multi-user OS account isolation.
 - The four original tools, their schemas and the refusal of every management
   method are identical to the demo mode. Local mode additionally registers the
   three opt-in onboarding co-pilot tools, `connection_check`, `file_read` and
-  `file_download` (ten local tools in total). `connection_check` shares the
+  `file_download`, plus `config_update` and `change_status` (twelve local tools in total). `connection_check` shares the
   same visible-device and operation rules as `devices_list` and the console
   preview; it accepts no management action. Client pause/resume and the
   console Agent management routes remain local-management-only.

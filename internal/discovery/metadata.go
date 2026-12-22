@@ -168,7 +168,8 @@ func deviceKindFromHints(services []string, vendor string, osHint domain.OSFamil
 		if osHint == domain.OSFamilyWindows || osHint == domain.OSFamilyMacOS || osHint == domain.OSFamilyLinux {
 			return DeviceKindComputer
 		}
-		return DeviceKindServer
+		// SSH alone identifies a service, not a server or an OS.
+		return DeviceKindUnknown
 	}
 	if has("DLNA") {
 		deviceType := strings.ToLower(strings.TrimSpace(txt["deviceType"]))

@@ -10,12 +10,14 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lba0zi/hometower/internal/domain"
 	"github.com/lba0zi/hometower/internal/keyring"
 )
 
 func TestM2FileRegistryReadDownloadIsolationAndAudit(t *testing.T) {
+	started := time.Now()
 	target, _ := newIsolatedSSH(t)
 	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
 	defer c.stop()
@@ -103,6 +105,7 @@ func TestM2FileRegistryReadDownloadIsolationAndAudit(t *testing.T) {
 		t.Fatalf("expected five registered files, got %d", len(listed))
 	}
 	consoleRead := c.mustGet("/api/local/devices/"+deviceID+"/files/"+ref+"/read", http.StatusOK)
+	t.Logf("console onboarding through first file read: %s", time.Since(started))
 	if stringOf(t, consoleRead, "content") != content {
 		t.Fatalf("console read content mismatch: %v", consoleRead)
 	}
@@ -302,6 +305,7 @@ func TestM2FileRegistryReadDownloadIsolationAndAudit(t *testing.T) {
 }
 
 func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
+	started := time.Now()
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 is not available")
 	}
@@ -378,6 +382,7 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 	}
 
 	readA := call(driverA, "file_read", map[string]any{"device_id": deviceID, "file_ref": ref})
+	t.Logf("MCP onboarding through first read including adapter build: %s", time.Since(started))
 	if readA["resultCode"] != "ok" || readA["data"].(map[string]any)["content"] != configContent {
 		t.Fatalf("MCP client A file_read failed: %v", readA)
 	}
