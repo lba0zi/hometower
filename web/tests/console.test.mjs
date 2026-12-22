@@ -371,3 +371,182 @@ test("device detail shows credential warnings, pause state, grants and history",
   assert.match(html, /Synthetic Agent/);
   assert.doesNotMatch(html, /PRIVATE KEY/);
 });
+
+test("agent management previews instructions and registered file reads without exposing tokens", async (t) => {
+  const { default: Vault } = await vite.ssrLoadModule("/src/components/Vault.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  Object.assign(globalThis, globals);
+  let root;
+  t.after(async () => {
+    if (root) await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const { createRoot } = await import("react-dom/client");
+  const noop = async () => {};
+  let resolveInstructions;
+  const instructionsCalled = new Promise((resolve) => {
+    resolveInstructions = resolve;
+  });
+  let resolveRead;
+  const readCalled = new Promise((resolve) => {
+    resolveRead = resolve;
+  });
+  const client = {
+    id: "cli-fixture",
+    code: "client-fixture",
+    displayName: "Synthetic Agent",
+    revoked: false,
+    paused: false,
+    createdAt: "2026-12-22T00:00:00Z",
+    allowDiscoveryRead: false,
+    allowOnboardingRequest: false,
+  };
+  const device = {
+    id: "dev-fixture",
+    code: "node-fixture",
+    alias: "Studio Box",
+    address: "192.0.2.50",
+    port: 22,
+    username: "hometower",
+    osFamily: "linux",
+    protocol: "ssh",
+    adoption: "managed",
+    reachability: "online",
+    remoteCleanupPending: false,
+    source: "manual",
+    createdAt: "2026-12-22T00:00:00Z",
+    updatedAt: "2026-12-22T00:00:00Z",
+  };
+  const file = {
+    fileRef: "file-0123456789ab",
+    deviceId: "dev-fixture",
+    label: "Display config",
+    path: "/srv/example/config.json",
+    createdAt: "2026-12-22T00:00:00Z",
+    updatedAt: "2026-12-22T00:00:00Z",
+  };
+  root = createRoot(document.querySelector("main"));
+  await act(() =>
+    root.render(
+      createElement(Vault, {
+        clients: [client],
+        grants: [],
+        policies: [],
+        devices: [device],
+        files: [file],
+        busy: false,
+        created: null,
+        onStored: () => {},
+        onCreateClient: noop,
+        onRevokeClient: noop,
+        onPauseClient: noop,
+        onResumeClient: noop,
+        onUpdateCapabilities: noop,
+        onSaveGrant: noop,
+        onRevokeGrant: noop,
+        onSavePolicy: noop,
+        onRegisterFile: noop,
+        onDeleteFile: noop,
+        fileDownloadURL: (deviceId, ref) =>
+          `/api/local/devices/${deviceId}/files/${ref}/download`,
+        onFetchInstructions: async () => {
+          const result = {
+            clientCode: "client-fixture",
+            displayName: "Synthetic Agent",
+            clientState: "active",
+            server: "http://127.0.0.1:8080",
+            tokenFile: "/path/to/hometower-token",
+            tokenNote: "Never put the token in the config.",
+            command:
+              "hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/hometower-token",
+            config: {},
+            configText:
+              '{"mcpServers":{"hometower":{"command":"hometower-mcp","args":["--mode","local","--token-file","/path/to/hometower-token"]}}}',
+            steps: ["Call connection_check."],
+            selfCheckTool: "connection_check",
+            endpoints: ["http://127.0.0.1:8080/api/agent/call"],
+            notice: "No token here.",
+            actions: ["connection_check"],
+          };
+          resolveInstructions(result);
+          return result;
+        },
+        onSelfCheck: async () => ({
+          ok: true,
+          clientCode: "client-fixture",
+          clientState: "active",
+          policyVersion: "m2-local-1",
+          visibleDevices: 1,
+          checks: [{ name: "client_identity", ok: true, detail: "active" }],
+        }),
+        onFetchPreview: async () => ({
+          clientCode: "client-fixture",
+          clientState: "active",
+          policyVersion: "m2-local-1",
+          devices: [
+            {
+              deviceId: "dev-fixture",
+              code: "node-fixture",
+              alias: "node-fixture",
+              label: "node-fixture",
+              platform: "Linux",
+              adoption: "managed",
+              reachability: "online",
+              actions: ["file_read"],
+              operations: [
+                {
+                  action: "file_read",
+                  approvalRequired: false,
+                  available: true,
+                },
+              ],
+              files: [{ fileRef: "file-0123456789ab", label: "Display config" }],
+            },
+          ],
+        }),
+        onReadFile: async () => {
+          const result = {
+            fileRef: "file-0123456789ab",
+            label: "Display config",
+            sha256: "0".repeat(64),
+            sizeBytes: 8,
+            encoding: "utf-8",
+            content: "hello-ui",
+          };
+          resolveRead(result);
+          return result;
+        },
+      }),
+    ),
+  );
+  assert.match(document.body.textContent, /Registered read-only files/);
+  assert.match(document.body.textContent, /file-0123456789ab/);
+  assert.match(document.body.textContent, /Display config/);
+
+  const instructionButton = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "MCP instructions",
+  );
+  assert.ok(instructionButton);
+  await act(async () => {
+    instructionButton.click();
+    await instructionsCalled;
+  });
+  assert.match(document.body.textContent, /--token-file/);
+  assert.match(document.body.textContent, /connection_check/);
+
+  const readButton = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Read",
+  );
+  assert.ok(readButton);
+  await act(async () => {
+    readButton.click();
+    await readCalled;
+  });
+  assert.match(document.body.textContent, /hello-ui/);
+});

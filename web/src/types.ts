@@ -18,7 +18,10 @@ export type Action =
   | "devices_list"
   | "device_profile"
   | "disk_usage"
-  | "service_health";
+  | "service_health"
+  | "file_read"
+  | "file_download"
+  | "connection_check";
 
 export interface Volume {
   mount: string;
@@ -277,10 +280,101 @@ export interface AgentClient {
   code: string;
   displayName: string;
   revoked: boolean;
+  paused?: boolean;
+  pausedAt?: string;
   createdAt: string;
   revokedAt?: string;
   allowDiscoveryRead: boolean;
   allowOnboardingRequest: boolean;
+}
+
+export interface RegisteredFile {
+  fileRef: string;
+  deviceId?: string;
+  label: string;
+  path?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileReadResult {
+  fileRef: string;
+  label: string;
+  sha256: string;
+  sizeBytes: number;
+  encoding: string;
+  content: string;
+  delivery?: string;
+}
+
+export interface ClientCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ClientOperationPreview {
+  action: string;
+  approvalRequired: boolean;
+  available: boolean;
+  reason?: string;
+  nextStep?: string;
+}
+
+export interface ClientPreviewFile {
+  fileRef: string;
+  label: string;
+}
+
+export interface ClientPreviewDevice {
+  deviceId: string;
+  code: string;
+  alias: string;
+  label: string;
+  platform: string;
+  adoption: AdoptionState;
+  reachability: Reachability;
+  paused?: boolean;
+  actions: Action[];
+  operations?: ClientOperationPreview[];
+  files?: ClientPreviewFile[];
+}
+
+export interface ClientPreview {
+  clientCode: string;
+  clientState: string;
+  policyVersion: string;
+  mode?: string;
+  devices: ClientPreviewDevice[];
+  nextStep?: string;
+  checks?: ClientCheck[];
+}
+
+export interface ClientSelfCheck {
+  ok: boolean;
+  clientCode: string;
+  clientState: string;
+  policyVersion: string;
+  visibleDevices: number;
+  checks: ClientCheck[];
+  nextStep?: string;
+}
+
+export interface ClientInstructions {
+  clientCode: string;
+  displayName: string;
+  clientState: string;
+  server: string;
+  tokenFile: string;
+  tokenNote: string;
+  command: string;
+  config: Record<string, unknown>;
+  configText: string;
+  steps: string[];
+  selfCheckTool: string;
+  endpoints: string[];
+  notice: string;
+  actions: string[];
 }
 
 export type ProposalStatus = "pending" | "approved" | "rejected" | "expired" | "canceled";

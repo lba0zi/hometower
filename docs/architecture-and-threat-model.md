@@ -199,6 +199,40 @@ and presents a client credential.
   system keyring; there is no plaintext fallback and no way to skip the
   fingerprint check.
 
+## v0.2.0 M2: agent management, shared previews and registered read-only files
+
+- **Real identity is always the final authority.** The loopback console still
+  decides every agent call from the SHA-256 hash of the presented client token;
+  `connection_check`, `devices_list`, file reads and the console preview all
+  read the same client, grant, device, pause and policy state. The console can
+  create clients, generate MCP instructions/config examples that reference
+  only a token-file placeholder (never the token), run self-checks, preview
+  visible devices and allowed operations, and pause or revoke a client. Client
+  pause cancels that client's open approvals and proposals and bumps the policy
+  version; resume keeps grants but never revives voided approvals. A client
+  pause or revocation never changes another client.
+- **Unified operation results.** Every local call returns `outcome` and, on
+  failure, a closed `failure` (`code`, `stage`, `message`, `nextStep`,
+  `outcome`, `retryable`) derived from `OperationFailure`/`OperationOutcome`.
+  The same vocabulary covers onboarding, inspection, approvals, pause/revoke,
+  file errors and the future M3 write pilot; MCP projects only the documented
+  fields.
+- **Registered read-only text files (Linux SSH pilot only).** The owner
+  registers a canonical absolute Linux path locally; the ledger stores the path
+  and a stable opaque `file_ref` (`file-` plus random hex) that contains no
+  path. Only ordinary UTF-8 text files up to 32 KiB are accepted. `file_read`
+  and `file_download` are separate grantable actions; existing grants never
+  gain them. The remote helper command is fixed and receives the path on
+  standard input; it refuses traversal, symlinks (including parent-component
+  symlinks), non-regular files, oversized files and unreadable files, and the
+  client validates the framed response digest and text control bytes. The
+  agent boundary and audit trail never see the path; audit records never see
+  file content. `file_download` and `file_read` reuse the same pinned host-key
+  connection and fail-closed audit/stop checks as the other read-only calls.
+- **No M3 write capability.** No upload, config update or arbitrary command
+  exists in M2. `apply_change`/`submit_change` scopes remain un-granted
+  definitions and cannot pass the grantable-action check.
+
 ## M2: fail closed on the audit, never on the stop
 
 The audit sink is checked before a call is allowed to reach a managed device:

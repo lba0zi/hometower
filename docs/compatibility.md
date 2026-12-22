@@ -93,6 +93,23 @@ projector network ADB endpoint were ever used.
 | Cross compilation | Verified | `CGO_ENABLED=0` vet/build of `./cmd/hometowerd` and `./cmd/hometower-mcp` for `windows/amd64`, `windows/arm64`, `darwin/arm64` and `darwin/amd64`; `go test` and protocol/mock suites run on Linux |
 | Real Android hardware | Not verified | No Android phone, Android TV, projector, `adbd`, pairing dialogue or real wireless debugging endpoint was ever used; `adb-tls` and `adb-tcp` are verified against isolated loopback ADB mock servers only |
 
+## Verified in v0.2.0 M2 (2026-12-22)
+
+Everything here was verified on Linux against loopback mocks, synthetic
+documentation addresses and an in-memory keyring. No real LAN scan, real home
+device, real credential or MCP external service was used.
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Agent management APIs and console UI | Verified | Client create, pause/resume, revoke, per-device/action grants, MCP instructions/config example with token-file placeholder, connection self-check, visible-device/operation preview; no token or path exposed |
+| Shared preview vs execution rules | Verified | `connection_check`, `devices_list`, console preview and actual calls share client/device/grant/pause/policy rules |
+| Registered read-only files | Verified | Linux SSH only, owner-registered opaque `file_ref`, separate `file_read`/`file_download` grants, 32 KiB cap, UTF-8 text validation, symlink/parent-symlink/traversal/unregistered-ref refusals |
+| Audit and content privacy | Verified | File content, file path, client tokens and raw command output never appear in the audit trail; MCP projections exclude paths and credentials |
+| Two independent MCP clients | Verified | Two standalone MCP adapter processes: A reads/downloads only when granted, B has status only; overreach, wrong paths, pause/resume, device pause, voided approvals and independent revocation all tested |
+| Schema version 9 | Verified | A version 8 ledger upgrades with backup; old client keeps paused=false and registered file references round trip |
+| Frontend ten locales | Verified | New M2 keys exist in all ten locales; i18n, typecheck, lint, build, and Vault interaction tests pass |
+| Real hardware and network | Not verified | All SSH/file/MCP tests are synthetic or loopback only; M3 write actions are intentionally absent |
+
 ## Verified in v0.2.0 M0 and M1 (2026-12-22)
 
 Everything here was verified on Linux against loopback mocks, synthetic
@@ -134,7 +151,7 @@ device, real credential or deployed service was used.
 | Client credential against the management surface | Verified | Every `/api/local` route refuses a request that carries a client credential with 403; the agent endpoint refuses a request without one |
 | `disk_usage` against a managed device | Verified | The fixed `env LC_ALL=C df -B1 -P` command runs once and only the whitelisted volumes are returned |
 | `service_health` approval loop | Verified | Pending, approved, executed once, audited with the request id, an explicit consumed request id rejected, and a fresh inspection opens a new approval after a terminal prior approval |
-| Privacy projections and opaque refs | Verified | All seven local MCP tools serialize without synthetic IPv4/IPv6, MAC, POSIX/Windows path, UNC, fingerprint or `user@host` markers; `lead_ref` is random, per-client and expiring; typed projections hide aliases, mount paths, raw filesystems and service descriptions |
+| Privacy projections and opaque refs | Verified | All local MCP tools serialize without synthetic IPv4/IPv6, MAC, POSIX/Windows path, UNC, fingerprint or `user@host` markers; `lead_ref` is random, per-client and expiring; typed projections hide aliases, mount paths, raw filesystems and service descriptions |
 | Loopback trust boundary | Documented limitation | TCP loopback has no per-user OS authentication; v0.1.0 targets single-user trusted workstations and MCP method isolation is not multi-user OS account isolation |
 | Every denial path | Verified | Denied, expired, replayed, changed arguments, revoked grant, changed policy, unconfigured service and post-restart: the managed side execution count stays unchanged |
 | Restart recovery | Verified | A pending and an approved but unconsumed approval are canceled when the gate starts |

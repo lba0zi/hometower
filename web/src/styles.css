@@ -2045,6 +2045,24 @@ textarea {
 /* Responsive                                                          */
 /* ------------------------------------------------------------------ */
 
+.correction-panel .form-grid,
+.client-panel .form-grid {
+  margin-bottom: 8px;
+}
+
+.client-panel {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+a.btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
 /* ------------------------------------------------------------------ */
 /* M1 device correction and detail                                     */
 /* ------------------------------------------------------------------ */

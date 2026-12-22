@@ -5,18 +5,23 @@ import type {
   AgentGrant,
   Approval,
   AuditEvent,
+  ClientInstructions,
+  ClientPreview,
+  ClientSelfCheck,
   CreateClientResponse,
   Device,
   DeviceDetail,
   DevicePolicy,
   DeviceProtocol,
   DiscoveryLead,
+  FileReadResult,
   Grant,
   LocalStatus,
   OnboardDevice,
   OnboardingProposal,
   OSFamily,
   ProbeResult,
+  RegisteredFile,
   RevokeResult,
   Session,
   Status,
@@ -639,6 +644,74 @@ export async function revokeLocalClient(
     {},
   );
   return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function pauseLocalClient(
+  id: string,
+): Promise<{ client: AgentClient; result: ActionResult }> {
+  const payload = await post<{ client: AgentClient; result: ActionResult }>(
+    `/api/local/clients/${encodeURIComponent(id)}/pause`,
+    {},
+  );
+  return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function resumeLocalClient(
+  id: string,
+): Promise<{ client: AgentClient; result: ActionResult }> {
+  const payload = await post<{ client: AgentClient; result: ActionResult }>(
+    `/api/local/clients/${encodeURIComponent(id)}/resume`,
+    {},
+  );
+  return { ...payload, client: normalizeClient(payload.client) };
+}
+
+export async function fetchClientInstructions(id: string): Promise<ClientInstructions> {
+  return request<ClientInstructions>(`/api/local/clients/${encodeURIComponent(id)}/instructions`);
+}
+
+export async function fetchClientPreview(id: string): Promise<ClientPreview> {
+  const payload = await request<ClientPreview>(`/api/local/clients/${encodeURIComponent(id)}/preview`);
+  return { ...payload, devices: asArray(payload.devices) };
+}
+
+export async function runClientSelfCheck(id: string): Promise<ClientSelfCheck> {
+  const payload = await request<ClientSelfCheck>(`/api/local/clients/${encodeURIComponent(id)}/self-check`);
+  return { ...payload, checks: asArray(payload.checks) };
+}
+
+export async function fetchLocalFiles(): Promise<RegisteredFile[]> {
+  const payload = await request<{ files: RegisteredFile[] | null }>("/api/local/files");
+  return asArray(payload.files);
+}
+
+export async function registerLocalFile(
+  deviceId: string,
+  path: string,
+  label: string,
+): Promise<RegisteredFile> {
+  const payload = await post<{ file: RegisteredFile }>(
+    `/api/local/devices/${encodeURIComponent(deviceId)}/files`,
+    { path, label },
+  );
+  return payload.file;
+}
+
+export async function deleteLocalFile(deviceId: string, fileRef: string): Promise<void> {
+  await request<{ removed: boolean }>(
+    `/api/local/devices/${encodeURIComponent(deviceId)}/files/${encodeURIComponent(fileRef)}`,
+    { method: "DELETE", body: JSON.stringify({}) },
+  );
+}
+
+export async function readLocalFile(deviceId: string, fileRef: string): Promise<FileReadResult> {
+  return request<FileReadResult>(
+    `/api/local/devices/${encodeURIComponent(deviceId)}/files/${encodeURIComponent(fileRef)}/read`,
+  );
+}
+
+export function localFileDownloadURL(deviceId: string, fileRef: string): string {
+  return `/api/local/devices/${encodeURIComponent(deviceId)}/files/${encodeURIComponent(fileRef)}/download`;
 }
 
 export async function fetchLocalGrants(): Promise<AgentGrant[]> {

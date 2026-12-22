@@ -4,9 +4,10 @@ The adapter speaks newline delimited JSON-RPC 2.0 on stdin and stdout, and
 implements `initialize`, `notifications/initialized` (as a notification,
 without a response), `ping`, `tools/list` and `tools/call`. Demo mode exposes
 exactly four read-only tools. Local mode registers three additional opt-in
-onboarding co-pilot tools alongside those four (seven local tools in total),
-and every one of the three opt-in tools is disabled by default for each MCP
-client. All seven tools are read-only or proposal-only.
+onboarding co-pilot tools, plus the M2 tools `connection_check`, `file_read`
+and `file_download` (ten local tools in total). Onboarding capabilities remain
+disabled by default per MCP client; file actions require an explicit per-device
+grant. All local tools are read-only or proposal-only; there is no write tool.
 
 Any other method, including every management action, is answered with the
 JSON-RPC error `-32601` (method not found).
@@ -19,6 +20,9 @@ JSON-RPC error `-32601` (method not found).
 | `device_profile` | Not required | Requires a grant for the action |
 | `disk_usage` | Not required | Requires a grant for the action |
 | `service_health` | One-time approval | Bound to request ID, client, device, action, normalized arguments and policy version; accepts optional `approval_request_id` |
+| `connection_check` | Not required | Local mode only; reports the authenticated client code, self-check list, visible devices, allowed operations and opaque file references |
+| `file_read` | Not required | Local mode only; requires a per-device `file_read` grant and a locally registered Linux SSH ordinary text file |
+| `file_download` | Not required | Local mode only; requires a separate per-device `file_download` grant on a locally registered file |
 
 Additional rules:
 
@@ -109,6 +113,39 @@ Output data: `deviceId`, `code` and `service` with only closed safe status
 fields: `name`, `state`, `enabled` and `healthy`. Free-form remote
 descriptions and details are omitted and never returned.
 
+### connection_check (local mode)
+
+Input: an empty object (the alias `self_check` is accepted for convenience).
+It never requires a device grant. Output data contains `mode` (`local`),
+`clientCode`, `clientState`, `policyVersion`, `checks` (each `name`, `ok`,
+`detail`), `devices` (same visible-device identity fields as `devices_list`
+plus `paused`, granted `actions`, precomputed `operations` with `available`,
+`approvalRequired`, `reason` and `nextStep`, and `files`), and an actionable
+`nextStep`. It never contains a token, key, address, username, path or
+fingerprint. Console endpoints expose the same shared preview and self-check
+rules for one client: `GET /api/local/clients/{id}/preview`,
+`GET /api/local/clients/{id}/self-check`, and
+`GET /api/local/clients/{id}/instructions` for a safe MCP config example that
+only references a token file placeholder and never includes the token.
+
+### file_read and file_download (local mode)
+
+Input: `{ "device_id": string, "file_ref": string }`. `file_ref` must be an
+opaque reference such as `file-0123456789ab` registered by the local operator
+for that device; a path, traversal segment, unregistered ref or a ref from
+another device is refused with `denied_file_not_allowed`. The actions only
+work on managed Linux SSH devices and are granted separately per device; old
+grants created before M2 never gain them. The path is supplied to a fixed
+POSIX helper on standard input and is never interpolated into a command. The
+helper rejects missing files, non-regular files, symlinks or paths through a
+symlink, files above 32 KiB, and the client rejects non-UTF-8 or control-byte
+content. `file_read` returns `content` with `delivery: "inline"`;
+`file_download` returns `content` plus `contentBase64` with
+`delivery: "download"`. Both return `fileRef`, `label`, `sha256`, `sizeBytes`
+and `encoding`, and never return the path. File content is never written to
+the audit trail, logs or to the device preview of a client without a file
+grant.
+
 ## Result envelope
 
 `tools/call` always returns a JSON-RPC result. Its content is one text
@@ -121,6 +158,7 @@ block holding this JSON:
   "client": "client-a",
   "resultCode": "approval_pending",
   "decision": "approval_pending",
+  "outcome": "pending_approval",
   "requestId": "apr-000001",
   "message": "waiting for a one-time operator approval",
   "approval": {
@@ -141,7 +179,11 @@ The `approval` receipt on the MCP result is always that closed minimal shape.
 `normalizedArgs` and all other approval fields are omitted from the
 MCP-serialized receipt, so caller or policy argument text can never echo back
 through it. Every tool `data` object is rebuilt from its own closed per-action
-allowlist; extra or undocumented fields are dropped.
+allowlist; extra or undocumented fields are dropped. Failed local results also
+carry `outcome` (`ok`, `pending_approval`, `denied`, `failed`, `expired`,
+`conflict`, `timeout`, `disconnected`, `status_unknown`) and an actionable
+`failure` object with `code`, `stage`, `message`, `nextStep`, `outcome` and
+`retryable`, built from the shared `OperationFailure` vocabulary.
 
 Result codes:
 
@@ -175,6 +217,14 @@ Result codes:
 | `denied_scope` | The client did not opt into the onboarding co-pilot capability this tool requires (local mode) |
 | `denied_emergency_stop` | The emergency stop refused an onboarding co-pilot call (local mode) |
 | `denied_invalid_argument` | An onboarding argument was refused, for example a privileged username (local mode) |
+| `denied_device_paused` | The operator paused access to the device (local mode) |
+| `denied_client_paused` | The operator paused the calling client credential (local mode) |
+| `denied_file_not_allowed` | The file reference is not an opaque locally registered file for this device (local mode) |
+| `denied_file_unsupported` | Registered file reads need a Linux SSH device (local mode) |
+| `file_too_large` | The registered file exceeds the 32 KiB small text file limit (local mode) |
+| `file_invalid_content` | The registered file is not ordinary UTF-8 text (local mode) |
+| `file_not_found` | The registered file is missing or unreadable on the device (local mode) |
+| `denied_symlink` | The registered path is a symlink or not a regular file (local mode) |
 
 ## Argument normalization
 
@@ -235,7 +285,11 @@ multi-user OS account isolation.
   in the process list.
 - The four original tools, their schemas and the refusal of every management
   method are identical to the demo mode. Local mode additionally registers the
-  three opt-in onboarding co-pilot tools described below.
+  three opt-in onboarding co-pilot tools, `connection_check`, `file_read` and
+  `file_download` (ten local tools in total). `connection_check` shares the
+  same visible-device and operation rules as `devices_list` and the console
+  preview; it accepts no management action. Client pause/resume and the
+  console Agent management routes remain local-management-only.
 
 ### Opt-in onboarding co-pilot tools (local mode)
 

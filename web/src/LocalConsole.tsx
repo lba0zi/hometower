@@ -9,12 +9,16 @@ import {
   correctLocalLead,
   createLocalClient,
   decideLocalApproval,
+  deleteLocalFile,
+  fetchClientInstructions,
+  fetchClientPreview,
   fetchLocalApprovals,
   fetchLocalAudit,
   fetchLocalClients,
   fetchLocalDeviceDetail,
   fetchLocalDevicePolicies,
   fetchLocalDevices,
+  fetchLocalFiles,
   fetchLocalGrants,
   fetchLocalLeads,
   fetchLocalProposals,
@@ -22,18 +26,24 @@ import {
   fetchWizard,
   ignoreLead,
   installLocalKey,
+  localFileDownloadURL,
   markLeadUnsupported,
   markLocalUnsupported,
+  pauseLocalClient,
   pauseLocalDevice,
   probeLocalDevice,
+  readLocalFile,
   reconnectLocalDevice,
+  registerLocalFile,
   rejectLocalProposal,
   removeLocalDevice,
+  resumeLocalClient,
   resumeLocalDevice,
   retryLocalCleanup,
   revokeLocalClient,
   revokeLocalDevice,
   revokeLocalGrant,
+  runClientSelfCheck,
   scanLocalLeads,
   setLocalDevicePolicy,
   setLocalDiscovery,
@@ -78,6 +88,7 @@ import type {
   OnboardingProposal,
   OSFamily,
   ProbeResult,
+  RegisteredFile,
   RevokeResult,
   VerifyResult,
   Wizard,
@@ -105,6 +116,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [policies, setPolicies] = useState<DevicePolicy[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [proposals, setProposals] = useState<OnboardingProposal[]>([]);
+  const [files, setFiles] = useState<RegisteredFile[]>([]);
   const [wizard, setWizard] = useState<Wizard | null>(null);
   const [detail, setDetail] = useState<DeviceDetailData | null>(null);
   const detailIdRef = useRef<string>("");
@@ -180,6 +192,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
         nextPolicies,
         nextApprovals,
         nextProposals,
+        nextFiles,
       ] = await Promise.all([
         fetchLocalStatus(),
         fetchLocalDevices(),
@@ -190,6 +203,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
         fetchLocalDevicePolicies(),
         fetchLocalApprovals(),
         fetchLocalProposals(),
+        fetchLocalFiles(),
       ]);
       if (seq !== refreshSeq.current) {
         return;
@@ -203,6 +217,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
       setPolicies(nextPolicies);
       setApprovals(nextApprovals);
       setProposals(nextProposals);
+      setFiles(nextFiles);
       if (detailIdRef.current !== "") {
         try {
           setDetail(await fetchLocalDeviceDetail(detailIdRef.current));
@@ -913,6 +928,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
           grants={grants}
           policies={policies}
           devices={devices}
+          files={files}
           busy={busy}
           created={created}
           onStored={() => setCreated(null)}
@@ -929,6 +945,21 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
               pushReceipt(response.result);
             })
           }
+          onPauseClient={(id) =>
+            act(async () => {
+              const response = await pauseLocalClient(id);
+              pushReceipt(response.result);
+            })
+          }
+          onResumeClient={(id) =>
+            act(async () => {
+              const response = await resumeLocalClient(id);
+              pushReceipt(response.result);
+            })
+          }
+          onFetchInstructions={(id) => fetchClientInstructions(id)}
+          onSelfCheck={(id) => runClientSelfCheck(id)}
+          onFetchPreview={(id) => fetchClientPreview(id)}
           onUpdateCapabilities={(id, next) =>
             act(async () => {
               const response = await updateLocalClientCapabilities(id, next);
@@ -953,6 +984,18 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
               pushReceipt(response.result);
             })
           }
+          onRegisterFile={(deviceId, path, label) =>
+            act(async () => {
+              await registerLocalFile(deviceId, path, label);
+            })
+          }
+          onDeleteFile={(deviceId, fileRef) =>
+            act(async () => {
+              await deleteLocalFile(deviceId, fileRef);
+            })
+          }
+          onReadFile={(deviceId, fileRef) => readLocalFile(deviceId, fileRef)}
+          fileDownloadURL={(deviceId, fileRef) => localFileDownloadURL(deviceId, fileRef)}
         />
       )}
 

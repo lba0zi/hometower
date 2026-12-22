@@ -188,11 +188,19 @@ The four read-only base tools can now run against a managed device, through a
 per client credential. Demo mode exposes exactly those four tools; local mode
 adds three opt-in onboarding/discovery tools (`discovered_devices`,
 `onboarding_guide`, `request_onboarding`) that stay disabled by default for
-each client, for seven local tools in total. Opt-in tools use random,
-per-client, 30-minute `lead_ref` handles and strict agent-safe projections;
-`service_health` approvals are single-use, a consumed explicit request id
-stays rejected, and a fresh inspection opens a new approval after a previous
-one is consumed, expired, denied or canceled:
+each client, plus `connection_check`, `file_read` and `file_download`, for ten
+local tools in total. `connection_check` reports the authenticated client,
+self-check results and a shared preview of visible devices and allowed
+operations. The console client list can generate MCP instructions/config
+examples (only a token-file placeholder, never the token), run self-checks and
+previews, and pause or revoke each client independently. File actions are
+available only for small ordinary UTF-8 text files registered by the owner for
+Linux SSH devices, using an opaque path-free `file_ref`; `file_read` and
+`file_download` are granted separately and old grants never gain them. Opt-in
+tools use random, per-client, 30-minute `lead_ref` handles and strict
+agent-safe projections; `service_health` approvals are single-use, a consumed
+explicit request id stays rejected, and a fresh inspection opens a new
+approval after a previous one is consumed, expired, denied or canceled:
 
 1. **Create a client** in the console, under *MCP clients*. The token is shown
    once and cannot be recovered; store it in a file only you can read.
