@@ -8,23 +8,24 @@ account on that device.
 ## 0. Or start from a release archive
 
 A release archive needs no Go, no Node.js and no pnpm. Put the archive, the
-bill of materials and `SHA256SUMS` in one directory, then:
+bill of materials and `SHA256SUMS` in one directory. Substitute your downloaded
+version and platform in these examples.
 
     # Linux
-    sha256sum --check SHA256SUMS
-    tar -xzf hometower-v0.1.0-preview-linux-amd64.tar.gz
-    cd hometower-v0.1.0-preview-linux-amd64
+    sha256sum --check --ignore-missing SHA256SUMS
+    tar -xzf hometower-v0.1.1-linux-amd64.tar.gz
+    cd hometower-v0.1.1-linux-amd64
     ./hometowerd --version
 
     # macOS
-    shasum -a 256 --check SHA256SUMS
-    tar -xzf hometower-v0.1.0-preview-darwin-arm64.tar.gz
-    cd hometower-v0.1.0-preview-darwin-arm64
+    shasum -a 256 --check --ignore-missing SHA256SUMS
+    tar -xzf hometower-v0.1.1-darwin-arm64.tar.gz
+    cd hometower-v0.1.1-darwin-arm64
     ./hometowerd --version
 
     # Windows PowerShell
-    Expand-Archive .\hometower-v0.1.0-preview-windows-amd64.zip -DestinationPath .
-    cd .\hometower-v0.1.0-preview-windows-amd64
+    Expand-Archive .\hometower-v0.1.1-windows-amd64.zip -DestinationPath .
+    cd .\hometower-v0.1.1-windows-amd64
     .\hometowerd.exe --version
 
 Verify the SHA-256 checksums on Windows with `Get-FileHash -Algorithm SHA256`
@@ -36,13 +37,13 @@ includes `THIRD_PARTY_NOTICES.txt` with the third-party license notices.
 The bill of materials lists every Go module the binaries link and every
 frontend package the console bundles:
 
-    jq '.components[] | {name, version, purl}' ../hometower-v0.1.0-preview-sbom.cdx.json
+    jq '.components[] | select(.scope == "required") | {name, version, purl}' ../hometower-v0.1.1-sbom.cdx.json
 
 ## 1. Check the toolchain
 
-    go version        # 1.24 or newer
-    node --version    # 20 or newer
-    pnpm --version    # 12 or newer
+    go version        # 1.26.0 or newer
+    node --version    # 22.13 or newer on Node 22, or Node 24 or newer
+    pnpm --version    # 12.11.2, pinned in web/package.json
     make --version
 
 ## 2. Build

@@ -17,44 +17,45 @@ the License.
 
 ## Third-party software
 
-The binaries link the following Go modules, each under its own permissive
-license. The exact versions are pinned in go.mod and go.sum. The full component
-list of a release, including the modules that are in the module graph but are
-not linked into the binaries, is in the CycloneDX bill of materials. Binary
-release archives also bundle THIRD_PARTY_NOTICES.txt, which reproduces the
-license and copyright notice text of the Go standard library, every Go module
-in the build graph, and every runtime frontend package.
+Each indented row uses the format `ecosystem package version | SPDX expression`.
+The required components and their dependency edges are in the release CycloneDX
+bill of materials. Release archives include THIRD_PARTY_NOTICES.txt with the
+license and copyright texts for the Go standard library, linked modules, and
+packages emitted by the frontend build.
 
-    modernc.org/sqlite                BSD-3-Clause   pure Go SQLite driver
-    golang.org/x/crypto               BSD-3-Clause   SSH primitives
-    modernc.org/libc                  BSD-3-Clause
-    modernc.org/mathutil              BSD-3-Clause
-    modernc.org/memory                BSD-3-Clause
-    golang.org/x/sys                  BSD-3-Clause
-    golang.org/x/exp                  BSD-3-Clause
-    github.com/dustin/go-humanize     MIT
-    github.com/google/uuid            BSD-3-Clause
-    github.com/mattn/go-isatty        MIT
-    github.com/ncruces/go-strftime    MIT
-    github.com/remyoudompheng/bigfft  BSD-3-Clause
+    go modernc.org/sqlite v1.46.0 | BSD-3-Clause
+    go golang.org/x/crypto v0.59.0 | BSD-3-Clause
+    go modernc.org/libc v1.67.6 | BSD-3-Clause
+    go modernc.org/mathutil v1.7.1 | BSD-3-Clause
+    go modernc.org/memory v1.11.0 | BSD-3-Clause
+    go golang.org/x/sys v0.50.0 | BSD-3-Clause
+    go golang.org/x/exp v0.0.0-20251023183803-a4bb9ffd2546 | BSD-3-Clause
+    go github.com/dustin/go-humanize v1.0.1 | MIT
+    go github.com/google/uuid v1.6.0 | BSD-3-Clause
+    go github.com/mattn/go-isatty v0.0.20 | MIT
+    go github.com/ncruces/go-strftime v1.0.0 | MIT
+    go github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec | BSD-3-Clause
 
 The web console bundles the following runtime packages, pinned by
-web/pnpm-lock.yaml:
+web/pnpm-lock.yaml.
 
-    react                             MIT            shipped in the console bundle
-    react-dom                         MIT            shipped in the console bundle
-    scheduler                         MIT            shipped in the console bundle
+    npm react 19.3.1 | MIT
+    npm react-dom 19.3.1 | MIT
+    npm scheduler 0.28.0 | MIT
 
-The frontend build toolchain resolves the following packages. They build the
-console and are not part of a shipped artifact:
+The following packages are used for frontend builds or tests.
 
-    typescript                        Apache-2.0
-    vite                              MIT
-    @vitejs/plugin-react              MIT
-    @types/react                      MIT
-    @types/react-dom                  MIT
-    caniuse-lite                      CC-BY-4.0      build time browser data, never shipped
-    eslint                            MIT            lint tooling
-    typescript-eslint                 MIT            TypeScript lint tooling
-    minimatch                         BlueOak-1.0.0  lint tooling
-    @isaacs/nonrecursive-glob-match    BlueOak-1.0.0  lint tooling
+    npm typescript 5.9.3 | Apache-2.0
+    npm vite 6.4.6 | MIT
+    npm @vitejs/plugin-react 4.7.0 | MIT
+    npm @types/react 19.3.0 | MIT
+    npm @types/react-dom 19.3.0 | MIT
+    npm caniuse-lite 1.0.30001834 | CC-BY-4.0
+    npm eslint 10.17.0 | MIT
+    npm typescript-eslint 8.76.0 | MIT
+    npm minimatch 11.0.20 | BlueOak-1.0.0
+    npm @isaacs/nonrecursive-glob-match 1.1.9 | BlueOak-1.0.0
+    npm jsdom 29.1.1 | MIT
+    npm lru-cache 11.6.4 | BlueOak-1.0.0
+    npm @csstools/color-helpers 6.1.3 | MIT-0
+    npm @csstools/css-syntax-patches-for-csstree 1.1.17 | MIT-0

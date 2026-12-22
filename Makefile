@@ -28,7 +28,15 @@ DEMO_ADDR ?= 127.0.0.1:8080
 ifneq ($(origin VERSION),undefined)
 export HOMETOWER_VERSION_INPUT := $(value VERSION)
 endif
-RELEASE_VERSION := bash tests/scripts/release-version.sh
+RELEASE_SCRIPTS ?= tests/scripts
+RELEASE_VERSION := bash "$(RELEASE_SCRIPTS)/release-version.sh"
+ifdef RELEASE_TOOLS_DIR
+GEN_SBOM := "$(RELEASE_TOOLS_DIR)/gen-sbom"
+MAKE_ZIP := "$(RELEASE_TOOLS_DIR)/make-zip"
+else
+GEN_SBOM := $(GO) run ./tools/gen-sbom
+MAKE_ZIP := $(GO) run ./tools/make-zip
+endif
 DIST_DIR := dist
 RELEASE_PLATFORMS := linux-amd64 linux-arm64 darwin-arm64 darwin-amd64 windows-amd64 windows-arm64
 NOTICES := $(DIST_DIR)/THIRD_PARTY_NOTICES.txt
@@ -36,7 +44,7 @@ SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 BUILD_DATE ?= $(shell date -u -d "@$(SOURCE_DATE_EPOCH)" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 BUILDINFO := github.com/lba0zi/hometower/internal/buildinfo
-LDFLAGS := -s -w -X $(BUILDINFO).Version=$$semver -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildDate=$(BUILD_DATE) -X $(BUILDINFO).Stage=$$version
+LDFLAGS := -w -X $(BUILDINFO).Version=$$semver -X $(BUILDINFO).Commit=$(COMMIT) -X $(BUILDINFO).BuildDate=$(BUILD_DATE) -X $(BUILDINFO).Stage=$$version
 
 .DEFAULT_GOAL := build
 
@@ -56,7 +64,7 @@ web-install:
 	cd $(WEB_DIR) && $(PNPM) install --frozen-lockfile
 
 web-build: web-install
-	cd $(WEB_DIR) && $(PNPM) run build
+	cd $(WEB_DIR) && $(PNPM) run build $(WEB_CONFIG_FLAGS)
 
 # The canonical demo fixture lives at the repository root; the package copy is
 # what the binaries embed, so the two are kept identical here.
@@ -67,7 +75,7 @@ embed-web: web-build sync-demo-data
 	rm -rf $(EMBED_OUTPUT)
 	cp -R $(WEB_DIST)/. $(EMBED_DIR)/
 
-test: web-test fmt-check vet go-test acceptance licenses privacy-scan doc-links check-release-version
+test: web-test fmt-check vet go-test acceptance licenses privacy-scan doc-links check-release-version check-pre-push check-audit-wrapper
 
 fmt:
 	$(GOFMT) -w $(GOFMT_PATHS)
@@ -104,22 +112,21 @@ coverage:
 dependency-audit: go-audit web-audit
 
 go-audit:
-	GOVULNDB=https://vuln.go.dev $(GO) run $(GOVULNCHECK) -scan=package ./...
+	GO="$(GO)" bash "$(RELEASE_SCRIPTS)/check-go-advisories.sh" "$(GOVULNCHECK)" $(RELEASE_PLATFORMS)
 
-web-audit:
+web-audit: web-install
 	cd $(WEB_DIR) && $(PNPM) audit --registry=https://registry.npmjs.org
 
-web-test: web-install
+web-test: web-build
 	cd $(WEB_DIR) && $(PNPM) run check:i18n
 	cd $(WEB_DIR) && $(PNPM) run typecheck
 	cd $(WEB_DIR) && $(PNPM) run lint
 	cd $(WEB_DIR) && $(PNPM) run test
-	cd $(WEB_DIR) && $(PNPM) run build
 
 acceptance:
 	$(GO) test ./tests/... -count=1
 
-licenses:
+licenses: web-build
 	GO="$(GO)" bash tests/scripts/check-licenses.sh
 
 privacy-scan:
@@ -129,6 +136,13 @@ privacy-scan:
 
 check-release-version:
 	bash tests/scripts/check-release-version.sh
+
+.PHONY: check-pre-push check-audit-wrapper
+check-pre-push:
+	bash tests/scripts/check-pre-push.sh
+
+check-audit-wrapper:
+	bash tests/scripts/check-audit-wrapper.sh
 
 doc-links:
 	bash tests/scripts/check-doc-links.sh
@@ -145,9 +159,10 @@ release: embed-web
 	@set -euo pipefail; \
 	version="$$($(RELEASE_VERSION) resolve)"; semver="$${version#v}"; \
 	sbom="hometower-$$version-sbom.cdx.json"; \
-	rm -rf $(DIST_DIR); \
-	mkdir -p $(DIST_DIR); \
-	$(GO) run ./tools/gen-notices -out $(NOTICES); \
+	rm -rf -- "$(DIST_DIR)"; \
+	mkdir -p "$(DIST_DIR)"; \
+	GO="$(GO)" $(GEN_SBOM) -name hometower -version "$$semver" -timestamp "$(BUILD_DATE)" -check -notice NOTICE $(NOTICE_FLAGS) -notices-out "$(NOTICES)" -out "$(DIST_DIR)/$$sbom"; \
+	assets=(); \
 	for platform in $(RELEASE_PLATFORMS); do \
 		os="$${platform%-*}"; \
 		arch="$${platform#*-}"; \
@@ -159,19 +174,21 @@ release: embed-web
 		echo "release: building $$name"; \
 		CGO_ENABLED=0 GOOS="$$os" GOARCH="$$arch" $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o "$$dir/hometowerd$$exe" ./cmd/hometowerd; \
 		CGO_ENABLED=0 GOOS="$$os" GOARCH="$$arch" $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o "$$dir/hometower-mcp$$exe" ./cmd/hometower-mcp; \
-		cp LICENSE NOTICE $(NOTICES) README.md README.zh-CN.md "$$dir/"; \
+		cp LICENSE NOTICE "$(NOTICES)" README.md README.zh-CN.md "$$dir/"; \
 		mkdir -p "$$dir/docs/assets"; \
 		cp docs/assets/hometower-lockup-*.svg "$$dir/docs/assets/"; \
 		if [ "$$os" = "windows" ]; then \
-			$(GO) run ./tools/make-zip -out "$(DIST_DIR)/$$name.zip" -epoch "$(SOURCE_DATE_EPOCH)" "$$dir"; \
+			assets+=("$$name.zip"); \
+			$(MAKE_ZIP) -out "$(DIST_DIR)/$$name.zip" -epoch "$(SOURCE_DATE_EPOCH)" "$$dir"; \
 		else \
-			tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(SOURCE_DATE_EPOCH)" -C $(DIST_DIR) -cf - "$$name" | gzip -n -9 > "$(DIST_DIR)/$$name.tar.gz"; \
+			assets+=("$$name.tar.gz"); \
+			tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(SOURCE_DATE_EPOCH)" -C "$(DIST_DIR)" -cf - "$$name" | gzip -n -9 > "$(DIST_DIR)/$$name.tar.gz"; \
 		fi; \
 		rm -rf "$$dir"; \
 	done; \
-	$(GO) run ./tools/gen-sbom -name hometower -version "$$semver" -timestamp "$(BUILD_DATE)" -check -notice NOTICE -out "$(DIST_DIR)/$$sbom"; \
-	cd $(DIST_DIR); \
-	LC_ALL=C sha256sum "hometower-$$version"-*.tar.gz "hometower-$$version"-*.zip "$$sbom" > SHA256SUMS; \
+	rm -- "$(NOTICES)"; \
+	cd "$(DIST_DIR)"; \
+	LC_ALL=C sha256sum "$${assets[@]}" "$$sbom" > SHA256SUMS; \
 	sha256sum --check SHA256SUMS
 
 release-check:

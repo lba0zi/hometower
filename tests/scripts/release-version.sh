@@ -42,8 +42,18 @@ case "${1:-}" in
   notes)
     tag="$(bash "${BASH_SOURCE[0]}" tag "${2:-}")"
     notes="docs/releases/$tag.md"
-    if [[ ! -f "$notes" || -L "$notes" ]] || ! grep -q '[^[:space:]]' "$notes"; then
+    if [[ ! -f "$notes" || -L "$notes" || -L docs/releases || -L docs ]] ||
+       ! grep -q '[^[:space:]]' "$notes"; then
       fail "missing or blank release notes at $notes"
+    fi
+    heading=''
+    IFS= read -r heading < "$notes" || true
+    case "${heading%$'\r'}" in
+      "# HomeTower $tag" | "# HomeTower $tag — "*) ;;
+      *) fail "release notes must open with the exact HomeTower version $tag" ;;
+    esac
+    if ! sed '1d' "$notes" | grep '[^[:space:]]' >/dev/null; then
+      fail "missing release notes body at $notes"
     fi
     printf '%s\n' "$notes"
     ;;
@@ -57,5 +67,21 @@ case "${1:-}" in
       fail "the publication tag does not point to HEAD"
     bash "${BASH_SOURCE[0]}" notes "$tag"
     ;;
-  *) fail "expected resolve, tag, notes or publish" ;;
+  prerelease)
+    tag="$(bash "${BASH_SOURCE[0]}" tag "${2:-}")"
+    case "$tag" in
+      v0.1.* | *-*) printf '%s\n' true ;;
+      *) printf '%s\n' false ;;
+    esac
+    ;;
+  legacy)
+    tag="$(bash "${BASH_SOURCE[0]}" tag "${2:-}")"
+    # The historical NOTICE format is accepted only for these immutable trees.
+    case "$tag:$(git rev-parse HEAD)" in
+      v0.1.0:2c580ff2382624182ef7c7080d3c96e8becc1b73 | \
+      v0.1.1:5d297e3a61b3173cfd478805f52556888b4513f6) printf '%s\n' true ;;
+      *) printf '%s\n' false ;;
+    esac
+    ;;
+  *) fail "expected resolve, tag, notes, publish, prerelease or legacy" ;;
 esac

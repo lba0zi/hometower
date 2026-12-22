@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
@@ -79,4 +80,88 @@ test("approval is disabled for expired, busy, or username-less proposals", () =>
     assert.match(html, /<button[^>]*btn-primary[^>]*disabled/);
   }
   assert.match(render([proposal], true), /<button[^>]*btn-danger[^>]*disabled/);
+});
+
+test("operator edits and clicks issue only the selected mutation, with one CSRF retry", async (t) => {
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  Object.assign(globalThis, globals);
+  let root;
+  t.after(async () => {
+    if (root) await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const { createRoot } = await import("react-dom/client");
+  const { loadSession, approveLocalProposal, rejectLocalProposal } = await vite.ssrLoadModule("/src/api.ts");
+  root = createRoot(document.querySelector("main"));
+
+  const id = "fixture proposal/1";
+  const path = "/api/local/proposals/fixture%20proposal%2F1";
+  const calls = [];
+  let sessions = 0;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const token = init.headers.get("X-HomeTower-CSRF");
+    calls.push([url, init.method ?? "GET", token, init.body ? JSON.parse(init.body) : null]);
+    if (url === "/api/session") {
+      sessions++;
+      return Response.json({ mode: "local", csrfToken: `fixture-session-${sessions}` });
+    }
+    if (url === `${path}/approve` && token === "fixture-session-1") {
+      return Response.json({ code: "csrf" }, { status: 403 });
+    }
+    if (url === `${path}/approve` || url === `${path}/reject`) {
+      return Response.json({ proposal: { id }, device: {} });
+    }
+    assert.fail(`unexpected fetch to ${url}`);
+  });
+
+  await loadSession();
+  let completion;
+  await act(() => root.render(createElement(PendingProposals, {
+    proposals: [{ ...proposal, id }],
+    leads: [],
+    busy: false,
+    onApprove: (...args) => (completion = approveLocalProposal(...args)),
+    onReject: (...args) => (completion = rejectLocalProposal(...args)),
+  })));
+  const [alias, username] = document.querySelectorAll("input");
+  const [approve, reject] = document.querySelectorAll("button");
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  async function edit(field, value) {
+    await act(() => {
+      setValue.call(field, value);
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  }
+
+  await edit(alias, "  Fixture alias  ");
+  await edit(username, "   ");
+  assert.equal(approve.disabled, true);
+  approve.click();
+  assert.equal(calls.length, 1);
+
+  await edit(username, "  fixture-operator  ");
+  assert.equal(approve.disabled, false);
+  await act(async () => {
+    approve.click();
+    await completion;
+  });
+  await act(async () => {
+    reject.click();
+    await completion;
+  });
+
+  const body = { alias: "Fixture alias", username: "fixture-operator" };
+  assert.deepEqual(calls, [
+    ["/api/session", "GET", null, null],
+    [`${path}/approve`, "POST", "fixture-session-1", body],
+    ["/api/session", "GET", null, null],
+    [`${path}/approve`, "POST", "fixture-session-2", body],
+    [`${path}/reject`, "POST", "fixture-session-2", {}],
+  ]);
 });

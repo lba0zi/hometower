@@ -23,9 +23,9 @@ Use the Makefile targets, locally and in CI, instead of ad hoc commands:
 | `make test` | Go formatting, vet and tests, frontend i18n, typecheck, lint, unit and component tests, production build, acceptance, licenses, privacy and documentation links |
 | `make pre-push` | Runs Go race tests and vet for all six release targets |
 | `make coverage` | Checks core Go package statement coverage against `tests/coverage-baseline.tsv` and writes a text report and coverage profile to `tests/.tmp/` |
-| `make dependency-audit` | Checks Go dependencies and the full frontend lockfile, including development tools, for known advisories |
+| `make dependency-audit` | Checks the Go package graph for each release platform and the full frontend lockfile for known advisories |
 | `make release` | Builds six archives, the CycloneDX SBOM and checksums in `dist/` |
-| `make release-check` | Verifies the six archives, SBOM, checksums and Linux amd64 binary versions for the requested version |
+| `make release-check` | Verifies the exact asset set, SBOM, notices and checksums, plus the format, architecture, command and version of all 12 binaries. Runs a demo smoke test on Linux amd64 |
 | `make demo` | Starts the demo console on a loopback address |
 | `make clean` | Removes build and temporary output |
 
@@ -37,15 +37,19 @@ network, a private key or an external AI account.
 
 On Linux, run `make pre-push` directly or opt in to the checked-in hook
 with `git config --local core.hooksPath .githooks`. That Git setting is
-shared by worktrees of the same clone. If you already use a hook, add
-`make pre-push` to it. The hook runs race tests before vet and propagates
-either failure.
+shared by worktrees of the same clone. The hook reads the source object for
+each pushed ref, peels tags and runs race tests and cross-platform vet once
+per distinct commit in a temporary detached worktree. Deleting refs requires
+no check. The hook leaves your working files, index and branch in place and
+propagates check failures. Running `make pre-push` directly checks your
+current working tree.
 
 The advisory gate uses pinned govulncheck in package mode and pnpm's bulk
 advisory endpoint. It checks imported Go packages locally against the Go
 vulnerability database and sends frontend dependency names and versions to the
 public npm registry. Source, fixtures and environment secrets stay local. A
-database or registry error fails the check, so retry after connectivity returns.
+database or registry error fails the check. The release workflow runs the
+gate on the tagged source before attestation and publication.
 
 ## Build and release versions
 
@@ -60,13 +64,26 @@ Run `make release VERSION=…` followed by `make release-check VERSION=…` for
 an explicit version. The checker rejects stale artifacts for a different
 version. Rebuild the release or use `make clean` before testing after changing
 versions. `make pre-public-check` requires a clean working tree and complete
-Git history and checks committed trees and full commit messages without
-printing matched text.
+Git history. The privacy scan checks tracked working-tree text, then scans
+reachable commit trees, paths, commit messages, author and committer fields,
+ref names, and annotated tag contents for known patterns. Reports identify
+the category and, for history, the Git object ID. Binary contents, untracked
+files, unreachable objects, reflogs, local Git configuration and arbitrary
+personal names or email addresses are outside its coverage.
 
-Publishing requires a version tag on the exact checked-out commit and a
-nonblank `docs/releases/<tag>.md` file from that commit. The publishing
-workflow also verifies that the commit is on `main` and checks the remote tag
-again before publishing.
+Publishing requires a version tag on the exact checked-out commit. Put the
+notes in `docs/releases/<tag>.md` and start with `# HomeTower <tag>`, optionally
+followed by ` — <title>`, then write the release notes below it. The workflow
+uses the validator from its own revision, builds the tagged source, verifies
+ancestry on `main`, and rechecks the remote tag before publishing. The two
+historical preview tags use their original notes, source and lockfiles with
+the same artifact and advisory gates.
+
+`make licenses` builds the web console first. The tools use Vite's emitted
+module inventory and the six Go package graphs to determine required
+dependencies. Write each NOTICE dependency row as
+`ecosystem package version | SPDX expression`, with four leading spaces.
+Build-only entries are included in the SBOM inventory with excluded scope.
 
 ## Code style
 

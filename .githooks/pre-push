@@ -1,4 +1,33 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(git rev-parse --show-toplevel)"
-exec make pre-push
+root="$(git rev-parse --show-toplevel)"
+scratch="$(mktemp -d)"
+prepared=
+cleanup() {
+  if [[ -n "$prepared" ]]; then
+    git -C "$root" worktree remove --force "$prepared" >/dev/null 2>&1 || return
+  fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+declare -A checked=()
+# Git supplies the actual source object for every ref update, including an
+# annotated tag object. Validate its peeled commit once, even across refs.
+while read -r local_ref local_oid remote_ref remote_oid; do
+  [[ -n "$local_ref" && -n "$local_oid" && -n "$remote_ref" && -n "$remote_oid" ]] || exit 1
+  [[ "$local_oid" =~ ^0+$ ]] && continue
+  commit="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$root" rev-parse --verify "$local_oid^{commit}")"
+  [[ ! ${checked[$commit]+yes} ]] || continue
+  checked["$commit"]=1
+  echo "pre-push: checking $commit"
+  prepared="$scratch/worktree"
+  GIT_NO_REPLACE_OBJECTS=1 git -C "$root" -c core.hooksPath=/dev/null worktree add --quiet --detach "$prepared" "$commit"
+  (
+    # Resolve Git metadata relative to the detached tree during the checks.
+    while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
+    cd "$prepared"
+    GIT_NO_REPLACE_OBJECTS=1 make pre-push </dev/null
+  )
+  git -C "$root" worktree remove --force "$prepared"
+  prepared=
+done

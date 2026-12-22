@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Static privacy and credential scan for the HomeTower repository.
 #
-# The scan fails when a file in the working tree contains a private network
-# address, a personal home path, the current machine username outside the Go
-# module placeholder path, private key material or a well known token prefix.
+# Scan tracked working-tree text and recognize known privacy and credential
+# patterns. History mode also checks Git metadata. Keep diagnostics redacted.
 #
 # Every pattern is assembled from fragments, so this script never contains the
 # literal text it searches for and needs no self exclusion list.
@@ -65,6 +64,10 @@ report_class() {
 # files lists the text candidates of a directory tree, skipping generated and
 # dependency directories.
 files() {
+  if [ "${2:-}" = tracked ]; then
+    git -C "$1" ls-files -z --cached
+    return
+  fi
   find "$1" \
     -name .git -prune -o \
     -name node_modules -prune -o \
@@ -73,35 +76,35 @@ files() {
     -name .tmp -prune -o \
     -path "*/internal/webui/assets/assets" -prune -o \
     -path "*/internal/webui/assets/index.html" -prune -o \
-    -type f -print
+    -type f -print0
 }
 
 scan_tree() {
   local root="$1"
-  while IFS= read -r file; do
-    [ -f "$file" ] || continue
+  while IFS= read -r -d '' file; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
     grep -Iq . "$file" 2>/dev/null || continue
     if grep -Eq "$addresses|$private_ten|$private_172" "$file"; then
-      report_class address "$file contains a private network address"
+      report_class address "tracked text contains a private network address"
     fi
     if grep -Eq "$personal|$notes" "$file"; then
-      report_class path "$file contains a personal path"
+      report_class path "tracked text contains a personal path"
     fi
     local marker
     for marker in "${KEY_MARKERS[@]}"; do
       if grep -Fq "$marker" "$file"; then
-        report_class key "$file contains private key material"
+        report_class key "tracked text contains private key material"
         break
       fi
     done
     local pattern
     for pattern in "${TOKEN_PATTERNS[@]}"; do
       if grep -Eq "$pattern" "$file"; then
-        report_class token "$file contains a token pattern"
+        report_class token "tracked text contains a token pattern"
         break
       fi
     done
-  done < <(files "$root")
+  done < <(files "$root" "${2:-}")
   return 0
 }
 
@@ -118,25 +121,26 @@ scan_username() {
   local generic
   for generic in $GENERIC_USERS; do
     if [ "$user" = "$generic" ]; then
-      echo "privacy-scan: skipping the generic account name $user"
+      echo "privacy-scan: skipping a generic account name"
       return 0
     fi
   done
-  while IFS= read -r file; do
-    [ -f "$file" ] || continue
+  while IFS= read -r -d '' file; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
     grep -Iq . "$file" 2>/dev/null || continue
     # The Go module placeholder path is the single documented exception.
     if grep -Ev "$MODULE_PATH" "$file" | grep -Fq "$user"; then
-      report "$file contains the machine username outside the module path"
+      report "tracked text contains the machine username outside the module path"
     fi
-  done < <(files "$root")
+  done < <(files "$root" "${2:-}")
   return 0
 }
 
 # Use the same rules for committed trees and complete commit messages. No
 # matched text, user-controlled filename or ref name is written to a log.
 scan_history() {
-  local repo="$1" shallow commits commit message status
+  local repo="$1" shallow commits commit message status identities refs oid type ref tag
+  local -a result
   local pattern="$addresses|$private_ten|$private_172|$personal|$notes"
   local rule
   for rule in "${KEY_MARKERS[@]}" "${TOKEN_PATTERNS[@]}"; do
@@ -149,7 +153,8 @@ scan_history() {
     return 2
   fi
 
-  commits="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" rev-list --all HEAD 2>/dev/null)" || return 2
+  local -a git_repo=(env GIT_NO_REPLACE_OBJECTS=1 git -C "$repo")
+  commits="$("${git_repo[@]}" rev-list --all HEAD 2>/dev/null)" || return 2
   for commit in $commits; do
     status=0
     GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" grep --no-textconv -I -q -E "$pattern" "$commit" -- . 2>/dev/null || status=$?
@@ -158,8 +163,16 @@ scan_history() {
       1) ;;
       *) return 2 ;;
     esac
-
-    message="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$repo" show -s --format=%B "$commit" 2>/dev/null)" || return 2
+    # Do not stop reading paths early. A Git failure must fail the scan even
+    # when the matcher already saw a hit.
+    if "${git_repo[@]}" ls-tree -rz --name-only "$commit" 2>/dev/null |
+      grep -zE "$pattern" >/dev/null; then
+      report "commit $commit has a privacy or credential pattern in a filename"
+    else
+      result=("${PIPESTATUS[@]}")
+      [[ "${result[0]}" == 0 && "${result[1]}" == 1 ]] || return 2
+    fi
+    message="$("${git_repo[@]}" show -s --format=%B "$commit" 2>/dev/null)" || return 2
     status=0
     grep -Eq "$pattern" <<< "$message" || status=$?
     case "$status" in
@@ -167,7 +180,23 @@ scan_history() {
       1) ;;
       *) return 2 ;;
     esac
+    identities="$("${git_repo[@]}" show -s --format='%an%n%ae%n%cn%n%ce' "$commit" 2>/dev/null)" || return 2
+    if grep -Eq "$pattern" <<< "$identities"; then
+      report "commit $commit has a privacy or credential pattern in author or committer metadata"
+    fi
   done
+  refs="$("${git_repo[@]}" for-each-ref --format='%(objectname) %(objecttype) %(refname)' 2>/dev/null)" || return 2
+  while read -r oid type ref; do
+    if grep -Eq "$pattern" <<< "$ref"; then
+      report "object $oid has a privacy or credential pattern in a ref name"
+    fi
+    if [ "$type" = tag ]; then
+      tag="$("${git_repo[@]}" cat-file tag "$oid" 2>/dev/null)" || return 2
+      if grep -Eq "$pattern" <<< "$tag"; then
+        report "tag object $oid has a privacy or credential pattern in its annotation or tagger metadata"
+      fi
+    fi
+  done <<< "$refs"
 }
 
 history_selftest() (
@@ -197,6 +226,19 @@ history_selftest() (
     echo "privacy-scan selftest: history output included the matched text" >&2
     return 1
   fi
+
+  printf '%s\n' 'clean file content' > "$repo/$fake.txt"
+  git -C "$repo" add -- "$fake.txt"
+  git -C "$repo" -c user.name="$fake" -c user.email=fixture@example.com commit -qm metadata
+  git -C "$repo" branch "test-$fake"
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.com \
+    tag -am "synthetic tag annotation $fake" fixture-tag
+  (scan_history "$repo" && test "$violations" -eq 7) 2>"$log"
+  grep -q 'pattern in a filename' "$log"
+  grep -q 'author or committer metadata' "$log"
+  grep -q 'pattern in a ref name' "$log"
+  grep -q 'annotation or tagger metadata' "$log"
+  ! grep -Fq "$fake" "$log"
 
   git clone -q --depth=1 --single-branch "file://$repo" "$SELFTEST_TMP/shallow"
   local status=0
@@ -245,7 +287,7 @@ selftest() {
   done
   violations=0
   history_selftest "$fake_github_token"
-  echo "privacy-scan selftest: history checks passed (subject, body, tree, redaction and shallow checkout)"
+  echo "privacy-scan selftest: history checks passed (text, filenames, identities, refs, annotated tags, redaction and shallow checkout)"
   echo "privacy-scan selftest: ok (address, path, key and token rules all fired)"
 }
 
@@ -257,10 +299,10 @@ fi
 cd "$ROOT"
 violations=0
 if [ "${1:-}" = "--history" ]; then
-  scan_history "$ROOT" || { echo "privacy-scan: could not scan complete Git history" >&2; exit 2; }
+  scan_history "${2:-$ROOT}" || { echo "privacy-scan: could not scan complete Git history" >&2; exit 2; }
 else
-  scan_tree .
-  scan_username .
+  scan_tree . tracked
+  scan_username . tracked
 fi
 
 if [ "$violations" -ne 0 ]; then

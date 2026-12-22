@@ -9,13 +9,10 @@ package acceptance
 
 import (
 	"archive/tar"
-	"archive/zip"
 	"bufio"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,8 +35,8 @@ import (
 	"github.com/lba0zi/hometower/internal/executor"
 	"github.com/lba0zi/hometower/internal/keyring"
 	"github.com/lba0zi/hometower/internal/onboarding"
+	"github.com/lba0zi/hometower/internal/releaseverify"
 	"github.com/lba0zi/hometower/internal/store"
-
 	_ "modernc.org/sqlite" // the same pure Go driver the ledger uses
 )
 
@@ -379,9 +376,6 @@ func releaseDistDir(t *testing.T, root string) string {
 
 func expectedReleaseVersion(t *testing.T, root string) string {
 	t.Helper()
-	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
-		t.Skip("release archive packaging and linux-amd64 binary execution run on linux/amd64")
-	}
 	cmd := exec.Command("make", "--no-print-directory", "-s", "print-version")
 	cmd.Dir = root
 	out, err := cmd.CombinedOutput()
@@ -410,41 +404,6 @@ func findReleaseTarball(t *testing.T, root, version string) string {
 		t.Fatalf("expected the archive for %s: %v", version, err)
 	}
 	return tarball
-}
-
-func verifyChecksums(t *testing.T, dist string) []string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
-	if err != nil {
-		t.Fatalf("read SHA256SUMS: %v", err)
-	}
-	names := []string{}
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			t.Fatalf("unexpected SHA256SUMS line %q", line)
-		}
-		if filepath.Base(fields[1]) != fields[1] || fields[1] == "." || fields[1] == ".." {
-			t.Fatalf("invalid artifact filename %q", fields[1])
-		}
-		raw, err := os.ReadFile(filepath.Join(dist, fields[1]))
-		if err != nil {
-			t.Fatalf("read %s: %v", fields[1], err)
-		}
-		digest := sha256.Sum256(raw)
-		if hex.EncodeToString(digest[:]) != fields[0] {
-			t.Fatalf("%s does not match its SHA-256 checksum", fields[1])
-		}
-		names = append(names, fields[1])
-	}
-	if len(names) < 2 {
-		t.Fatalf("SHA256SUMS must cover the archive and the bill of materials, got %v", names)
-	}
-	return names
 }
 
 func extractTarball(t *testing.T, tarball, dest string) string {
@@ -507,334 +466,20 @@ func extractTarball(t *testing.T, tarball, dest string) string {
 	return top
 }
 
-func tarballEntries(t *testing.T, path string) map[string]os.FileMode {
-	t.Helper()
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("open the archive %s: %v", path, err)
-	}
-	defer file.Close()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatalf("read the archive %s: %v", path, err)
-	}
-	defer gz.Close()
-	reader := tar.NewReader(gz)
-	entries := map[string]os.FileMode{}
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatalf("read an entry of %s: %v", path, err)
-		}
-		name := releaseEntryName(t, path, header.Name)
-		if header.Typeflag == tar.TypeReg {
-			entries[filepath.Base(name)] = os.FileMode(header.Mode).Perm()
-		}
-	}
-	return entries
-}
-
-func zipEntries(t *testing.T, path string) map[string]os.FileMode {
-	t.Helper()
-	reader, err := zip.OpenReader(path)
-	if err != nil {
-		t.Fatalf("open the zip archive %s: %v", path, err)
-	}
-	defer reader.Close()
-	entries := map[string]os.FileMode{}
-	for _, file := range reader.File {
-		name := releaseEntryName(t, path, file.Name)
-		if file.FileInfo().IsDir() {
-			continue
-		}
-		entries[filepath.Base(name)] = file.Mode().Perm()
-	}
-	return entries
-}
-
-func releaseEntryName(t *testing.T, archive, entry string) string {
-	t.Helper()
-	root := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(archive), ".tar.gz"), ".zip")
-	name := filepath.Clean(entry)
-	if name != root && !strings.HasPrefix(name, root+string(os.PathSeparator)) {
-		t.Fatalf("archive %s has an entry outside %s: %q", archive, root, entry)
-	}
-	return name
-}
-
-// archiveEntryContent reads one regular file from a release tar.gz or zip.
-func archiveEntryContent(t *testing.T, path, base string) ([]byte, bool) {
-	t.Helper()
-	if strings.HasSuffix(strings.ToLower(path), ".zip") {
-		reader, err := zip.OpenReader(path)
-		if err != nil {
-			t.Fatalf("open the zip archive %s: %v", path, err)
-		}
-		defer reader.Close()
-		for _, file := range reader.File {
-			if file.FileInfo().IsDir() || filepath.Base(filepath.Clean(file.Name)) != base {
-				continue
-			}
-			handle, err := file.Open()
-			if err != nil {
-				t.Fatalf("open %s in %s: %v", base, path, err)
-			}
-			data, err := io.ReadAll(handle)
-			closeErr := handle.Close()
-			if err != nil {
-				t.Fatalf("read %s in %s: %v", base, path, err)
-			}
-			if closeErr != nil {
-				t.Fatalf("close %s in %s: %v", base, path, closeErr)
-			}
-			return data, true
-		}
-		return nil, false
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatalf("open the archive %s: %v", path, err)
-	}
-	defer file.Close()
-	gz, err := gzip.NewReader(file)
-	if err != nil {
-		t.Fatalf("read the archive %s: %v", path, err)
-	}
-	defer gz.Close()
-	reader := tar.NewReader(gz)
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			return nil, false
-		}
-		if err != nil {
-			t.Fatalf("read an entry of %s: %v", path, err)
-		}
-		if header.Typeflag != tar.TypeReg || filepath.Base(filepath.Clean(header.Name)) != base {
-			continue
-		}
-		data, err := io.ReadAll(reader)
-		if err != nil {
-			t.Fatalf("read %s in %s: %v", base, path, err)
-		}
-		return data, true
-	}
-}
-
-func readGoModRequirements(t *testing.T, root string) []string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatalf("read go.mod: %v", err)
-	}
-	seen := map[string]bool{}
-	out := []string{}
-	add := func(path string) {
-		path = strings.TrimSpace(path)
-		if path == "" || seen[path] {
-			return
-		}
-		seen[path] = true
-		out = append(out, path)
-	}
-	inBlock := false
-	for _, raw := range strings.Split(string(data), "\n") {
-		line := raw
-		if index := strings.Index(line, "//"); index >= 0 {
-			line = line[:index]
-		}
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if inBlock {
-			if line == ")" {
-				inBlock = false
-				continue
-			}
-			fields := strings.Fields(line)
-			if len(fields) >= 1 {
-				add(fields[0])
-			}
-			continue
-		}
-		if line == "require (" {
-			inBlock = true
-			continue
-		}
-		if strings.HasPrefix(line, "require ") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 {
-				add(fields[1])
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func packageNodeModulesDir(dir string) string {
-	parent := filepath.Dir(filepath.Clean(dir))
-	if strings.HasPrefix(filepath.Base(parent), "@") {
-		return filepath.Dir(parent)
-	}
-	return parent
-}
-
-// readNpmRuntimeDependencies walks the runtime dependency closure of
-// web/package.json through the installed node_modules tree.
-func readNpmRuntimeDependencies(t *testing.T, root string) []string {
-	t.Helper()
-	webDir := filepath.Join(root, "web")
-	data, err := os.ReadFile(filepath.Join(webDir, "package.json"))
-	if err != nil {
-		t.Fatalf("read web/package.json: %v", err)
-	}
-	var manifest struct {
-		Dependencies map[string]string `json:"dependencies"`
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		t.Fatalf("decode web/package.json: %v", err)
-	}
-	type item struct {
-		nodeModules string
-		name        string
-	}
-	queue := []item{}
-	for name := range manifest.Dependencies {
-		queue = append(queue, item{nodeModules: filepath.Join(webDir, "node_modules"), name: name})
-	}
-	sort.Slice(queue, func(i, j int) bool { return queue[i].name < queue[j].name })
-
-	seenDirs := map[string]bool{}
-	names := []string{}
-	for len(queue) > 0 {
-		current := queue[0]
-		queue = queue[1:]
-		realDir, err := filepath.EvalSymlinks(filepath.Join(current.nodeModules, filepath.FromSlash(current.name)))
-		if err != nil {
-			t.Fatalf("resolve frontend package %s: %v", current.name, err)
-		}
-		if seenDirs[realDir] {
-			continue
-		}
-		seenDirs[realDir] = true
-		pkgData, err := os.ReadFile(filepath.Join(realDir, "package.json"))
-		if err != nil {
-			t.Fatalf("read package.json of %s: %v", current.name, err)
-		}
-		var pkg struct {
-			Name                 string            `json:"name"`
-			Dependencies         map[string]string `json:"dependencies"`
-			OptionalDependencies map[string]string `json:"optionalDependencies"`
-			PeerDependencies     map[string]string `json:"peerDependencies"`
-		}
-		if err := json.Unmarshal(pkgData, &pkg); err != nil {
-			t.Fatalf("decode package.json of %s: %v", current.name, err)
-		}
-		name := pkg.Name
-		if name == "" {
-			name = current.name
-		}
-		names = append(names, name)
-		deps := map[string]bool{}
-		for dep := range pkg.Dependencies {
-			deps[dep] = true
-		}
-		for dep := range pkg.OptionalDependencies {
-			deps[dep] = true
-		}
-		for dep := range pkg.PeerDependencies {
-			deps[dep] = true
-		}
-		depNames := make([]string, 0, len(deps))
-		for dep := range deps {
-			depNames = append(depNames, dep)
-		}
-		sort.Strings(depNames)
-		nextNodeModules := packageNodeModulesDir(realDir)
-		for _, dep := range depNames {
-			queue = append(queue, item{nodeModules: nextNodeModules, name: dep})
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
-// verifyThirdPartyNotices asserts the bundled notice file carries the React
-// MIT text and covers every shipped Go and frontend runtime dependency.
-func verifyThirdPartyNotices(t *testing.T, root string, content []byte) {
-	t.Helper()
-	text := string(content)
-	if strings.TrimSpace(text) == "" {
-		t.Fatal("THIRD_PARTY_NOTICES.txt must not be empty")
-	}
-	if !strings.Contains(text, "Permission is hereby granted") {
-		t.Fatal("THIRD_PARTY_NOTICES.txt must contain the React MIT license text")
-	}
-	required := append(readGoModRequirements(t, root), readNpmRuntimeDependencies(t, root)...)
-	for _, want := range required {
-		if !strings.Contains(text, want) {
-			t.Fatalf("THIRD_PARTY_NOTICES.txt must cover the shipped runtime dependency %s", want)
-		}
-	}
-}
-
 func TestReleaseMatrixCoversAllPlatforms(t *testing.T) {
 	root := repoRoot(t)
 	dist := releaseDistDir(t, root)
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		if _, err := os.Stat(dist); errors.Is(err, os.ErrNotExist) && os.Getenv("HOMETOWER_DIST_DIR") == "" {
+			t.Skip("no release artifacts; set HOMETOWER_DIST_DIR to verify the matrix")
+		}
+	}
 	version := expectedReleaseVersion(t, root)
-	findReleaseTarball(t, root, version)
-	prefix := "hometower-" + version + "-"
-
-	names := verifyChecksums(t, dist)
-	listed := map[string]bool{}
-	for _, name := range names {
-		listed[name] = true
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		findReleaseTarball(t, root, version)
 	}
-	archives := []string{
-		"darwin-amd64.tar.gz",
-		"darwin-arm64.tar.gz",
-		"linux-amd64.tar.gz",
-		"linux-arm64.tar.gz",
-		"windows-amd64.zip",
-		"windows-arm64.zip",
-	}
-	if len(names) != len(archives)+1 || !listed[prefix+"sbom.cdx.json"] {
-		t.Fatalf("SHA256SUMS must cover exactly the six archives and the SBOM for %s, got %v", version, names)
-	}
-	for _, archive := range archives {
-		name := prefix + archive
-		if !listed[name] {
-			t.Fatalf("SHA256SUMS must cover %s, got %v", name, names)
-		}
-		path := filepath.Join(dist, name)
-		suffix := ""
-		var entries map[string]os.FileMode
-		if strings.HasSuffix(archive, ".zip") {
-			suffix = ".exe"
-			entries = zipEntries(t, path)
-		} else {
-			entries = tarballEntries(t, path)
-		}
-		for _, binary := range []string{"hometowerd" + suffix, "hometower-mcp" + suffix} {
-			if entries[binary] != 0o755 {
-				t.Fatalf("%s must contain executable %s", name, binary)
-			}
-		}
-		for _, doc := range []string{"LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt", "README.md", "README.zh-CN.md"} {
-			if entries[doc] != 0o644 {
-				t.Fatalf("%s must contain %s with mode 0644", name, doc)
-			}
-		}
-		content, ok := archiveEntryContent(t, path, "THIRD_PARTY_NOTICES.txt")
-		if !ok {
-			t.Fatalf("%s must contain THIRD_PARTY_NOTICES.txt", path)
-		}
-		verifyThirdPartyNotices(t, root, content)
+	if _, err := releaseverify.Verify(dist, version, ""); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1029,62 +674,13 @@ func toolResult(t *testing.T, response map[string]any) map[string]any {
 }
 
 func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the archived demo smoke test executes Linux amd64 binaries")
+	}
 	root := repoRoot(t)
-	dist := releaseDistDir(t, root)
 	version := expectedReleaseVersion(t, root)
 	semver := strings.TrimPrefix(version, "v")
 	tarball := findReleaseTarball(t, root, version)
-
-	verifyChecksums(t, dist)
-	sbomPath := filepath.Join(dist, "hometower-"+version+"-sbom.cdx.json")
-	raw, err := os.ReadFile(sbomPath)
-	if err != nil {
-		t.Fatalf("read the bill of materials: %v", err)
-	}
-	var document struct {
-		BomFormat   string `json:"bomFormat"`
-		SpecVersion string `json:"specVersion"`
-		Metadata    struct {
-			Component struct {
-				Name    string `json:"name"`
-				Version string `json:"version"`
-			} `json:"component"`
-		} `json:"metadata"`
-		Components []struct {
-			Name     string `json:"name"`
-			Version  string `json:"version"`
-			PURL     string `json:"purl"`
-			Licenses []struct {
-				License struct {
-					ID string `json:"id"`
-				} `json:"license"`
-			} `json:"licenses"`
-		} `json:"components"`
-	}
-	if err := json.Unmarshal(raw, &document); err != nil {
-		t.Fatalf("decode the bill of materials: %v", err)
-	}
-	if document.BomFormat != "CycloneDX" || document.SpecVersion != "1.5" {
-		t.Fatalf("expected a CycloneDX 1.5 document, got %s %s", document.BomFormat, document.SpecVersion)
-	}
-	if document.Metadata.Component.Name != "hometower" || document.Metadata.Component.Version != semver {
-		t.Fatalf("the document must describe hometower, got %+v", document.Metadata.Component)
-	}
-	if len(document.Components) == 0 {
-		t.Fatal("the bill of materials lists no component")
-	}
-	found := map[string]bool{}
-	for _, component := range document.Components {
-		if component.Name == "" || component.Version == "" || component.PURL == "" {
-			t.Fatalf("a component is missing a name, a version or a purl: %+v", component)
-		}
-		found[component.Name] = true
-	}
-	for _, want := range []string{"modernc.org/sqlite", "golang.org/x/crypto", "react", "react-dom"} {
-		if !found[want] {
-			t.Fatalf("the bill of materials must list %s", want)
-		}
-	}
 
 	// Everything below runs from the extracted archive only.
 	tempRoot := t.TempDir()
@@ -1099,11 +695,6 @@ func TestReleaseArchiveReproducesTheDemoInACleanDirectory(t *testing.T) {
 			t.Fatalf("the archive must contain %s: %v", name, err)
 		}
 	}
-	notices, err := os.ReadFile(filepath.Join(extracted, "THIRD_PARTY_NOTICES.txt"))
-	if err != nil {
-		t.Fatalf("read the bundled third-party notices: %v", err)
-	}
-	verifyThirdPartyNotices(t, root, notices)
 
 	for _, program := range []string{"hometowerd", "hometower-mcp"} {
 		cmd := exec.Command(filepath.Join(extracted, program), "--version")

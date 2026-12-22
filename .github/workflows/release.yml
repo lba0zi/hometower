@@ -65,16 +65,10 @@ jobs:
           # Fetch the fully qualified tag ref from the remote so a moved or
           # deleted tag can never fall back to a local ref or a branch.
           git fetch --no-tags --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
-          peeled_sha="$(git rev-list -n 1 "refs/tags/${TAG}")"
+          tag_sha="$(git rev-parse --verify "refs/tags/${TAG}")"
+          peeled_sha="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
           if [ -z "${peeled_sha}" ]; then
             echo "refusing to publish: ${TAG} did not resolve to a commit" >&2
-            exit 1
-          fi
-          # Check out the exact commit the tag peels to and bind the build to it.
-          git checkout --detach --force "${peeled_sha}"
-          head_sha="$(git rev-parse HEAD)"
-          if [ "${head_sha}" != "${peeled_sha}" ]; then
-            echo "refusing to publish: checkout is ${head_sha}, expected ${peeled_sha}" >&2
             exit 1
           fi
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
@@ -89,15 +83,22 @@ jobs:
             exit 1
           fi
           echo "peeled_sha=${peeled_sha}" >> "${GITHUB_OUTPUT}"
+          echo "tag_sha=${tag_sha}" >> "${GITHUB_OUTPUT}"
+          git worktree add --detach "$RUNNER_TEMP/hometower-source" "$peeled_sha"
 
       - name: Require release notes and bind the build version
         id: notes
+        shell: bash
         env:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           set -euo pipefail
-          notes="$(HOMETOWER_VERSION_INPUT="$TAG" bash tests/scripts/release-version.sh publish "$TAG")"
-          echo "path=$notes" >> "$GITHUB_OUTPUT"
+          validator="$GITHUB_WORKSPACE/tests/scripts/release-version.sh"
+          cd "$RUNNER_TEMP/hometower-source"
+          notes="$(HOMETOWER_VERSION_INPUT="$TAG" bash "$validator" publish "$TAG")"
+          echo "path=$PWD/$notes" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$(bash "$validator" prerelease "$TAG")" >> "$GITHUB_OUTPUT"
+          echo "legacy=$(bash "$validator" legacy "$TAG")" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         # actions/setup-go v6.5.0
@@ -116,29 +117,51 @@ jobs:
       - name: Enable pnpm through corepack
         run: corepack enable pnpm
 
-      # The published artifacts are produced by the same entry point a
-      # maintainer runs locally: the six platform archives, the CycloneDX
-      # SBOM and SHA256SUMS all come from make release.
-      - name: make release
+      - name: Build the tagged tree with the workflow revision release tools
+        shell: bash
         env:
           TAG: ${{ steps.release.outputs.tag }}
-        run: make release VERSION="${TAG}"
+          LEGACY: ${{ steps.notes.outputs.legacy }}
+        run: bash tests/scripts/build-tagged-release.sh "$RUNNER_TEMP/hometower-source" "$RUNNER_TEMP/hometower-tools" "$TAG" "$LEGACY"
 
-      - name: Verify the release artifacts and run the standard checks
+      - name: Run the standard source checks
+        shell: bash
         env:
-          VERSION: ${{ steps.release.outputs.tag }}
-        run: make release-check test pre-public-check
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/hometower-source"
+          make -C "$source" test pre-public-check VERSION="$TAG"
+          bash tests/scripts/privacy-scan.sh --history "$source"
 
-      - name: Verify the checksums again
-        run: cd dist && sha256sum --check SHA256SUMS
+      - name: Recheck dependency advisories on the tagged source for every release target
+        run: |
+          make -C "$RUNNER_TEMP/hometower-source" -f "$GITHUB_WORKSPACE/Makefile" \
+            dependency-audit RELEASE_SCRIPTS="$GITHUB_WORKSPACE/tests/scripts"
+
+      - name: Verify the exact set of release assets
+        id: assets
+        shell: bash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          PEELED_SHA: ${{ steps.verify.outputs.peeled_sha }}
+        run: |
+          set -euo pipefail
+          verifier="$RUNNER_TEMP/hometower-tools/verify-release"
+          paths="$("$verifier" -dist "$RUNNER_TEMP/hometower-source/dist" -version "$TAG" -commit "$PEELED_SHA")"
+          printf "%s\n" "$paths" > "$RUNNER_TEMP/hometower-release-assets"
+          sha256sum "$RUNNER_TEMP/hometower-source/dist/SHA256SUMS" > "$RUNNER_TEMP/hometower-attested-checksums"
+          {
+            echo "paths<<HOMETOWER_ASSETS"
+            printf "%s\n" "$paths"
+            echo "HOMETOWER_ASSETS"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Attest the build provenance
         # actions/attest-build-provenance v4.2.2
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
-          subject-path: |
-            dist/hometower-*.tar.gz
-            dist/hometower-*.zip
+          subject-path: ${{ steps.assets.outputs.paths }}
 
       - name: Publish the release
         # Only a validated v* tag can reach this step: the resolve step above
@@ -148,8 +171,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
+          TAG_SHA: ${{ steps.verify.outputs.tag_sha }}
           PEELED_SHA: ${{ steps.verify.outputs.peeled_sha }}
           NOTES: ${{ steps.notes.outputs.path }}
+          PRERELEASE: ${{ steps.notes.outputs.prerelease }}
         run: |
           set -euo pipefail
           if [ -z "${PEELED_SHA}" ]; then
@@ -171,24 +196,30 @@ jobs:
             echo "refusing to publish: ${TAG} no longer exists on the remote" >&2
             exit 1
           fi
+          if [ "${tag_sha}" != "${TAG_SHA}" ]; then
+            echo "refusing to publish: ${TAG} now identifies a different tag object" >&2
+            exit 1
+          fi
           effective_sha="${peeled_remote:-${tag_sha}}"
           if [ "${effective_sha}" != "${PEELED_SHA}" ]; then
             echo "refusing to publish: ${TAG} now peels to ${effective_sha}, not the built commit ${PEELED_SHA}" >&2
             exit 1
           fi
-          # Every v0.1.* release is a public preview, so it is published as a
-          # pre-release. A later stable line is published as a normal release.
-          prerelease=""
-          case "${TAG}" in
-            v0.1.*) prerelease="--prerelease" ;;
-          esac
+          # Reverify and require the exact list already sent to attestation.
+          verifier="$RUNNER_TEMP/hometower-tools/verify-release"
+          paths="$("$verifier" -dist "$RUNNER_TEMP/hometower-source/dist" -version "$TAG" -commit "$PEELED_SHA")"
+          if [ "$paths" != "$(cat "$RUNNER_TEMP/hometower-release-assets")" ]; then
+            echo "refusing to publish: the verified file list changed" >&2
+            exit 1
+          fi
+          sha256sum --check "$RUNNER_TEMP/hometower-attested-checksums"
+          mapfile -t assets <<< "$paths"
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
           gh release create "${TAG}" \
             --verify-tag \
             --target "${PEELED_SHA}" \
             --title "${TAG}" \
             --notes-file "${NOTES}" \
-            ${prerelease} \
-            dist/hometower-*.tar.gz \
-            dist/hometower-*.zip \
-            dist/hometower-*-sbom.cdx.json \
-            dist/SHA256SUMS
+            "${flags[@]}" \
+            "${assets[@]}"
