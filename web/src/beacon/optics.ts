@@ -19,6 +19,18 @@ export function nearest(a: number, choices: readonly number[]) {
     if (Math.abs(turn(a, choices[i]!)) < Math.abs(turn(a, choices[n]!))) n = i;
   return n;
 }
+export const SIGNAL_HOME = -0.39;
+function point(theta: number, offset = 0) {
+  return ((155 + offset) * Math.cos(theta)).toFixed(2) + " " + ((36 + offset) * Math.sin(theta)).toFixed(2);
+}
 export function satellite(theta: number) {
-  return "translate(" + (155 * Math.cos(theta)).toFixed(2) + " " + (36 * Math.sin(theta)).toFixed(2) + ")";
+  return "translate(" + point(theta) + ")";
+}
+
+// The head and both afterimages share an angular coordinate. A second
+// elliptical arc sits just outside the first and converges on the head.
+export function tail(theta: number, outer = false) {
+  const r = outer ? 4 : 0;
+  const start = theta + (outer ? 1.14 : 1.37);
+  return "M" + point(start, r) + "A" + (155 + r) + " " + (36 + r) + " 0 0 0 " + point(theta, r);
 }

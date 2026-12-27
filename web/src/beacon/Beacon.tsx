@@ -5,6 +5,7 @@ import { StationID } from "../components/BrandMark";
 import { Hardware } from "../components/Hardware";
 import { RadarIcon, ServerIcon } from "../components/Icons";
 import { nearest, position, slots, wrap } from "./optics";
+import { connectTransmission } from "./transmission";
 
 // Pointer movement over the device dial only changes the readout.
 const Broadcast = memo(StationID);
@@ -77,10 +78,34 @@ export function Beacon<D extends Unit>({
     !options.motion ||
     matchMedia("(prefers-reduced-motion: reduce), (update: slow)").matches ||
     navigator.hardwareConcurrency <= 2;
-  // A held frame. Only an explicit gesture changes the projection.
   const [spin, setSpin] = useState(0);
   const [aimed, setAimed] = useState<number | null>(null);
   const pointerAngle = useRef<number | null>(null);
+  const transmission = useRef<ReturnType<typeof connectTransmission> | null>(null);
+  // Theme changes replace the SVG's light-dependent layers.
+  useLayoutEffect(() => {
+    if (!el.current) return;
+    const controller = connectTransmission(el.current);
+    transmission.current = controller;
+    return () => {
+      controller.dispose();
+      transmission.current = null;
+    };
+  }, [options.day]);
+  useLayoutEffect(() => {
+    transmission.current?.update({
+      selected: current.id,
+      bearing,
+      aimed,
+      spin,
+      pure,
+      grid,
+      motion: options.motion,
+      stopped: options.stopped,
+      scanning: !!options.scanning,
+    });
+  });
+
   function pointAt(value: number | null) {
     pointerAngle.current = value;
     setAimed(value);
@@ -306,7 +331,7 @@ export function Beacon<D extends Unit>({
       </header>
       <div ref={el} className="b-sea" inert={grid}>
         <div className="b-transmission">
-          <Broadcast light={options.day} phase={pure ? spin : 0} />
+          <Broadcast light={options.day} live />
         </div>
         <div className="b-graticule" aria-hidden="true">
           <i />
@@ -372,9 +397,7 @@ export function Beacon<D extends Unit>({
           })}
         </div>
         <div className="b-dial" onPointerDown={(e) => down(e, true)} {...gestures}>
-          <output aria-hidden="true">
-            {String(wrap(Math.round(aimed ?? bearing), 360)).padStart(3, "0")}°
-          </output>
+          <output aria-hidden="true" />
           <span>{t("beacon.drag")}</span>
         </div>
       </div>

@@ -896,3 +896,112 @@ test("manual longitude changes keep the signal, light trails and wordmark regist
   }
   assert.equal(start.outerHTML, turned.outerHTML);
 });
+
+test("the live orbit carries its wake, follows device changes and respects motion controls", async (t) => {
+  const { StationID } = await vite.ssrLoadModule("/src/components/BrandMark.tsx");
+  const { connectTransmission } = await vite.ssrLoadModule("/src/beacon/transmission.ts");
+  const { satellite, SIGNAL_HOME } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  const dom = new JSDOM(
+    "<main>" + renderToStaticMarkup(createElement(StationID, { live: true })) + "<output></output></main>",
+    { pretendToBeVisual: true },
+  );
+  const win = dom.window;
+  const doc = win.document;
+  const main = doc.querySelector("main");
+  const calm = new win.EventTarget();
+  calm.matches = false;
+  win.matchMedia = () => calm;
+  Object.defineProperty(win.navigator, "hardwareConcurrency", { value: 8 });
+  let intersect;
+  win.IntersectionObserver = class {
+    constructor(fn) {
+      intersect = fn;
+    }
+    observe() {}
+    disconnect() {}
+  };
+  let pending;
+  win.requestAnimationFrame = (callback) => {
+    assert.equal(pending, undefined, "a single animation clock per console");
+    pending = callback;
+    return 1;
+  };
+  win.cancelAnimationFrame = () => {
+    pending = undefined;
+  };
+  const controller = connectTransmission(main);
+  t.after(() => {
+    controller.dispose();
+    win.close();
+  });
+  let view = {
+    selected: "a",
+    bearing: 315,
+    aimed: null,
+    spin: 0,
+    pure: false,
+    grid: false,
+    motion: true,
+    stopped: false,
+    scanning: false,
+  };
+  const update = (values) => {
+    view = { ...view, ...values };
+    controller.update(view);
+  };
+  const attr = (selector, name) => main.querySelector(selector).getAttribute(name);
+  const head = () => attr(".ht-satellite", "transform");
+  const globe = () => attr(".ht-meridian", "d");
+  let clock = 0;
+  function run(count) {
+    const frames = [];
+    for (let i = 0; i < count; i++) {
+      const step = pending;
+      pending = undefined;
+      step((clock += 40));
+      const position = head().slice(10, -1);
+      assert.ok(attr(".ht-trail path", "d").endsWith(position));
+      frames.push({
+        position,
+        x: Number(position.split(" ")[0]),
+        text: main.querySelector("output").textContent,
+      });
+    }
+    return frames;
+  }
+  update({});
+  const base = globe();
+  run(65);
+  assert.notEqual(globe(), base);
+  update({ selected: "b", bearing: 90 });
+  const sweep = run(50);
+  assert.ok(sweep.some((row) => row.x < -150) && sweep.some((row) => row.x > 150));
+  assert.equal(sweep.at(-1).text, "090°");
+  update({ scanning: true });
+  assert.equal(new Set(run(15).map((row) => row.text)).size, 15);
+  update({ scanning: false, stopped: true });
+  assert.equal(pending, undefined);
+  assert.equal(head(), satellite(SIGNAL_HOME));
+  assert.equal(globe(), base);
+  update({ stopped: false, motion: false });
+  assert.equal(pending, undefined);
+  update({ pure: true, spin: 0.19 });
+  assert.notEqual(globe(), base, "manual rotation is available without autoplay");
+  update({ motion: true, grid: true });
+  assert.equal(pending, undefined);
+  update({ grid: false });
+  run(4);
+  intersect([{ isIntersecting: false }]);
+  assert.equal(pending, undefined);
+  intersect([{ isIntersecting: true }]);
+  run(4);
+  calm.matches = true;
+  calm.dispatchEvent(new win.Event("change"));
+  assert.equal(pending, undefined);
+  calm.matches = false;
+  calm.dispatchEvent(new win.Event("change"));
+  run(2);
+  controller.dispose();
+  doc.dispatchEvent(new win.Event("visibilitychange"));
+  assert.equal(pending, undefined);
+});

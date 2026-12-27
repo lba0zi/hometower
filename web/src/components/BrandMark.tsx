@@ -1,4 +1,4 @@
-import { satellite } from "../beacon/optics";
+import { satellite, SIGNAL_HOME } from "../beacon/optics";
 import { Glint, Phosphor } from "./Phosphor";
 import { useId } from "react";
 
@@ -54,7 +54,15 @@ function Wake({ ink }: { ink: string }) {
 
 // Shared by standalone, poster and console. Orbit echoes are drawn on
 // both sides of the globe, with the near edge passing in front of HT.
-function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number }) {
+function Dial({
+  light = false,
+  phase = 0,
+  live = false,
+}: {
+  light?: boolean;
+  phase?: number;
+  live?: boolean;
+}) {
   const id = "ht" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const ink = light ? "#00532c" : "#59ff71";
   const paper = light ? "#f3f1dc" : "#010703";
@@ -63,6 +71,24 @@ function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number })
   const emblem = "#" + id + "letter";
   const ground = "#" + id + "earth";
   const orbit = "#" + id + "arc";
+  const signal = (
+    <>
+      <g className={live ? "ht-trail" : undefined} fill="none" stroke={light ? "#c1410a" : "#ff7720"}>
+        <path d="M86 29.9C134 22 173 5 143.35-13.69" strokeWidth="2.25" />
+        <path d="M108 31Q180 11 149-12" strokeWidth="1.1" opacity=".85" />
+      </g>
+      <g className="ht-satellite" transform={satellite(SIGNAL_HOME)}>
+        {!light && <circle r="10.5" fill="#ff5608" filter={glow} />}
+        <circle
+          r="10.8"
+          fill={"url(#" + id + "amber)"}
+          stroke={light ? "#943200" : "#ff8b28"}
+          strokeWidth="1"
+        />
+        {!light && <circle r="10.8" fill={"url(#" + id + "raster)"} opacity=".74" />}
+      </g>
+    </>
+  );
   return (
     <g>
       {!light && <Phosphor id={id} />}
@@ -104,6 +130,18 @@ function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number })
           })}
         </g>
         <path id={id + "letter"} d={sigil} transform="translate(91 57) skewX(-14) scale(1.27)" />
+        {live && (
+          <>
+            <g id={id + "signal"}>{signal}</g>
+            {/* The two halves share a single path. The globe masks the far half. */}
+            <clipPath id={id + "near"}>
+              <rect x="-190" y="0" width="380" height="80" />
+            </clipPath>
+            <clipPath id={id + "far"}>
+              <rect x="-190" y="-80" width="380" height="80" />
+            </clipPath>
+          </>
+        )}
         <path id={id + "arc"} d="M-155 0A155 36 0 0 0 155 0" fill="none" />
       </defs>
       <g transform="translate(160 110) rotate(-16)">
@@ -118,6 +156,7 @@ function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number })
             />
           ))}
         </g>
+        {live && <use href={"#" + id + "signal"} clipPath={"url(#" + id + "far)"} />}
         <circle r="96" fill={"url(#" + id + "limb)"} />
         {!light && (
           <>
@@ -177,27 +216,22 @@ function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number })
         />
         <path d="M-145 19C-116 59 87 61 139 23C87 63-120 63-145 19Z" fill={ink} opacity=".77" />
         <path d="M-132 32C-81 66 68 65 119 36C67 67-87 67-132 32Z" fill={ink} opacity=".47" />
-        <g fill="none" stroke={light ? "#c1410a" : "#ff7720"}>
-          <path d="M86 29.9C134 22 173 5 143.35-13.69" strokeWidth="2.25" />
-          <path d="M108 31Q180 11 149-12" strokeWidth="1.1" opacity=".85" />
-        </g>
-        <g className="ht-satellite" transform={satellite(-0.39)}>
-          {!light && <circle r="10.5" fill="#ff5608" filter={glow} />}
-          <circle
-            r="10.8"
-            fill={"url(#" + id + "amber)"}
-            stroke={light ? "#943200" : "#ff8b28"}
-            strokeWidth="1"
-          />
-          {!light && <circle r="10.8" fill={"url(#" + id + "raster)"} opacity=".74" />}
-        </g>
+        {live ? <use href={"#" + id + "signal"} clipPath={"url(#" + id + "near)"} /> : signal}
       </g>
       {!light && <Glint id={id} x={114} y={57} size={0.7} />}
     </g>
   );
 }
 
-function Alloy({ light = false, flat = false }: { light?: boolean; flat?: boolean }) {
+function Alloy({
+  light = false,
+  flat = false,
+  live = false,
+}: {
+  light?: boolean;
+  flat?: boolean;
+  live?: boolean;
+}) {
   const id = "chrome" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const letters = "#" + id + "letters";
   const outlines = (
@@ -268,6 +302,24 @@ function Alloy({ light = false, flat = false }: { light?: boolean; flat?: boolea
             ),
           )}
         </linearGradient>
+        {live && (
+          <linearGradient
+            className="ht-sheen"
+            id={id + "pass"}
+            gradientUnits="userSpaceOnUse"
+            x1="-95"
+            x2="95"
+            y1="0"
+            y2="0"
+            gradientTransform="translate(-130 0) skewX(-23)"
+          >
+            <stop stopColor="white" stopOpacity="0" />
+            <stop offset=".41" stopColor="#edfef3" stopOpacity=".14" />
+            <stop offset=".54" stopColor="white" stopOpacity={light ? ".22" : ".58"} />
+            <stop offset=".63" stopColor="white" stopOpacity=".18" />
+            <stop offset="1" stopColor="white" stopOpacity="0" />
+          </linearGradient>
+        )}
         <g id={id + "letters"}>{outlines}</g>
       </defs>
       {!light && <use href={letters} fill="#b8f9e5" opacity=".36" filter={"url(#" + id + "halation)"} />}
@@ -292,6 +344,7 @@ function Alloy({ light = false, flat = false }: { light?: boolean; flat?: boolea
         strokeWidth="1.25"
         strokeLinejoin="round"
       />
+      {live && <use href={letters} fill={"url(#" + id + "pass)"} />}
       {!light && (
         <>
           <use href={letters} fill={"url(#" + id + "shine)"} />
@@ -316,11 +369,13 @@ export function StationID({
   light = false,
   poster = false,
   mark = false,
+  live = false,
   phase = 0,
 }: {
   light?: boolean;
   poster?: boolean;
   mark?: boolean;
+  live?: boolean;
   phase?: number;
 }) {
   const id = "plate" + useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -353,10 +408,10 @@ export function StationID({
           </>
         )}
         <g transform="translate(91 -3) scale(1.68)">
-          <Dial light={light} phase={phase} />
+          <Dial light={light} phase={phase} live={live} />
         </g>
         <g transform="translate(17 383) scale(.99)">
-          <Alloy light={light} />
+          <Alloy light={light} live={live} />
         </g>
         <text
           x="364"
