@@ -50,6 +50,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const [lastSync, setLastSync] = useState<string>("");
 
   const [pins, setPins] = useState<string[]>([]);
+  const [chart, setChart] = useState(true);
   const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
@@ -278,22 +279,42 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
           )}
           {tab === "devices" && (
             <div className="stack workspace">
-              <Overview
-                {...navigation}
-                total={devices.length}
-                online={devices.filter((d) => d.reachability === "online").length}
-              >
-                <Topology
-                  clients={topoClients}
-                  devices={topoDevices}
-                  emergencyStop={stop}
-                  keyringBlocked={keyringBlocked}
-                  auditBroken={false}
-                  policyVersion={status?.policyVersion ?? ""}
-                  pendingApprovals={pending.length}
-                />
-              </Overview>
+              {(!chart || !devices.length) && (
+                <Overview
+                  showBeacon={() => {
+                    setQuery("");
+                    setChart(true);
+                    window.scrollTo(0, 0);
+                  }}
+                  {...navigation}
+                  total={devices.length}
+                  online={devices.filter((d) => d.reachability === "online").length}
+                >
+                  <Topology
+                    clients={topoClients}
+                    devices={topoDevices}
+                    emergencyStop={stop}
+                    keyringBlocked={keyringBlocked}
+                    auditBroken={false}
+                    policyVersion={status?.policyVersion ?? ""}
+                    pendingApprovals={pending.length}
+                  />
+                </Overview>
+              )}
               <Fleet
+                beacon={
+                  chart
+                    ? {
+                        day: theme === "light",
+                        motion,
+                        stopped: stop || stopping,
+                        list: () => {
+                          setChart(false);
+                          window.scrollTo(0, 0);
+                        },
+                      }
+                    : undefined
+                }
                 pins={pins}
                 pin={setPins}
                 query={query}

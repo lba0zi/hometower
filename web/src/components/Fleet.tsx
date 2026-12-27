@@ -1,3 +1,4 @@
+import { Beacon, type BeaconOptions } from "../beacon/Beacon";
 import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
@@ -6,6 +7,7 @@ import { Hardware } from "./Hardware";
 
 export function Fleet<D extends Device | OnboardDevice>({
   devices: filtered,
+  beacon,
   pins,
   pin,
   reveal,
@@ -19,6 +21,7 @@ export function Fleet<D extends Device | OnboardDevice>({
   working,
   empty,
 }: {
+  beacon?: BeaconOptions;
   pins: string[];
   pin: (ids: string[]) => void;
   reveal?: string;
@@ -51,6 +54,28 @@ export function Fleet<D extends Device | OnboardDevice>({
       (opener.current ?? document.querySelector<HTMLButtonElement>(".unit[aria-pressed=true]"))?.focus(),
     );
   };
+  if (beacon && current) {
+    return (
+      <Beacon
+        options={beacon}
+        devices={devices}
+        current={current}
+        busy={busy}
+        select={choose}
+        kind={kind}
+        inspect={() => {
+          choose(current.id);
+          setOpen(true);
+          beacon.list();
+          requestAnimationFrame(() =>
+            document
+              .querySelector<HTMLElement>(window.matchMedia("(max-width: 940px)").matches ? ".inspect .return" : ".inspect .pin")
+              ?.focus({ preventScroll: true }),
+          );
+        }}
+      />
+    );
+  }
   return (
     <div className="bench" data-open={open && !!current}>
       <section className="roster">

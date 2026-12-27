@@ -732,3 +732,42 @@ test("the network switch starts on the list and does not mount the network diagr
   assert.equal(view.querySelector(".map-switch").getAttribute("aria-pressed"), "false");
   assert.equal(view.querySelector(".chart"), null);
 });
+
+test("chart takes the short arc across north and keeps positions inside the viewport", async () => {
+  const { wrap, turn, nearest, position, slots } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  assert.equal(turn(315, 45), 90);
+  assert.equal(turn(45, 315), -90);
+  assert.equal(wrap(-1, 6), 5);
+  for (const [i, angle] of slots.entries()) {
+    assert.equal(nearest(angle + 721, slots), i);
+    for (const [w, h] of [[320, 400], [768, 860], [1440, 716]]) {
+      const [x, y] = position(angle, w, h);
+      assert.ok(x > 0 && x < w && y > 0 && y < h);
+    }
+  }
+});
+
+test("the chart selects by id, bounds each sector, and never starts scanning under emergency stop", async () => {
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const devices = Array.from({ length: 13 }, (_, i) => ({
+    id: String(i), code: "device-" + i, alias: "<b>alias</b>", address: "fixture.example",
+    reachability: "online", adoption: "managed", platform:"linux",
+  }));
+  const props = {
+    devices, query: "", search: assert.fail, render: assert.fail,
+    kind: d => d.platform, busy: false, selected: "8", choose: assert.fail, pins: [], pin: assert.fail,
+    beacon: { day:false, motion:true, stopped:true, discover:assert.fail, scan:assert.fail, list:assert.fail },
+  };
+  const draw = overrides => JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, {...props, ...overrides})));
+  const view = draw({});
+  assert.equal(view.querySelectorAll(".b-marker").length, 6);
+  assert.ok(view.querySelector(".b-scan").disabled);
+  assert.equal(view.querySelector(".b-card[aria-pressed=true]").dataset.slot, "8");
+  assert.equal(view.querySelector(".b-marker strong").textContent, "<b>alias</b>");
+  const last = draw({selected:"12", beacon:{...props.beacon, discover:undefined}});
+  assert.equal(last.querySelectorAll(".b-marker").length, 1);
+  assert.equal(last.querySelector(".b-scan"), null);
+  const empty=draw({devices:[],empty:"No match"});
+  assert.equal(empty.querySelector(".empty").textContent,"No match");
+  assert.equal(empty.querySelector("canvas"),null);
+});

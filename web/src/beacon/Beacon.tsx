@@ -1,0 +1,436 @@
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useT } from "../i18n";
+import type { Device, OnboardDevice } from "../types";
+import { Hardware } from "../components/Hardware";
+import { RadarIcon, ServerIcon } from "../components/Icons";
+import { illuminate, nearest, position, slots, wrap, type Target } from "./optics";
+
+export interface BeaconOptions {
+  day: boolean;
+  motion: boolean;
+  stopped: boolean;
+  scanning?: boolean;
+  discover?: () => void;
+  scan?: () => void;
+  list: () => void;
+}
+type Unit = Device | OnboardDevice;
+function name(d: Unit) {
+  return ("alias" in d ? d.alias : d.hostname) || d.code;
+}
+function label(d: Unit) {
+  const prefix = d.code + " · ",
+    title = name(d);
+  return title.toLowerCase().startsWith(prefix.toLowerCase()) && title.length > prefix.length
+    ? title.slice(prefix.length)
+    : title;
+}
+function slot(i: number, n: number) {
+  const order =
+    n === 1
+      ? [0]
+      : n === 2
+        ? [0, 1]
+        : n === 3
+          ? [0, 1, 3]
+          : n === 4
+            ? [0, 1, 3, 4]
+            : n === 5
+              ? [0, 1, 2, 4, 5]
+              : [0, 1, 2, 3, 4, 5];
+  return slots[order[i]!]!;
+}
+export function Beacon<D extends Unit>({
+  devices,
+  options,
+  current,
+  select,
+  inspect,
+  kind,
+  busy,
+}: {
+  devices: D[];
+  options: BeaconOptions;
+  current: D;
+  select: (id: string) => void;
+  inspect: () => void;
+  kind: (device: D) => string | undefined;
+  busy: boolean;
+}) {
+  const t = useT();
+  const [grid, setGrid] = useState(false);
+  const root = useRef<HTMLElement>(null),
+    el = useRef<HTMLDivElement>(null),
+    dial = useRef<HTMLOutputElement>(null);
+  const rays = useRef<HTMLCanvasElement>(null),
+    tide = useRef<HTMLCanvasElement>(null);
+  const count = devices.length,
+    index = devices.indexOf(current),
+    start = Math.floor(index / 6) * 6;
+  const group = devices.slice(start, start + 6);
+  const bearing = slot(index - start, group.length);
+  const reduced = () =>
+    !options.motion ||
+    matchMedia("(prefers-reduced-motion: reduce), (update: slow)").matches ||
+    navigator.hardwareConcurrency <= 2;
+  const model = useRef<Target>({
+    angle: bearing,
+    day: options.day,
+    motion: options.motion,
+    parked: false,
+    scan: false,
+    stop: options.stopped,
+    drag: null,
+  });
+  const engine = useRef<ReturnType<typeof illuminate>>(undefined);
+  const drag = useRef<{ id: number; x: number; origin: number; deck: boolean; moved: boolean }>(null);
+  const ignore = useRef(false),
+    wheel = useRef(-1000);
+  const before = useRef(new Map<string, DOMRect>());
+  function step(n: number) {
+    if ((!busy || options.scanning) && count > 1) select(devices[wrap(index + n, count)]!.id);
+  }
+  function expand(open: boolean) {
+    const bounds = before.current;
+    bounds.clear();
+    ignore.current = false;
+    model.current.drag = null;
+    drag.current = null;
+    if (!reduced())
+      root.current?.querySelectorAll<HTMLElement>(".b-card").forEach((e) => {
+        if (e.dataset.pos !== "out") bounds.set(e.dataset.slot!, e.getBoundingClientRect());
+      });
+    setGrid(open);
+  }
+  useLayoutEffect(() => {
+    const list = root.current?.querySelectorAll<HTMLElement>(".b-card");
+    if (!list || !before.current.size) return;
+    list.forEach((item, i) => {
+      const first = before.current.get(item.dataset.slot!);
+      const last = item.getBoundingClientRect();
+      if (!last.width || !item.animate) return;
+      const dx = first ? first.left + first.width / 2 - last.left - last.width / 2 : 0,
+        dy = first ? first.top + first.height / 2 - last.top - last.height / 2 : 35;
+      item.animate(
+        [
+          {
+            translate: dx + "px " + dy + "px",
+            scale: first ? String(first.width / last.width) : ".78",
+            opacity: first ? 0.86 : 0,
+          },
+          { translate: "0 0", scale: "1", opacity: 1 },
+        ],
+        { duration: 525, delay: minDelay(i), fill: "backwards", easing: "cubic-bezier(.18,.82,.21,1)" },
+      );
+    });
+    before.current.clear();
+  }, [grid]);
+  useEffect(() => {
+    if (!el.current || !rays.current || !tide.current || !dial.current) return;
+    const renderer = illuminate(el.current, rays.current, tide.current, dial.current, model.current);
+    engine.current = renderer;
+    return () => {
+      renderer?.dispose();
+      engine.current = undefined;
+    };
+  }, []);
+  useLayoutEffect(() => {
+    Object.assign(model.current, {
+      parked: grid,
+      angle: bearing,
+      day: options.day,
+      motion: options.motion,
+      stop: options.stopped,
+      scan: !!options.scanning,
+    });
+    engine.current?.wake();
+  });
+  function aim(e: PointerEvent<HTMLDivElement>) {
+    if (!el.current) return;
+    const r = el.current.getBoundingClientRect();
+    const x = (e.clientX - r.x - r.width / 2) / (r.width * (r.width < 620 ? 0.372 : 0.341)),
+      y = (e.clientY - r.y - r.height * 0.526) / (0.347 * r.height);
+    if (Math.hypot(x, y) < 0.19) return;
+    model.current.drag = (Math.atan2(x, -y) * 180) / Math.PI;
+    engine.current?.wake();
+  }
+  function down(e: PointerEvent<HTMLDivElement>, deck: boolean) {
+    if (e.button || !e.isPrimary || (busy && !options.scanning) || grid) return;
+    ignore.current = false;
+    drag.current = { id: e.pointerId, x: e.clientX, origin: index, deck, moved: false };
+    if (!deck || e.currentTarget.classList.contains("b-dial")) e.currentTarget.setPointerCapture(e.pointerId);
+    if (!deck) aim(e);
+  }
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current;
+    if (!d || e.pointerId !== d.id || (busy && !options.scanning)) return;
+    if (!d.deck) {
+      aim(e);
+      return;
+    }
+    const dx = d.x - e.clientX;
+    if (!d.moved && Math.abs(dx) < 6) return;
+    d.moved = true;
+    ignore.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const n = wrap(d.origin + Math.round(dx / Math.min(140, e.currentTarget.clientWidth * 0.23)), count);
+    if (n !== index) select(devices[n]!.id);
+  }
+  function finish(e: PointerEvent<HTMLDivElement>) {
+    // Touch starts with implicit capture on the child button. Its loss bubbles
+    // as the deck takes over and must not terminate the horizontal gesture.
+    if (e.type === "lostpointercapture" && e.target !== e.currentTarget) return;
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const a = model.current.drag;
+    model.current.drag = null;
+    drag.current = null;
+    engine.current?.wake();
+    if (e.type !== "pointerup" || d.deck || a === null || (busy && !options.scanning)) return;
+    const n = nearest(
+      a,
+      group.map((_, i) => slot(i, group.length)),
+    );
+    select(group[n]!.id);
+  }
+  const gestures = {
+    onPointerMove: move,
+    onPointerUp: finish,
+    onPointerCancel: finish,
+    onLostPointerCapture: finish,
+  };
+  return (
+    <section
+      ref={root}
+      className="beacon"
+      data-grid={grid}
+      data-stop={options.stopped}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && grid) {
+          expand(false);
+          root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
+        }
+        if (!grid && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+          e.preventDefault();
+          step(e.key === "ArrowRight" ? 1 : -1);
+        }
+      }}
+    >
+      <header className="b-head">
+        <div className="b-heading">
+          <h2>{t("beacon.title")}</h2>
+          <div className="b-numbers">
+            <b>{String(count).padStart(2, "0")}</b> {t("stat.policy.devices")} <i />{" "}
+            <b>{String(devices.filter((d) => d.reachability === "online").length).padStart(2, "0")}</b>{" "}
+            {t("dev.online")}
+          </div>
+        </div>
+        <div className="b-tools">
+          <button
+            type="button"
+            className="b-grid"
+            aria-label={t(grid ? "beacon.stack" : "beacon.grid")}
+            aria-pressed={grid}
+            title={t(grid ? "beacon.stack" : "beacon.grid")}
+            onClick={() => expand(!grid)}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.55"
+              aria-hidden="true"
+            >
+              {grid ? (
+                <path d="m2 8 10-5 10 5-10 5L2 8zm0 5 10 5 10-5M2 17l10 5 10-5" />
+              ) : (
+                <path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z" />
+              )}
+            </svg>
+          </button>
+          <button type="button" className="b-list" onClick={options.list} aria-label={t("dev.title")}>
+            <ServerIcon width={17} height={17} />
+            <span>{t("dev.title")}</span>
+          </button>
+          {options.discover && (
+            <button
+              type="button"
+              className="b-scan"
+              disabled={busy || options.scanning || options.stopped}
+              aria-label={t(options.scan ? "disc.scan" : "ui.discovery")}
+              onClick={options.scan || options.discover}
+            >
+              <RadarIcon width={18} height={18} />
+              <span>{t(options.scanning ? "ui.scan" : options.scan ? "disc.scan" : "ui.discovery")}</span>
+            </button>
+          )}
+        </div>
+      </header>
+      <div ref={el} className="b-sea" inert={grid}>
+        <canvas ref={tide} className="b-tide" aria-hidden="true" />
+        <canvas className="b-optics" ref={rays} aria-hidden="true" />
+        <div className="b-steer" onPointerDown={(e) => down(e, false)} {...gestures} />
+        <div className="b-points">
+          {group.map((d, i) => {
+            const alpha = slot(i, group.length);
+            const [x, y] = position(alpha, 1000, 1000),
+              mobile = position(alpha, 500, 500);
+            return (
+              <button
+                type="button"
+                key={d.id}
+                disabled={busy && !options.scanning}
+                ref={(node) => {
+                  if (node) {
+                    node.style.left = x / 10 + "%";
+                    node.style.top = y / 10 + "%";
+                    node.style.setProperty("--mx", mobile[0] / 5 + "%");
+                    node.style.setProperty("--my", mobile[1] / 5 + "%");
+                  }
+                }}
+                className="b-marker"
+                data-line={
+                  alpha === 90 || alpha === 270 ? "middle" : alpha === 315 || alpha === 45 ? "upper" : "lower"
+                }
+                data-side={x < 500 ? "west" : "east"}
+                data-status={d.reachability}
+                aria-pressed={d.id === current.id}
+                title={name(d)}
+                onClick={() => select(d.id)}
+              >
+                <i />
+                <span>
+                  <strong>{label(d)}</strong>
+                  <small>
+                    {d.code} ·{" "}
+                    {t(
+                      "paused" in d && d.paused
+                        ? "detail.paused"
+                        : d.reachability === "online"
+                          ? "dev.online"
+                          : d.reachability === "offline"
+                            ? "dev.offline"
+                            : "dev.unknownReach",
+                    )}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="b-dial" onPointerDown={(e) => down(e, true)} {...gestures}>
+          <output ref={dial} aria-hidden="true" />
+          <span>{t("beacon.drag")}</span>
+        </div>
+      </div>
+      <div className="b-bottom">
+        <div
+          className="b-cards"
+          {...gestures}
+          onPointerDown={(e) => down(e, true)}
+          onWheel={(e) => {
+            if (
+              grid ||
+              busy ||
+              performance.now() - wheel.current < 285 ||
+              Math.abs(e.deltaX) + Math.abs(e.deltaY) < 3
+            )
+              return;
+            wheel.current = performance.now();
+            step(Math.sign(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY));
+          }}
+        >
+          {devices.map((d, i) => {
+            let pos = i - index;
+            if (count > 4 && Math.abs(pos) > count / 2) pos += pos > 0 ? -count : count;
+            const out = Math.abs(pos) > 2;
+            if (!grid && out) return null;
+            const focused = d.id === current.id;
+            return (
+              <button
+                type="button"
+                key={d.id}
+                className="b-card"
+                data-slot={d.id}
+                data-pos={out ? "out" : pos}
+                data-status={d.reachability}
+                aria-label={name(d) + (focused && !grid ? " · " + t("beacon.open") : "")}
+                aria-pressed={focused}
+                disabled={busy && !options.scanning}
+                tabIndex={focused || grid ? 0 : -1}
+                onClick={(e) => {
+                  if (ignore.current && e.detail) {
+                    ignore.current = false;
+                    return;
+                  }
+                  if (grid) {
+                    select(d.id);
+                    expand(false);
+                    root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
+                  } else if (!focused) select(d.id);
+                  else if (!busy) inspect();
+                }}
+              >
+                <Hardware kind={kind(d)} online={d.reachability === "online"} />
+                <span className="b-info">
+                  <small>
+                    <i />
+                    {t(
+                      "paused" in d && d.paused
+                        ? "detail.paused"
+                        : d.reachability === "online"
+                          ? "dev.online"
+                          : d.reachability === "offline"
+                            ? "dev.offline"
+                            : "dev.unknownReach",
+                    )}
+                  </small>
+                  <b>{label(d)}</b>
+                  <span>{d.address}</span>
+                </span>
+                <span className="b-serial" aria-hidden="true">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                {focused && !grid && (
+                  <span className="b-enter" aria-label={t("beacon.open")}>
+                    ↗
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {!grid && (
+          <nav className="b-pager" aria-label={t("beacon.title")}>
+            <button
+              type="button"
+              className="b-prev"
+              disabled={(busy && !options.scanning) || count < 2}
+              aria-label={t("beacon.previous")}
+              onClick={() => step(-1)}
+            >
+              ‹
+            </button>
+            <span aria-live="polite">
+              {String(index + 1).padStart(2, "0")} <b>/ {String(count).padStart(2, "0")}</b>
+            </span>
+            <button
+              type="button"
+              className="b-next"
+              disabled={(busy && !options.scanning) || count < 2}
+              aria-label={t("beacon.next")}
+              onClick={() => step(1)}
+            >
+              ›
+            </button>
+          </nav>
+        )}
+      </div>
+    </section>
+  );
+}
+function minDelay(n: number) {
+  return Math.min(n, 6) * 34;
+}

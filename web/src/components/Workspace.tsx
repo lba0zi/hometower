@@ -80,9 +80,11 @@ export function Overview({
   local,
   pending,
   total,
+  showBeacon,
   online,
   children,
 }: Omit<Navigation, "tab"> & {
+  showBeacon?: () => void;
   total: number;
   online: number;
   children: ReactNode;
@@ -112,13 +114,25 @@ export function Overview({
             <strong>{pending}</strong>
           </button>
         </div>
-        <div className="segments" data-map={mapOpen}>
-          <button type="button" aria-pressed={!mapOpen} onClick={() => setMapOpen(false)}>
-            {t("dev.title")}
-          </button>
-          <button type="button" className="map-switch" aria-pressed={mapOpen} onClick={() => setMapOpen(true)}>
-            {t("topo.title")}
-          </button>
+        <div className="btn-row">
+          {showBeacon && total > 0 && (
+            <button className="btn beacon-return" type="button" onClick={showBeacon}>
+              ← {t("beacon.title")}
+            </button>
+          )}
+          <div className="segments" data-map={mapOpen}>
+            <button type="button" aria-pressed={!mapOpen} onClick={() => setMapOpen(false)}>
+              {t("dev.title")}
+            </button>
+            <button
+              type="button"
+              className="map-switch"
+              aria-pressed={mapOpen}
+              onClick={() => setMapOpen(true)}
+            >
+              {t("topo.title")}
+            </button>
+          </div>
         </div>
       </div>
       {mapOpen && (

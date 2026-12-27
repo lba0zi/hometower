@@ -143,6 +143,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
   const [pins, setPins] = useState<string[]>([]);
+  const [chart, setChart] = useState(true);
   const [selected, setSelected] = useState("");
   const [working, setWorking] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
@@ -880,21 +881,28 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           )}
           {tab === "devices" && (
             <div className="stack workspace" data-working={!!working}>
-              <Overview
-                {...navigation}
-                total={devices.length}
-                online={devices.filter((d) => d.reachability === "online").length}
-              >
-                <Topology
-                  clients={topoClients}
-                  devices={topoDevices}
-                  emergencyStop={stop}
-                  keyringBlocked={keyringBlocked}
-                  auditBroken={auditBroken}
-                  policyVersion={status?.policyVersion ?? ""}
-                  pendingApprovals={awaitingDecision}
-                />
-              </Overview>
+              {(!chart || !devices.length) && (
+                <Overview
+                  showBeacon={() => {
+                    setQuery("");
+                    setChart(true);
+                    window.scrollTo(0, 0);
+                  }}
+                  {...navigation}
+                  total={devices.length}
+                  online={devices.filter((d) => d.reachability === "online").length}
+                >
+                  <Topology
+                    clients={topoClients}
+                    devices={topoDevices}
+                    emergencyStop={stop}
+                    keyringBlocked={keyringBlocked}
+                    auditBroken={auditBroken}
+                    policyVersion={status?.policyVersion ?? ""}
+                    pendingApprovals={awaitingDecision}
+                  />
+                </Overview>
+              )}
               {wizard !== null && (
                 <Surface trigger={trigger} key={"wizard-" + wizard.deviceId} close={() => setWizard(null)}>
                   <TakeoverWizard
@@ -988,6 +996,22 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               )}
 
               <Fleet
+                beacon={
+                  chart
+                    ? {
+                        day: theme === "light",
+                        motion,
+                        stopped: stop || stopping,
+                        list: () => {
+                          setChart(false);
+                          window.scrollTo(0, 0);
+                        },
+                        scanning,
+                        discover: () => navigate("discovery"),
+                        scan: status?.discoveryEnabled ? () => void guard(() => act(scan)) : undefined,
+                      }
+                    : undefined
+                }
                 pins={pins}
                 pin={setPins}
                 query={query}
