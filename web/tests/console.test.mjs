@@ -1458,10 +1458,13 @@ test("inspection mode edits are explicit, bounded and isolated from grants and m
   await act(() => button("Save settings").click());
   assert.deepEqual(requests[0], ["/api/local/devices/sample/inspection", { version: "one",
     settings: { mode: "custom", systemSeconds: 300, diskSeconds: 1800, serviceSeconds: 600, disk: true, services: ["alpha.service"] } }]);
-  await render({ ...view, version: "two", lowBattery: true, observations: [
+  await render({ ...view, onBattery: true, lowBattery: true });
+  assert.match(main.textContent, /On battery/);
+  assert.doesNotMatch(main.textContent, /Automatic checks paused/);
+  await render({ ...view, version: "two", settings: requests[0][1].settings, onBattery: true, lowBattery: true, observations: [
     { action: "system_health", resultCode: "ok", sampledAtUnixMs: 12345, cached: true, data: { health: { cpuBusyPercent: 15, batteryPercent: 9 } } },
   ] });
-  assert.match(main.textContent, /Low battery/);
+  assert.match(main.textContent, /Low battery\. Automatic checks paused/);
   assert.match(main.textContent, /Cached/);
   assert.match(main.textContent, /Battery 9%/);
   await act(() => button("Check now").click());
