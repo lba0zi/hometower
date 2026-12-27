@@ -1069,11 +1069,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 empty={devices.length ? t("common.empty") : t("ld.empty")}
                 kind={(d) =>
                   proposals.find((p) => p.deviceId === d.id && p.status === "approved")?.deviceKind ||
-                  (d.osFamily === "android" ? "android" : d.platform)
+                  (d.sshProfile === "openwrt" ? "router" : d.osFamily === "android" ? "android" : d.platform)
                 }
                 render={(device) => (
                   <LocalDeviceCard
                     key={device.id}
+                    stopped={stop || stopping}
                     device={device}
                     busy={busy}
                     probe={probe}

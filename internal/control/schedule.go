@@ -144,10 +144,21 @@ func (m *Manager) Inspection(id string) (*InspectionView, error) {
 	if err != nil {
 		return nil, err
 	}
-	view := &InspectionView{Settings: s.Settings, Version: s.Revision + ":" + m.policyVersion(), Running: m.rounds[id],
+	view := m.inspectionViewLocked(d, s)
+	view.Version = s.Revision + ":" + m.policyVersion()
+	for i := range view.Observations {
+		view.Observations[i].Data = cloneReading(view.Observations[i].Data)
+	}
+	return view, nil
+}
+
+// Observation data is borrowed under m.mu. Project or clone it before unlocking.
+func (m *Manager) inspectionViewLocked(d domain.OnboardDevice, s domain.InspectionSchedule) *InspectionView {
+	id := d.ID
+	view := &InspectionView{Settings: s.Settings, Running: m.rounds[id],
 		Stopped: d.Paused || m.stop, OnBattery: s.OnBattery, LowBattery: s.LowBattery, BackingOff: s.Backoff > 0, Observations: []Observation{}}
 	if view.Stopped {
-		return view, nil
+		return view
 	}
 	view.NextAt = inspectionDue(s)
 	if l := m.inspections[id]; l != nil && l.endpoint == bindingOf(d) {
@@ -157,7 +168,6 @@ func (m *Manager) Inspection(id string) (*InspectionView, error) {
 		}
 		appendOne := func(k readingKey) {
 			if v, ok := l.last[k]; ok {
-				v.Data = cloneReading(v.Data)
 				view.Observations = append(view.Observations, v)
 			}
 		}
@@ -169,7 +179,7 @@ func (m *Manager) Inspection(id string) (*InspectionView, error) {
 			appendOne(readingKey{action: domain.ActionServiceHealth, service: svc})
 		}
 	}
-	return view, nil
+	return view
 }
 
 func (m *Manager) SetInspection(id, version string, in domain.InspectionSettings) error {

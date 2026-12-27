@@ -159,6 +159,7 @@ export interface WizardStep {
 }
 
 export interface OnboardDevice {
+  inspectionCard?: InspectionCard;
   sshProfile?: "openwrt";
   id: string;
   code: string;
@@ -265,6 +266,30 @@ export interface VerifyResult {
 }
 
 export type InspectionMode = "manual" | "eco" | "balanced" | "realtime" | "custom";
+
+export interface CardSample {
+  sampledAtUnixMs: number;
+  cached?: boolean;
+}
+
+export interface InspectionCard {
+  mode: InspectionMode;
+  nextAt?: string;
+  stopped?: boolean;
+  running?: boolean;
+  lowBattery?: boolean;
+  lastError?: string;
+  system?: CardSample & {
+    cpuBusyPercent: number;
+    memoryUsedPercent?: number;
+    cpuTempC?: number;
+    batteryPercent?: number;
+    onBattery?: boolean;
+  };
+  disk?: CardSample & { mount: string; usedPercent: number };
+  serviceCount?: number;
+  services?: (CardSample & { name: string; state: string })[];
+}
 
 export interface InspectionSettings {
   mode: InspectionMode;

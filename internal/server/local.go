@@ -260,7 +260,16 @@ func (s *Server) localDevices(w http.ResponseWriter, _ *http.Request) {
 		s.writeLocalError(w, err, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"devices": devices})
+	payload := map[string]any{"devices": devices}
+	if s.cfg.Control != nil && len(devices) != 0 {
+		cards, err := s.cfg.Control.InspectionCards(devices)
+		if err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+		payload["inspections"] = cards
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) localDeviceDetail(w http.ResponseWriter, r *http.Request) {

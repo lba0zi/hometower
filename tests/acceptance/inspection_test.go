@@ -115,7 +115,13 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 	c.grant(a, d, "service_health")
 	url := "/api/local/devices/" + d
 	state := func() map[string]any { return c.mustGet(url, 200)["inspection"].(map[string]any) }
+	card := func() map[string]any {
+		return c.mustGet("/api/local/devices", 200)["inspections"].(map[string]any)[d].(map[string]any)
+	}
 	start := target.server.ExecCount()
+	if v := card(); v["mode"] != "manual" || v["system"] != nil || v["disk"] != nil || v["services"] != nil {
+		t.Fatal("default card invented a reading")
+	}
 	view := state()
 	if view["nextAt"] != nil || view["settings"].(map[string]any)["mode"] != "manual" || target.server.ExecCount() != start {
 		t.Fatal("default policy opened SSH", view)
@@ -144,6 +150,18 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 		t.Fatalf("expected 4 commands, one SSH login: %+v", view)
 	}
 	t.Log("owner: system + disk + two service reads = 4 commands over 1 pinned SSH transport")
+	for range 2 {
+		entry := card()
+		h := entry["system"].(map[string]any)
+		if entry["mode"] != "custom" || h["cpuBusyPercent"] != float64(30) || h["memoryUsedPercent"] != float64(50) ||
+			h["sampledAtUnixMs"] == nil || h["interfaces"] != nil || entry["disk"].(map[string]any)["mount"] != "/" ||
+			len(entry["services"].([]any)) != 2 || entry["serviceCount"] != float64(2) || entry["version"] != nil {
+			t.Fatal("wrong home readout", entry)
+		}
+	}
+	if target.server.ExecCount() != start+4 || target.server.Logins() != logins+1 {
+		t.Fatal("inventory refresh opened SSH or ran commands")
+	}
 	view = refresh(200)
 	if target.server.ExecCount() != start+8 {
 		t.Fatal("manual refresh served from cache")
@@ -169,10 +187,16 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 	if view["nextAt"] == nil || len(view["observations"].([]any)) != 0 {
 		t.Fatal("restart changed schedule or persisted samples")
 	}
+	if v := card(); v["mode"] != "custom" || v["nextAt"] == nil || v["system"] != nil || v["disk"] != nil || v["services"] != nil {
+		t.Fatal("inventory kept volatile readings or lost saved scope")
+	}
 	c.mustPost(url+"/pause", map[string]any{}, 200)
 	view = state()
 	if view["stopped"] != true || view["nextAt"] != nil {
 		t.Fatal("paused device due")
+	}
+	if v := card(); v["stopped"] != true || v["mode"] != "custom" || v["nextAt"] != nil {
+		t.Fatal("paused home readout")
 	}
 	refresh(409)
 	c.mustPost(url+"/resume", map[string]any{}, 200)

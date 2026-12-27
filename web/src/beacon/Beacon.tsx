@@ -1,5 +1,6 @@
 import { DeviceStatus, deviceStatus, isConnected, needsSetup } from "../components/DeviceStatus";
-import { memo, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { InspectionReadout } from "./InspectionReadout";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { StationID } from "../components/BrandMark";
@@ -64,6 +65,7 @@ export function Beacon<D extends Unit>({
   busy: boolean;
 }) {
   const t = useT();
+  const readoutId = useId();
   const [grid, setGrid] = useState(false);
   const [pure, setPure] = useState(
     () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("points") === "1",
@@ -419,6 +421,8 @@ export function Beacon<D extends Unit>({
             if (!grid && out) return null;
             const focused = d.id === current.id;
             const status = deviceStatus(t, d);
+            const card = "alias" in d && d.adoption === "managed" && d.protocol === "ssh" ? d.inspectionCard : undefined;
+            const description = card ? readoutId + "-" + i : undefined;
             return (
               <button
                 type="button"
@@ -429,6 +433,7 @@ export function Beacon<D extends Unit>({
                 data-link={status.state}
                 aria-label={name(d) + " · " + status.text + (focused && !grid ? " · " + t("beacon.open") : "")}
                 aria-pressed={focused}
+                aria-describedby={description}
                 disabled={busy && !options.scanning}
                 tabIndex={focused || grid ? 0 : -1}
                 onClick={(e) => {
@@ -450,6 +455,14 @@ export function Beacon<D extends Unit>({
                   <b>{label(d)}</b>
                   <span className="b-address">{d.address}</span>
                 </span>
+                {card && (
+                  <InspectionReadout
+                    id={description}
+                    card={card}
+                    stopped={options.stopped || status.state === "paused"}
+                    offline={status.state === "offline"}
+                  />
+                )}
                 <span className="b-serial" aria-hidden="true">
                   {String(i + 1).padStart(2, "0")}
                 </span>

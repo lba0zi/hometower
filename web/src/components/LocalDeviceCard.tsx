@@ -1,4 +1,5 @@
 import { DeviceStatus, deviceStatus } from "./DeviceStatus";
+import { InspectionReadout } from "../beacon/InspectionReadout";
 import { CodeLabel } from "./CodeLabel";
 import { useState } from "react";
 import type { OnboardDevice, ProbeResult } from "../types";
@@ -22,6 +23,7 @@ export interface DeviceActions {
 }
 
 interface LocalDeviceCardProps {
+  stopped?: boolean;
   device: OnboardDevice;
   busy: boolean;
   probe: ProbeResult | null;
@@ -29,7 +31,7 @@ interface LocalDeviceCardProps {
   actions: DeviceActions;
 }
 
-export default function LocalDeviceCard({ device, busy, probe, verifyNote, actions }: LocalDeviceCardProps) {
+export default function LocalDeviceCard({ device, busy, probe, verifyNote, actions, stopped }: LocalDeviceCardProps) {
   const t = useT();
   const lang = useLang();
   const [reason, setReason] = useState<string>("");
@@ -111,6 +113,10 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
           </span>
         )}
       </div>
+
+      {device.inspectionCard && device.adoption === "managed" && device.protocol === "ssh" && (
+        <InspectionReadout card={device.inspectionCard} stopped={stopped || device.paused} offline={device.reachability === "offline"} />
+      )}
 
       {device.sshProfile === "openwrt" && active && !device.hostKeyFingerprint && (
         <p className="hint">{t("router.setup")} {t("wiz.probeHint")}</p>

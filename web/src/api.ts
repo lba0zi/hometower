@@ -13,6 +13,7 @@ import type {
   Device,
   DeviceDetail,
   DevicePolicy,
+  InspectionCard,
   InspectionSettings,
   InspectionView,
   DeviceProtocol,
@@ -353,8 +354,16 @@ export async function fetchLocalStatus(): Promise<LocalStatus> {
 }
 
 export async function fetchLocalDevices(): Promise<OnboardDevice[]> {
-  const payload = await request<{ devices: OnboardDevice[] | null }>("/api/local/devices");
-  return asArray(payload.devices).map(normalizeOnboardDevice);
+  const { devices, inspections } = await request<{
+    devices: OnboardDevice[] | null;
+    inspections?: Record<string, InspectionCard>;
+  }>("/api/local/devices");
+  return asArray(devices).map(value => {
+    const device = normalizeOnboardDevice(value);
+    const card = inspections?.[device.id];
+    if (card) device.inspectionCard = card;
+    return device;
+  });
 }
 
 export async function fetchLocalProposals(): Promise<OnboardingProposal[]> {

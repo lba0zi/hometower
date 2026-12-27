@@ -1239,6 +1239,59 @@ test("home, device list and inspection distinguish setup from a successful netwo
   }
 });
 
+test("home device meters use the inventory by device ID, never request an inspection", async (t) => {
+  const { fetchLocalDevices } = await vite.ssrLoadModule("/src/api.ts");
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const { LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  await ensureCatalog("zh-CN");
+  const base = { address: "host.example", protocol: "ssh", reachability: "online", adoption: "managed" };
+  const sampledAtUnixMs = 1700000000000;
+  const card = {
+    mode: "balanced",
+    system: { sampledAtUnixMs, cpuBusyPercent: 0, memoryUsedPercent: 48, batteryPercent: 0, cpuTempC: 41 },
+    disk: { sampledAtUnixMs: sampledAtUnixMs - 900000, mount: "/var", usedPercent: 39, cached: true },
+    serviceCount: 2,
+    services: ["a", "b"].map(name => ({ name, state: "active", sampledAtUnixMs })),
+  };
+  const calls = t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url, "/api/local/devices");
+    return Response.json({
+      devices: ["a", "b", "c"].map(id => ({ ...base, id, alias: id, code: id })),
+      inspections: { b: card, a: { mode: "eco" } },
+    });
+  });
+  const devices = await fetchLocalDevices();
+  const draw = (selected, stopped = false) => JSDOM.fragment(renderToStaticMarkup(
+    createElement(LangContext.Provider, { value: "zh-CN" }, createElement(Fleet, {
+      devices, selected, pins: [], kind: () => "router", beacon: { day: false, motion: false, stopped },
+    })),
+  )).querySelector(".b-card[aria-pressed=true]");
+  assert.match(draw("a").textContent, /暂无巡检结果/);
+  assert.equal(draw("c").querySelector(".b-readout"), null);
+  const home = draw("b");
+  const panel = home.querySelector(".b-readout");
+  assert.equal(home.getAttribute("aria-describedby"), panel.id);
+  assert.deepEqual([...panel.querySelectorAll("strong")].map(n => n.textContent), ["0%", "48%", "39%", "2/2"]);
+  assert.match(panel.textContent, /电量0%/);
+  assert.match(panel.textContent, /磁盘 \/var/);
+  assert.match(panel.textContent, /来自缓存/);
+  assert.equal(Date.parse(panel.querySelector("time").dateTime), sampledAtUnixMs);
+  assert.equal(draw("b", true).querySelector(".b-meter"), null);
+  const entry = devices[1];
+  entry.inspectionCard.services[0].state = "inactive";
+  assert.match(draw("b").textContent, /1\/2/);
+  assert.match(draw("b").textContent, /a · 未运行/);
+  entry.inspectionCard.services.pop();
+  entry.inspectionCard.lastError = "error";
+  assert.match(draw("b").textContent, /—\/2/);
+  assert.match(draw("b").textContent, /巡检异常/);
+  for (const adoption of ["revoked", "pending_verify", "unsupported"]) {
+    entry.adoption = adoption;
+    assert.equal(draw("b").querySelector(".b-readout"), null);
+  }
+  assert.equal(calls.mock.callCount(), 1);
+});
+
 test("MCP copy is opt-in, copies only JSON, and keeps a manual fallback when clipboard access is denied", async (t) => {
   const { MCPSetup, MCPConfig } = await vite.ssrLoadModule("/src/components/MCPSetup.tsx");
   const { ensureCatalog, LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");

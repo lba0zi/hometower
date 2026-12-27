@@ -32,10 +32,20 @@ func (s *Store) Inspection(id string) (domain.InspectionSchedule, error) {
 }
 
 func (s *Store) ScheduledInspections() ([]domain.InspectionSchedule, error) {
+	return s.inspections(true)
+}
+
+// InspectionSchedules includes on-demand devices with an explicit scope.
+// A device with no saved schedule defaults to on demand.
+func (s *Store) InspectionSchedules() ([]domain.InspectionSchedule, error) {
+	return s.inspections(false)
+}
+
+func (s *Store) inspections(scheduledOnly bool) ([]domain.InspectionSchedule, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.Query(`SELECT i.device_id,i.revision,i.schedule FROM inspections i
-		JOIN devices d ON d.id=i.device_id WHERE d.paused=0 AND d.adoption='managed'`)
+		JOIN devices d ON d.id=i.device_id WHERE (NOT ? OR d.paused=0) AND d.adoption='managed'`, scheduledOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +56,7 @@ func (s *Store) ScheduledInspections() ([]domain.InspectionSchedule, error) {
 		if err != nil {
 			return nil, err
 		}
-		if item.Settings.Mode != "manual" {
+		if !scheduledOnly || item.Settings.Mode != "manual" {
 			items = append(items, item)
 		}
 	}
