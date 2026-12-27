@@ -612,6 +612,17 @@ export async function confirmLocalCleanup(
   return normalizeRevokeResult(payload.result);
 }
 
+export interface ConnectionActivity {
+  deviceId: string;
+  clientId?: string;
+  scheduled?: boolean;
+  action: string;
+}
+
+export function fetchConnectionActivity(signal: AbortSignal) {
+  return request<{ operations: ConnectionActivity[] }>("/api/local/activity", { signal });
+}
+
 export function fetchDiscoveryActivity(signal: AbortSignal) {
   return request<{ enabled: boolean; scanning: boolean; failed: boolean }>("/api/local/discovery", { signal });
 }

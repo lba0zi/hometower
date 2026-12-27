@@ -7,6 +7,7 @@ import "./station.css";
 import "./beacon/beacon.css";
 import "./beacon/readout.css";
 import "./sweep.css";
+import "./connections.css";
 
 const container = document.getElementById("root");
 if (container === null) {

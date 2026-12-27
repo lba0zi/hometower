@@ -83,17 +83,20 @@ export function Overview({
   total,
   showBeacon,
   cardChecks,
+  mapOpen = false,
+  setMapOpen,
   online,
   children,
 }: Omit<Navigation, "tab"> & {
   showBeacon?: () => void;
   cardChecks?: CardInspections;
+  mapOpen: boolean;
+  setMapOpen: (show: boolean) => void;
   total: number;
   online: number;
   children: ReactNode;
 }) {
   const t = useT();
-  const [mapOpen, setMapOpen] = useState(false);
   return (
     <section className="overview">
       <div className="headline">
@@ -140,12 +143,7 @@ export function Overview({
         </div>
       </div>
       {mapOpen && (
-        <article className="card chart">
-          {children}
-          <button type="button" className="btn" onClick={() => navigate("safety")}>
-            {t("ui.safety")} ↗
-          </button>
-        </article>
+        <article className="chart" aria-label={t("topo.title")}>{children}</article>
       )}
     </section>
   );

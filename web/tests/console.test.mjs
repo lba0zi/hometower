@@ -752,6 +752,103 @@ test("the network switch starts on the list and does not mount the network diagr
   assert.equal(view.querySelector(".chart"), null);
 });
 
+test("the connection map matches IDs, filters grants, and never treats old readings as live traffic", async t => {
+  const { default: Topology } = await vite.ssrLoadModule("/src/components/Topology.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example", pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise(resolve => {
+    calls.push({ url, method: init.method ?? "GET", signal: init.signal, resolve });
+  }));
+  const clients = Array.from({ length: 5 }, (_, i) => ({
+    displayName: "Same", id: "c" + i, code: "client-" + i, revoked: i === 2, paused: i === 3,
+  }));
+  const devices = Array.from({ length: 8 }, (_, i) => ({
+    id: "d" + i, code: "unit-" + i, alias: "Same", osFamily: "linux", protocol: "ssh",
+    adoption: i === 6 ? "pending_verify" : "managed", paused: i === 5,
+    reachability: i === 1 ? "offline" : "online", inspectionCard: { mode: "balanced", version: "rev" },
+  }));
+  const grant = (i, change = {}) => ({ clientId: "c0", deviceId: "d" + i, actions: ["device_profile"], ...change });
+  const grants = [grant(0), grant(1), grant(2, { revoked: true }), grant(3, {
+    accessRules: [{ action: "device_profile", mode: "timed", expiresAt: "2000-01-01T00:00:00Z" }],
+  }), grant(4, { actions: ["service_health"], accessRules: [
+    { action: "service_health", service: "old", mode: "permanent" },
+    { action: "service_health", service: "new", mode: "deny" },
+  ] }), grant(5), grant(6), grant(7, { clientId: "c1" }), grant(0, { clientId: "c2" }), grant(0, { clientId: "c3" })];
+  const props = {
+    clients, devices, grants, policies: [{ deviceId: "d4", allowedServices: ["new"] }],
+    stale: false, checks: { phases: {}, run: assert.fail }, navigate: assert.fail, pendingApprovals: 3,
+    events: [{ id: "e", deviceCode: devices[0].code, clientCode: clients[0].code,
+      time: "2026-10-10T08:00:00Z", action: "system_health", resultCode: "ok", note: "private-note" }],
+  };
+  const render = extra => act(() => root.render(createElement(Topology, { ...props, ...extra })));
+  const bank = side => [...main.querySelectorAll('[data-side="' + side + '"] .cm-node')];
+  const dots = () => main.querySelectorAll(".cm-pulse").length;
+  await render({});
+  const agents = bank("agents"), units = bank("devices");
+  assert.equal(agents.length, 5);
+  assert.equal(units.length, 8);
+  assert.equal(units[1].dataset.tone, "offline");
+  assert.equal(units[5].dataset.tone, "paused");
+  assert.equal(units[6].dataset.tone, "idle");
+  assert.equal(agents[2].dataset.tone, "idle");
+  assert.equal(agents[3].dataset.tone, "paused");
+  assert.equal(dots(), 0);
+  await act(() => agents[0].click());
+  assert.deepEqual(units.map(u => u.dataset.dim), ["false", "false", "true", "true", "true", "true", "true", "true"]);
+  await act(() => units[0].click());
+  assert.equal(main.querySelectorAll(".cm-event").length, 1);
+  assert.equal(main.querySelectorAll(".cm-grant").length, 2); // retained paused grant, no revoked one
+  assert.ok(!main.textContent.includes("private-note"));
+  assert.equal(dots(), 0);
+  await act(() => calls[0].resolve(Response.json({ operations: [
+    { clientId: "c0", deviceId: "d0", action: "system_health" },
+  ] })));
+  assert.equal(dots(), 2);
+  assert.equal(agents[0].dataset.busy, "true");
+  assert.equal(agents[1].dataset.busy, "false");
+  assert.equal(units[0].dataset.busy, "true");
+  await render({ emergencyStop: true });
+  assert.equal(dots(), 0);
+  assert.ok(units.every(n => n.dataset.tone === "paused"));
+  assert.equal(main.querySelector(".cm-detail .b-quick").disabled, true);
+  await render({ grants: [] });
+  assert.ok(units.every(n => n.dataset.dim === "true"));
+  assert.equal(main.querySelector(".cm-grant"), null);
+  await act(() => main.querySelector(".cm-detail").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  assert.equal(main.querySelector(".cm-detail"), null);
+  assert.equal(document.activeElement, units[0]);
+  const last = calls.at(-1);
+  Object.defineProperty(document, "hidden", { value: true });
+  await act(() => document.dispatchEvent(new window.Event("visibilitychange")));
+  assert.ok(last.signal.aborted);
+  await act(() => last.resolve(Response.json({ operations: [{ deviceId: "d0", action: "system_health" }] })));
+  assert.equal(dots(), 0);
+  assert.ok(calls.every(c => c.url === "/api/local/activity" && c.method === "GET"));
+});
+
+test("a demo connection map uses only its own grants and does not invent SSH links", async () => {
+  const { default: Topology } = await vite.ssrLoadModule("/src/components/Topology.tsx");
+  const markup = renderToStaticMarkup(createElement(Topology, {
+    clients: [{ id: "agent", code: "agent", displayName: "Agent", revoked: false }],
+    devices: [{ id: "unit", hostname: "Box", platform: "Android", adoption: "managed", reachability: "online" }],
+    grants: [{ clientId: "agent", deviceId: "unit", actions: ["service_health"] }],
+    events: [], pendingApprovals: 0, navigate: assert.fail,
+  }));
+  const fragment = JSDOM.fragment(markup);
+  assert.equal(fragment.querySelector('[data-side="agents"] .cm-node').dataset.tone, "managed");
+  assert.equal(fragment.querySelector('[data-side="devices"] .cm-type').textContent, "Android");
+  assert.equal(fragment.querySelector(".cm-pulse"), null);
+});
+
 test("chart takes the short arc across north and keeps positions inside the viewport", async () => {
   const { wrap, turn, nearest, position, slots } = await vite.ssrLoadModule("/src/beacon/optics.ts");
   assert.equal(turn(315, 45), 90);

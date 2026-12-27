@@ -130,6 +130,9 @@ func (s *Server) agentCall(w http.ResponseWriter, r *http.Request) {
 // --------------------------------------------------------------------------
 
 func (s *Server) agentManagementRoutes() {
+	s.mux.HandleFunc("GET /api/local/activity", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"operations": s.cfg.Control.CurrentActivity()})
+	})
 	s.mux.HandleFunc("GET /api/local/clients", s.localClients)
 	s.mux.HandleFunc("GET /api/local/agents", s.localClients)
 	s.mux.HandleFunc("POST /api/local/clients", s.localClientCreate)

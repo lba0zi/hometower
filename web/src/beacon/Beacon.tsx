@@ -21,7 +21,7 @@ export interface BeaconOptions {
   scanning?: boolean;
   discover?: () => void;
   scan?: () => void;
-  list: () => void;
+  list: (map?: boolean) => void;
 }
 type Unit = Device | OnboardDevice;
 function name(d: Unit) {
@@ -319,9 +319,16 @@ export function Beacon<D extends Unit>({
               )}
             </svg>
           </button>
-          <button type="button" className="b-list" onClick={options.list} aria-label={t("dev.title")}>
+          <button type="button" className="b-list" onClick={() => options.list()} aria-label={t("dev.title")}>
             <ServerIcon width={17} height={17} />
             <span>{t("dev.title")}</span>
+          </button>
+          <button type="button" className="b-links" onClick={() => options.list(true)}
+            aria-label={t("topo.title")} title={t("topo.title")}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <path d="M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4"/>
+            </svg>
+            <span>{t("topo.title")}</span>
           </button>
           {options.discover && (
             <button

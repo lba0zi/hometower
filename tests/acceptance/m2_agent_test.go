@@ -323,6 +323,7 @@ func TestM2ClientCredentialCannotCallManagementEndpoints(t *testing.T) {
 		"/api/local/changes", "/api/local/changes/chg-test/approve", "/api/local/changes/chg-test/restore",
 		"/api/local/approvals",
 		"/api/local/audit",
+		"/api/local/activity",
 		"/api/local/devices",
 		"/api/local/grants",
 		"/api/local/clients",

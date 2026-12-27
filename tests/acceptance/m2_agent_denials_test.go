@@ -270,6 +270,13 @@ func TestM2EmergencyStopCutsARunningCallAndReportsStatusUnknown(t *testing.T) {
 	pendingID := stringOf(t, pending, "requestId")
 	c.approve(pendingID)
 
+	activity := func() []any {
+		return c.mustGet("/api/local/activity", http.StatusOK)["operations"].([]any)
+	}
+	if len(activity()) != 0 {
+		t.Fatal("an approval alone must not count as an active call")
+	}
+
 	// The approved call is slowed down so it is still running when the stop
 	// fires.
 	target.server.SetDelay(executor.ServiceCommandPrefix+"demo-agent", 3*time.Second)
@@ -292,7 +299,17 @@ func TestM2EmergencyStopCutsARunningCallAndReportsStatusUnknown(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
+	ops := activity()
+	if len(ops) != 1 {
+		t.Fatal("the map must show just the executing operation")
+	}
+	if op := ops[0].(map[string]any); len(op) != 3 || op["clientId"] != clientID || op["deviceId"] != deviceID || op["action"] != "service_health" {
+		t.Fatal("wrong operation identity or extra fields in the local projection")
+	}
 	stopPayload := c.mustPost("/api/local/emergency-stop", map[string]any{}, http.StatusOK)
+	if len(activity()) != 0 {
+		t.Fatal("the map must clear immediately when stopped")
+	}
 	stopResult := stopPayload["result"].(map[string]any)
 	if cut, ok := stopResult["cutCalls"].(float64); !ok || cut < 1 {
 		t.Fatalf("the stop must report the cut call: %v", stopResult)

@@ -20,7 +20,7 @@ import { AuditCard, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./c
 import TopBar from "./components/TopBar";
 import type { Theme } from "./components/TopBar";
 import Topology from "./components/Topology";
-import type { TopoClient, TopoDevice } from "./components/Topology";
+import type { TopoClient } from "./components/Topology";
 import { formatClock } from "./format";
 import { useT } from "./i18n";
 import type { Lang } from "./i18n";
@@ -51,7 +51,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const [lastSync, setLastSync] = useState<string>("");
 
   const [pins, setPins] = useState<string[]>([]);
-  const [chart, setChart] = useState(true);
+  const [chart, setChart] = useState<"home" | "list" | "map">("home");
   const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
@@ -125,29 +125,13 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const pending = useMemo(() => approvals.filter(needsDecision), [approvals]);
 
   const topoClients = useMemo<TopoClient[]>(() => {
-    const map = new Map<string, boolean>();
-    for (const device of devices) {
-      for (const grant of device.grants ?? []) {
-        const known = map.get(grant.client);
-        map.set(grant.client, known === undefined ? grant.revoked : known && grant.revoked);
-      }
-    }
-    for (const approval of approvals) {
-      if (!map.has(approval.client)) {
-        map.set(approval.client, false);
-      }
-    }
-    return Array.from(map, ([code, revoked]) => ({ code, revoked }));
+    const names = new Set(approvals.map((entry) => entry.client));
+    for (const d of devices) for (const g of d.grants) names.add(g.client);
+    return Array.from(names, (code) => ({ id: code, code, displayName: code, revoked: false }));
   }, [devices, approvals]);
 
-  const topoDevices = useMemo<TopoDevice[]>(
-    () =>
-      devices.map((device) => ({
-        code: device.code,
-        reachability: device.reachability,
-        adoption: device.adoption,
-      })),
-    [devices],
+  const topoGrants = devices.flatMap((d) =>
+    d.grants.map((g) => ({ ...g, clientId: g.client, deviceId: d.id })),
   );
 
   const keyringBlocked = status !== null && (!status.keyring.available || status.keyring.locked === true);
@@ -282,11 +266,13 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
           )}
           {tab === "devices" && (
             <div className="stack workspace">
-              {(!chart || !devices.length) && (
+              {(chart !== "home" || !devices.length) && (
                 <Overview
+                  mapOpen={chart === "map"}
+                  setMapOpen={(show) => setChart(show ? "map" : "list")}
                   showBeacon={() => {
                     setQuery("");
-                    setChart(true);
+                    setChart("home");
                     window.scrollTo(0, 0);
                   }}
                   {...navigation}
@@ -295,24 +281,28 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                 >
                   <Topology
                     clients={topoClients}
-                    devices={topoDevices}
-                    emergencyStop={stop}
+                    devices={devices}
+                    grants={topoGrants}
+                    events={events}
+                    lastSync={lastSync}
+                    stale={!!syncError}
+                    navigate={navigate}
+                    emergencyStop={stop || stopping}
                     keyringBlocked={keyringBlocked}
                     auditBroken={false}
-                    policyVersion={status?.policyVersion ?? ""}
-                    pendingApprovals={pending.length}
+                    pendingApprovals={navigation.pending}
                   />
                 </Overview>
               )}
               <Fleet
                 beacon={
-                  chart
+                  chart === "home"
                     ? {
                         day: theme === "light",
                         motion,
                         stopped: stop || stopping,
-                        list: () => {
-                          setChart(false);
+                        list: (map = false) => {
+                          setChart(map ? "map" : "list");
                           window.scrollTo(0, 0);
                         },
                       }

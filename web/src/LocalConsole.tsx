@@ -76,7 +76,6 @@ import TakeoverWizard from "./components/TakeoverWizard";
 import TopBar from "./components/TopBar";
 import type { Theme } from "./components/TopBar";
 import Topology from "./components/Topology";
-import type { TopoClient, TopoDevice } from "./components/Topology";
 import Vault from "./components/Vault";
 import { formatClock } from "./format";
 import { translate, useT } from "./i18n";
@@ -151,7 +150,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
   const [pins, setPins] = useState<string[]>([]);
-  const [chart, setChart] = useState(true);
+  const [chart, setChart] = useState<"home" | "list" | "map">("home");
   const [selected, setSelected] = useState("");
   const [newRouter, setNewRouter] = useState("");
   const [working, setWorking] = useState("");
@@ -510,21 +509,6 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     return result;
   };
 
-  const topoClients = useMemo<TopoClient[]>(
-    () => clients.map((client) => ({ code: client.code, revoked: client.revoked })),
-    [clients],
-  );
-
-  const topoDevices = useMemo<TopoDevice[]>(
-    () =>
-      devices.map((device) => ({
-        code: device.code,
-        reachability: device.reachability,
-        adoption: device.adoption,
-      })),
-    [devices],
-  );
-
   const keyringBlocked = status !== null && (!status.keyring.available || status.keyring.locked === true);
   const stop = status?.emergencyStop === true;
   const visible = devices.filter((d) =>
@@ -561,7 +545,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     setSelected(id);
     setProbe(null);
     setNewRouter(router ? id : "");
-    if (router) setChart(false);
+    if (router || chart === "map") setChart("list");
     navigate("devices");
   };
   const awaitingDecision = approvals.filter(needsDecision).length;
@@ -931,12 +915,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           )}
           {tab === "devices" && (
             <div className="stack workspace" data-working={!!working}>
-              {(!chart || !devices.length) && (
+              {(chart !== "home" || !devices.length) && (
                 <Overview
+                  mapOpen={chart === "map"}
+                  setMapOpen={(show) => setChart(show ? "map" : "list")}
                   cardChecks={cardChecks}
                   showBeacon={() => {
                     setQuery("");
-                    setChart(true);
+                    setChart("home");
                     window.scrollTo(0, 0);
                   }}
                   {...navigation}
@@ -944,13 +930,21 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   online={devices.filter(isConnected).length}
                 >
                   <Topology
-                    clients={topoClients}
-                    devices={topoDevices}
-                    emergencyStop={stop}
+                    clients={clients}
+                    devices={devices}
+                    grants={grants}
+                    events={events}
+                    lastSync={lastSync}
+                    stale={!!syncError}
+                    navigate={navigate}
+                    emergencyStop={stop || stopping}
                     keyringBlocked={keyringBlocked}
                     auditBroken={auditBroken}
-                    policyVersion={status?.policyVersion ?? ""}
-                    pendingApprovals={awaitingDecision}
+                    pendingApprovals={navigation.pending}
+                    policies={policies}
+                    checks={cardChecks}
+                    covered={!!(wizard || detail)}
+                    onDetail={(id) => void guard(() => deviceActions.details(id))}
                   />
                 </Overview>
               )}
@@ -1055,14 +1049,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
               <Fleet
                 beacon={
-                  chart
+                  chart === "home"
                     ? {
                         day: theme === "light",
                         motion,
                         stopped: stop || stopping,
                         cardChecks,
-                        list: () => {
-                          setChart(false);
+                        list: (map = false) => {
+                          setChart(map ? "map" : "list");
                           window.scrollTo(0, 0);
                         },
                         scanning,

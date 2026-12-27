@@ -13,7 +13,9 @@ function sameTarget(rule: AccessRule, action: Action, service?: string) {
   return rule.action === action && rule.service === service;
 }
 
-function initialRule(grant: AgentGrant | undefined, action: Action, service?: string): AccessRule {
+export type AccessScope = Pick<AgentGrant, "actions" | "accessRules" | "revoked">;
+
+function initialRule(grant: AccessScope | undefined, action: Action, service?: string): AccessRule {
   const saved = grant?.accessRules?.find((r) => sameTarget(r, action, service));
   if (saved) return saved;
   // New service names never inherit direct access from earlier grants.
@@ -39,28 +41,40 @@ function RuleLabel({ rule }: { rule: AccessRule }) {
   return <>{t(rule.mode === "ask" ? "access.ask" : rule.mode === "deny" ? "access.deny" : "access.permanent")}</>;
 }
 
-export function GrantState({ grant, policy }: { grant: AgentGrant; policy?: DevicePolicy }) {
-  const t = useT();
+// The map and the editor must agree, including at a timed grant's deadline.
+export function useAccessTime(scopes: AccessScope[]) {
   const [now, setNow] = useState(() => Date.now());
-  const expiries = (grant.accessRules ?? []).flatMap((r) => r.expiresAt ? [Date.parse(r.expiresAt)] : []);
+  const expiries = scopes.flatMap((g) => (g.accessRules ?? []).flatMap((r) => r.expiresAt ? [Date.parse(r.expiresAt)] : []));
   const next = Math.min(...expiries.filter((deadline) => deadline > now));
   useEffect(() => {
     if (!Number.isFinite(next)) return;
     const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now() + 10));
     return () => window.clearTimeout(timer);
   }, [next]);
-  const usable = (r: AccessRule) => r.mode !== "deny" && (r.mode !== "timed" || Date.parse(r.expiresAt ?? "") > now);
-  const active = grant.actions.some((a) => {
+  return now;
+}
+
+export function grantedActions(grant: AccessScope, policy: DevicePolicy | undefined, now: number) {
+  if (grant.revoked) return [];
+  const usable = (r: AccessRule) => r.mode === "timed" ? Date.parse(r.expiresAt ?? "") > now
+    : (r.mode === "permanent" || r.mode === "ask") && !r.expiresAt;
+  return grant.actions.filter((a) => {
     if (a !== "service_health") return usable(initialRule(grant, a));
     const services = policy?.allowedServices ?? grant.accessRules?.flatMap((r) => r.service ? [r.service] : []) ?? [];
     return services.some((name) => usable(initialRule(grant, a, name)));
   });
+}
+
+export function GrantState({ grant, policy }: { grant: AgentGrant; policy?: DevicePolicy }) {
+  const t = useT();
+  const now = useAccessTime([grant]);
+  const active = grantedActions(grant, policy, now).length > 0;
   return <span className={grant.revoked || !active ? "chip stop" : "chip ok"}>
     {grant.revoked ? t("vault.revoked") : active ? t("vault.active") : t("access.deny")}
   </span>;
 }
 
-export function GrantSummary({ grant, policy }: { grant: AgentGrant; policy?: DevicePolicy }) {
+export function GrantSummary({ grant, policy }: { grant: AccessScope; policy?: DevicePolicy }) {
   const t = useT();
   return <span className="read-summary">
     {grant.actions.map((a) => {

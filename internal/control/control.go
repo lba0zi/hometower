@@ -99,6 +99,7 @@ type activeExec struct {
 	cancel    context.CancelFunc
 	conn      io.Closer
 	inspectID string
+	activity  Activity
 }
 
 // Manager is the inspection gate. It is safe for concurrent use.
@@ -1366,7 +1367,13 @@ func (m *Manager) devicePolicyLocked(deviceID string) (domain.DevicePolicy, erro
 // startLocked registers a running call before the lock is released, so the
 // emergency stop can always find and cut it.
 func (m *Manager) startLocked(ctx context.Context, next *plan) *plan {
-	running := &activeExec{id: "run-" + m.newID()}
+	running := &activeExec{
+		id: "run-" + m.newID(),
+		activity: Activity{
+			DeviceID: next.device.ID, ClientID: next.client.ID,
+			Action: next.action, Scheduled: next.scheduled,
+		},
+	}
 	if next.action.Inspection() && deviceProtocol(next.device) == domain.ProtocolSSH {
 		running.inspectID = next.device.ID
 		next.policy = m.policyVersion()
@@ -2001,6 +2008,31 @@ func (m *Manager) failExec(res domain.CallResult, err error, note string) domain
 	res.Decision = domain.AuditDecisionFailed
 	res.Message = note
 	return res
+}
+
+// Activity is the local console's view of one executing control operation.
+// Never project arguments, connection details, file names or results here.
+type Activity struct {
+	DeviceID  string        `json:"deviceId"`
+	ClientID  string        `json:"clientId,omitempty"`
+	Action    domain.Action `json:"action"`
+	Scheduled bool          `json:"scheduled,omitempty"`
+}
+
+// CurrentActivity only observes the in-memory executor registry. A queued
+// request, a cache hit and an idle pooled connection have no attached call.
+func (m *Manager) CurrentActivity() []Activity {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Activity, 0, len(m.active))
+	if !m.stop {
+		for _, running := range m.active {
+			if running.conn != nil {
+				out = append(out, running.activity)
+			}
+		}
+	}
+	return out
 }
 
 // attach records the connection of a running call and closes it at once when

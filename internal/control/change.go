@@ -262,6 +262,10 @@ func (m *Manager) DecideChange(ctx context.Context, id, decision string) (domain
 		return c, err
 	}
 	p := m.startLocked(ctx, &plan{device: d, file: f, action: domain.ActionConfigUpdate})
+	p.running.activity.ClientID = c.ClientID
+	if c.Kind == "restore" {
+		p.running.activity.Action = "config_restore"
+	}
 	m.mu.Unlock()
 	defer m.finish(p)
 	signer, err := m.signer(p.ctx, d)
