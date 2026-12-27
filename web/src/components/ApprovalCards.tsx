@@ -100,7 +100,7 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={busy || approval.decision !== "pending"}
+                  disabled={busy || approval.decision !== "pending" || !(Date.parse(approval.expiresAt) > Date.now())}
                   onClick={() => onDecide(approval.requestId, true)}
                 >
                   {t("appr.approve")}

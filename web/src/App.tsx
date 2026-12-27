@@ -1,3 +1,4 @@
+import Beacon from "./components/Beacon";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { loadSession } from "./api";
 import type { Theme } from "./components/TopBar";
@@ -30,6 +31,10 @@ export default function App() {
   const [error, setError] = useState<string>("");
   const [lang, setLang] = useState<Lang>(() => resolveInitialLang());
   const [theme, setTheme] = useState<Theme>(() => (readStored(THEME_KEY) === "light" ? "light" : "dark"));
+  const [attempt, setAttempt] = useState(0);
+  const [motion, setMotion] = useState(() => readStored("hometower.motion") !== "off");
+  const [hidden, setHidden] = useState(document.hidden);
+  const [flip, setFlip] = useState(false);
   const [, setCatalogVersion] = useState(0);
 
   useEffect(() => {
@@ -50,53 +55,81 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    void (async () => {
-      try {
-        const session = await loadSession();
-        setMode(session.mode);
-      } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "the console API is unreachable");
-      }
-    })();
+    const visibility = () => {
+      setHidden(document.hidden);
+      setFlip(false);
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
 
-  const onLang = (next: Lang) => {
-    setLang(next);
+  useEffect(() => {
+    let active = true;
+    void loadSession()
+      .then((session) => {
+        if (!active) return;
+        if (session.mode === "local" || session.mode === "demo") setMode(session.mode);
+        else setError("API");
+      })
+      .catch((cause) => {
+        if (active) setError(cause instanceof Error ? cause.message : "API");
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  const onMotion = () => {
+    writeStored("hometower.motion", motion ? "off" : "on");
+    setFlip(false);
+    setMotion(!motion);
   };
 
   const onTheme = (next: Theme) => {
+    document.documentElement.toggleAttribute("data-day", next === "light");
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", next);
+    setFlip(
+      motion &&
+        !hidden &&
+        navigator.hardwareConcurrency > 2 &&
+        !window.matchMedia("(prefers-reduced-motion: reduce), (update: slow)").matches,
+    );
     setTheme(next);
     writeStored(THEME_KEY, next);
   };
 
-  return (
-    <LangContext.Provider value={lang}>
-      <div className={theme === "light" ? "app theme-light" : "app theme-dark"}>
-        {mode === "local" ? (
-          <Suspense
-            fallback={
-              <div className="boot">
-                <p>{translate(lang, "app.boot")}</p>
-              </div>
-            }
-          >
-            <LocalConsole lang={lang} onLang={onLang} theme={theme} onTheme={onTheme} />
-          </Suspense>
-        ) : mode === "" ? (
-          <div className="boot">
-            <p>{error !== "" ? error : translate(lang, "app.boot")}</p>
+  const entry = (
+    <main className="boot">
+      <section className="landing">
+        <Beacon />
+        <h1>HomeTower</h1>
+        {error ? (
+          <div role="alert">
+            <p>{translate(lang, "app.bootError")}</p>
+            <p className="hint">{error}</p>
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                setError("");
+                setAttempt((current) => current + 1);
+              }}
+            >
+              {translate(lang, "ui.retry")}
+            </button>
           </div>
         ) : (
-          <Suspense
-            fallback={
-              <div className="boot">
-                <p>{translate(lang, "app.boot")}</p>
-              </div>
-            }
-          >
-            <DemoConsole lang={lang} onLang={onLang} theme={theme} onTheme={onTheme} />
-          </Suspense>
+          <p role="status">{translate(lang, "app.boot")}</p>
         )}
+      </section>
+    </main>
+  );
+  const props = { lang, onLang: setLang, theme, onTheme, motion, onMotion };
+  const Console = mode === "local" ? LocalConsole : DemoConsole;
+  return (
+    <LangContext.Provider value={lang}>
+      <div className={`app theme-${theme}`} data-still={!motion || hidden || navigator.hardwareConcurrency <= 2}>
+        {flip && <div className="mirror" aria-hidden="true" key={theme} onAnimationEnd={() => setFlip(false)} />}
+        <Suspense fallback={entry}>{mode ? <Console {...props} /> : entry}</Suspense>
       </div>
     </LangContext.Provider>
   );

@@ -1,3 +1,4 @@
+import { Navigation, Overview, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createApproval,
@@ -26,13 +27,15 @@ import type { Approval, AuditEvent, Device, Status } from "./types";
 const REFRESH_MS = 5000;
 
 interface DemoConsoleProps {
+  motion: boolean;
+  onMotion: () => void;
   lang: Lang;
   onLang: (lang: Lang) => void;
   theme: Theme;
   onTheme: (theme: Theme) => void;
 }
 
-export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsoleProps) {
+export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMotion }: DemoConsoleProps) {
   const t = useT();
   const [status, setStatus] = useState<Status | null>(null);
   const [devices, setDevices] = useState<Device[]>([]);
@@ -41,9 +44,11 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
   const [actionError, setActionError] = useState<string>("");
   const [syncError, setSyncError] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
-  const [syncing, setSyncing] = useState<boolean>(false);
+  const [stopError, setStopError] = useState("");
+  const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
 
+  const [tab, setTab] = useState<Tab>("devices");
   const [client, setClient] = useState<string>("client-a");
   const [deviceId, setDeviceId] = useState<string>("");
   const [service, setService] = useState<string>("demo-agent");
@@ -52,7 +57,6 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
 
   const refresh = useCallback(async () => {
     const seq = ++refreshSeq.current;
-    setSyncing(true);
     try {
       // Always refresh the session so a restarted server hands out its new
       // CSRF token before the next poll or operator action.
@@ -64,7 +68,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
         fetchAudit(),
       ]);
       if (seq !== refreshSeq.current) {
-        return;
+        return false;
       }
       setStatus(nextStatus);
       setDevices(nextDevices);
@@ -72,22 +76,20 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
       setEvents(nextEvents);
       setSyncError("");
       setLastSync(formatClock(new Date().toISOString(), lang));
+      return true;
     } catch (cause) {
       if (seq !== refreshSeq.current) {
-        return;
+        return false;
       }
       setSyncError(cause instanceof Error ? cause.message : "the console API is unreachable");
-    } finally {
-      if (seq === refreshSeq.current) {
-        setSyncing(false);
-      }
+      return false;
     }
   }, [lang]);
 
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => {
-      void refresh();
+      if (!document.hidden) void refresh();
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refresh]);
@@ -114,10 +116,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
     [refresh],
   );
 
-  const pending = useMemo(
-    () => approvals.filter((approval) => approval.decision === "pending"),
-    [approvals],
-  );
+  const pending = useMemo(() => approvals.filter((approval) => approval.decision === "pending"), [approvals]);
 
   const topoClients = useMemo<TopoClient[]>(() => {
     const map = new Map<string, boolean>();
@@ -148,6 +147,32 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
   const keyringBlocked = status !== null && (!status.keyring.available || status.keyring.locked === true);
   const stop = status?.emergencyStop === true;
 
+  const navigate = (next: Tab) => {
+    setTab(next);
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
+  };
+  const navigation = { tab, navigate, local: false, pending: pending.length };
+  useEffect(() => {
+    if (actionError || stopError)
+      document.querySelector(".shell > .notice[role=alert]")?.scrollIntoView({ block: "nearest" });
+  }, [actionError, stopError]);
+
+  const engage = async () => {
+    if (stopping || stop) return;
+    setStopping(true);
+    try {
+      const engaged = await setEmergencyStop(true);
+      setStatus((current) => current && { ...current, emergencyStop: engaged });
+      setStopError("");
+      await refresh();
+    } catch (cause) {
+      setStopError(cause instanceof Error ? cause.message : t("app.bootError"));
+    } finally {
+      setStopping(false);
+    }
+  };
+
   return (
     <div className="shell">
       <TopBar
@@ -156,11 +181,36 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
         onLang={onLang}
         theme={theme}
         onTheme={onTheme}
-        syncing={syncing}
+        motion={motion}
+        onMotion={onMotion}
+        stop={stop}
+        stopping={stopping}
+        onStop={engage}
+        safety={() => navigate("safety")}
+        error={syncError}
         lastSync={lastSync}
-        onRefresh={() => void refresh()}
+        onRefresh={() => refresh()}
       />
+      <Navigation {...navigation} />
+      {stopError && (
+        <div className="notice stop" role="alert">
+          {stopError}
+        </div>
+      )}
+      {stop && (
+        <div className="notice stop" role="alert">
+          {t("stop.desc.engaged")}
+          <button className="btn btn-sm" onClick={() => navigate("safety")}>
+            {t("ui.safety")} →
+          </button>
+        </div>
+      )}
 
+      {(syncError || actionError.includes("reload the page") || stopError.includes("reload the page")) && (
+        <button className="btn btn-sm" onClick={() => window.location.reload()}>
+          {t("ui.retry")} ↻
+        </button>
+      )}
       {actionError !== "" && (
         <div className="notice stop" role="alert">
           <span className="notice-dot" />
@@ -182,147 +232,149 @@ export default function DemoConsole({ lang, onLang, theme, onTheme }: DemoConsol
         </div>
       )}
 
-      <section className="bento">
-        <article className="card hero span-8">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">{t("topo.title")}</p>
-              <h2 className="card-title">{t("topo.title")}</h2>
-              <p className="card-sub">{t("topo.sub")}</p>
+      {status === null ? (
+        !syncError && (
+          <p className="empty" role="status">
+            {t("common.loading")}
+          </p>
+        )
+      ) : (
+        <>
+          {tab === "safety" && (
+            <section className="bento security">
+              <EmergencyCard
+                engaged={stop}
+                busy={stopping || (stop && busy) || status === null}
+                onEngage={() => void engage()}
+                onRelease={() => void run(() => setEmergencyStop(false))}
+              />
+
+              <ModeCard
+                mode="demo"
+                networkProbing={status?.networkProbing === true}
+                sshKeysRead={status?.sshKeysRead === true}
+                externalModelCall={status?.externalModelCall === true}
+              />
+              <KeyringCard keyring={status?.keyring} />
+              <AuditCard auditWritable={undefined} />
+              <PolicyCard
+                policyVersion={status?.policyVersion ?? ""}
+                deviceCount={status?.deviceCount ?? devices.length}
+                pendingApprovals={status?.pendingApprovals ?? pending.length}
+              />
+            </section>
+          )}
+          {tab === "devices" && (
+            <div className="stack">
+              <Overview
+                {...navigation}
+                total={devices.length}
+                online={devices.filter((d) => d.reachability === "online").length}
+              >
+                <Topology
+                  clients={topoClients}
+                  devices={topoDevices}
+                  emergencyStop={stop}
+                  keyringBlocked={keyringBlocked}
+                  auditBroken={false}
+                  policyVersion={status?.policyVersion ?? ""}
+                  pendingApprovals={status?.pendingApprovals ?? pending.length}
+                />
+              </Overview>
+              <section className="section">
+                <div className="section-head">
+                  <div>
+                    <h2 className="section-title">{t("dev.title")}</h2>
+                    <p className="section-sub">{t("dev.sub")}</p>
+                  </div>
+                  <div className="section-tools">
+                    <span className="chip">{devices.length}</span>
+                  </div>
+                </div>
+                <DeviceRadar
+                  devices={devices}
+                  busy={busy}
+                  onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
+                />
+              </section>
             </div>
-            <div className="card-tools">
-              <span className="chip brand">
-                {t("stat.policy.devices")} {status?.deviceCount ?? devices.length}
-              </span>
-              <span className={pending.length > 0 ? "chip warn" : "chip"}>
-                {t("stat.policy.pending")} {status?.pendingApprovals ?? pending.length}
-              </span>
-            </div>
-          </div>
-          <Topology
-            clients={topoClients}
-            devices={topoDevices}
-            emergencyStop={stop}
-            keyringBlocked={keyringBlocked}
-            auditBroken={false}
-            policyVersion={status?.policyVersion ?? ""}
-            pendingApprovals={status?.pendingApprovals ?? pending.length}
-          />
-        </article>
+          )}
+          {tab === "approvals" && (
+            <section className="section">
+              <div className="section-head">
+                <div>
+                  <h2 className="section-title">{t("appr.title")}</h2>
+                  <p className="section-sub">{t("appr.sub")}</p>
+                </div>
+                <div className="section-tools">
+                  <span className={pending.length > 0 ? "chip warn" : "chip ok"}>
+                    {t("stat.policy.pending")} {pending.length}
+                  </span>
+                </div>
+              </div>
+              <ApprovalCards
+                approvals={approvals}
+                busy={busy}
+                onDecide={(requestId, approve) => void run(() => decideApproval(requestId, approve))}
+              />
 
-        <EmergencyCard
-          engaged={stop}
-          busy={busy || status === null}
-          onEngage={() => void run(() => setEmergencyStop(true))}
-          onRelease={() => void run(() => setEmergencyStop(false))}
-          receipts={[]}
-          onDismissReceipts={() => undefined}
-        />
-
-        <ModeCard
-          mode="demo"
-          networkProbing={status?.networkProbing === true}
-          sshKeysRead={status?.sshKeysRead === true}
-          externalModelCall={status?.externalModelCall === true}
-        />
-        <KeyringCard keyring={status?.keyring} />
-        <AuditCard auditWritable={undefined} />
-        <PolicyCard
-          policyVersion={status?.policyVersion ?? ""}
-          deviceCount={status?.deviceCount ?? devices.length}
-          pendingApprovals={status?.pendingApprovals ?? pending.length}
-        />
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">{t("appr.title")}</h2>
-            <p className="section-sub">{t("appr.sub")}</p>
-          </div>
-          <div className="section-tools">
-            <span className={pending.length > 0 ? "chip warn" : "chip ok"}>
-              {t("stat.policy.pending")} {pending.length}
-            </span>
-          </div>
-        </div>
-        <ApprovalCards
-          approvals={approvals}
-          busy={busy}
-          onDecide={(requestId, approve) => void run(() => decideApproval(requestId, approve))}
-        />
-
-        <article className="card">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">{t("appr.create.title")}</p>
-              <h3 className="card-title">{t("appr.create.title")}</h3>
-              <p className="card-sub">{t("appr.create.sub")}</p>
-            </div>
-          </div>
-          <div className="form-grid">
-            <label className="field">
-              <span>{t("appr.create.client")}</span>
-              <select className="select" value={client} onChange={(event) => setClient(event.target.value)}>
-                <option value="client-a">client-a</option>
-                <option value="client-b">client-b</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>{t("appr.create.device")}</span>
-              <select className="select" value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
-                {devices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.code}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>{t("appr.create.service")}</span>
-              <input className="input" value={service} onChange={(event) => setService(event.target.value)} />
-            </label>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || deviceId === "" || service.trim() === ""}
-              onClick={() => void run(() => createApproval(client, deviceId, service.trim()))}
-            >
-              {t("appr.create.submit")}
-            </button>
-          </div>
-        </article>
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">{t("dev.title")}</h2>
-            <p className="section-sub">{t("dev.sub")}</p>
-          </div>
-          <div className="section-tools">
-            <span className="chip">{devices.length}</span>
-          </div>
-        </div>
-        <DeviceRadar
-          devices={devices}
-          busy={busy}
-          onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
-        />
-      </section>
-
-      <section className="section">
-        <div className="section-head">
-          <div>
-            <h2 className="section-title">{t("audit.title")}</h2>
-            <p className="section-sub">{t("audit.sub")}</p>
-          </div>
-        </div>
-        <article className="card">
-          <AuditTimeline events={events} />
-        </article>
-      </section>
-
+              <article className="card">
+                <div className="card-head">
+                  <div>
+                    <p className="eyebrow">{t("appr.create.title")}</p>
+                    <h3 className="card-title">{t("appr.create.title")}</h3>
+                    <p className="card-sub">{t("appr.create.sub")}</p>
+                  </div>
+                </div>
+                <div className="form-grid">
+                  <label className="field">
+                    <span>{t("appr.create.client")}</span>
+                    <select className="select" value={client} onChange={(event) => setClient(event.target.value)}>
+                      <option value="client-a">client-a</option>
+                      <option value="client-b">client-b</option>
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>{t("appr.create.device")}</span>
+                    <select className="select" value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
+                      {devices.map((device) => (
+                        <option key={device.id} value={device.id}>
+                          {device.code}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
+                    <span>{t("appr.create.service")}</span>
+                    <input className="input" value={service} onChange={(event) => setService(event.target.value)} />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy || deviceId === "" || service.trim() === ""}
+                    onClick={() => void run(() => createApproval(client, deviceId, service.trim()))}
+                  >
+                    {t("appr.create.submit")}
+                  </button>
+                </div>
+              </article>
+            </section>
+          )}
+          {tab === "audit" && (
+            <section className="section">
+              <div className="section-head">
+                <div>
+                  <h2 className="section-title">{t("audit.title")}</h2>
+                  <p className="section-sub">{t("audit.sub")}</p>
+                </div>
+              </div>
+              <article className="card">
+                <AuditTimeline events={events} />
+              </article>
+            </section>
+          )}
+        </>
+      )}
       <footer className="footer">
         <p>{t("footer.demo")}</p>
         <p>{t("footer.csp")}</p>

@@ -1,6 +1,8 @@
+import { Navigation, Overview, Surface, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
+  loadSession,
   addLocalDevice,
   adoptLead,
   approveLocalProposal,
@@ -58,7 +60,7 @@ import ApprovalCards from "./components/ApprovalCards";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceDetail from "./components/DeviceDetail";
 import Discovery from "./components/Discovery";
-import { AuditCard, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
+import { AuditCard, Receipts, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
 import type { DeviceActions } from "./components/LocalDeviceCard";
 import PendingProposals from "./components/PendingProposals";
@@ -96,17 +98,18 @@ import type {
 
 const REFRESH_MS = 8000;
 
-type Tab = "devices" | "vault" | "approvals";
-
 interface LocalConsoleProps {
+  motion: boolean;
+  onMotion: () => void;
   lang: Lang;
   onLang: (lang: Lang) => void;
   theme: Theme;
   onTheme: (theme: Theme) => void;
 }
 
-export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalConsoleProps) {
+export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onMotion }: LocalConsoleProps) {
   const t = useT();
+  const trigger = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<LocalStatus | null>(null);
   const [devices, setDevices] = useState<OnboardDevice[]>([]);
   const [leads, setLeads] = useState<DiscoveryLead[]>([]);
@@ -119,6 +122,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [files, setFiles] = useState<RegisteredFile[]>([]);
   const [wizard, setWizard] = useState<Wizard | null>(null);
   const [detail, setDetail] = useState<DeviceDetailData | null>(null);
+  const wizardRequest = useRef(0);
   const detailIdRef = useRef<string>("");
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [mismatch, setMismatch] = useState<HostKeyDiff | null>(null);
@@ -129,10 +133,23 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [actionError, setActionError] = useState<string>("");
   const [syncError, setSyncError] = useState<string>("");
   const [busy, setBusy] = useState<boolean>(false);
-  const [syncing, setSyncing] = useState<boolean>(false);
+  const [stopError, setStopError] = useState("");
+  const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
   const [tab, setTab] = useState<Tab>("devices");
 
+  const [query, setQuery] = useState("");
+  const [scanDone, setScanDone] = useState(0);
+  const [scanning, setScanning] = useState(false);
+  const scan = async () => {
+    setScanning(true);
+    try {
+      await scanLocalLeads();
+      setScanDone((count) => count + 1);
+    } finally {
+      setScanning(false);
+    }
+  };
   const [alias, setAlias] = useState<string>("");
   const [group, setGroup] = useState<string>("");
   const [address, setAddress] = useState<string>("");
@@ -141,14 +158,17 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
   const [osFamily, setOsFamily] = useState<OSFamily>("linux");
   const [protocol, setProtocol] = useState<DeviceProtocol>("ssh");
   const isAndroid = osFamily === "android";
-  const androidPort = Number(port);
-  const androidPortValid =
-    Number.isInteger(androidPort) && androidPort >= 1 && androidPort <= 65535;
+  const numericPort = Number(port);
+  const portValid = Number.isInteger(numericPort) && numericPort >= 1 && numericPort <= 65535;
   const registerDisabled =
     busy ||
     alias.trim() === "" ||
     address.trim() === "" ||
-    (isAndroid ? (protocol === "adb-tls" ? !androidPortValid : port.trim() !== "" && !androidPortValid) : username.trim() === "");
+    (isAndroid
+      ? protocol === "adb-tls"
+        ? !portValid
+        : port.trim() !== "" && !portValid
+      : username.trim() === "" || (port.trim() !== "" && !portValid));
 
   const selectOS = (value: OSFamily) => {
     setOsFamily(value);
@@ -178,72 +198,71 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
 
   const refreshSeq = useRef(0);
 
-  const refresh = useCallback(async () => {
-    const seq = ++refreshSeq.current;
-    setSyncing(true);
-    try {
-      const [
-        nextStatus,
-        nextDevices,
-        nextLeads,
-        nextEvents,
-        nextClients,
-        nextGrants,
-        nextPolicies,
-        nextApprovals,
-        nextProposals,
-        nextFiles,
-      ] = await Promise.all([
-        fetchLocalStatus(),
-        fetchLocalDevices(),
-        fetchLocalLeads(),
-        fetchLocalAudit(),
-        fetchLocalClients(),
-        fetchLocalGrants(),
-        fetchLocalDevicePolicies(),
-        fetchLocalApprovals(),
-        fetchLocalProposals(),
-        fetchLocalFiles(),
-      ]);
-      if (seq !== refreshSeq.current) {
-        return;
-      }
-      setStatus(nextStatus);
-      setDevices(nextDevices);
-      setLeads(nextLeads);
-      setEvents(nextEvents);
-      setClients(nextClients);
-      setGrants(nextGrants);
-      setPolicies(nextPolicies);
-      setApprovals(nextApprovals);
-      setProposals(nextProposals);
-      setFiles(nextFiles);
-      if (detailIdRef.current !== "") {
-        try {
-          setDetail(await fetchLocalDeviceDetail(detailIdRef.current));
-        } catch {
-          detailIdRef.current = "";
-          setDetail(null);
+  const refresh = useCallback(
+    async (manual = false) => {
+      const seq = ++refreshSeq.current;
+      try {
+        if (manual) await loadSession();
+        const [
+          nextStatus,
+          nextDevices,
+          nextLeads,
+          nextEvents,
+          nextClients,
+          nextGrants,
+          nextPolicies,
+          nextApprovals,
+          nextProposals,
+          nextFiles,
+        ] = await Promise.all([
+          fetchLocalStatus(),
+          fetchLocalDevices(),
+          fetchLocalLeads(),
+          fetchLocalAudit(),
+          fetchLocalClients(),
+          fetchLocalGrants(),
+          fetchLocalDevicePolicies(),
+          fetchLocalApprovals(),
+          fetchLocalProposals(),
+          fetchLocalFiles(),
+        ]);
+        if (seq !== refreshSeq.current) {
+          return false;
         }
+        setStatus(nextStatus);
+        setDevices(nextDevices);
+        setLeads(nextLeads);
+        setEvents(nextEvents);
+        setClients(nextClients);
+        setGrants(nextGrants);
+        setPolicies(nextPolicies);
+        setApprovals(nextApprovals);
+        setProposals(nextProposals);
+        setFiles(nextFiles);
+        setLastSync(formatClock(new Date().toISOString(), lang));
+        const id = detailIdRef.current;
+        if (id !== "") {
+          const next = await fetchLocalDeviceDetail(id);
+          if (seq !== refreshSeq.current) return false;
+          if (detailIdRef.current === id) setDetail(next);
+        }
+        setSyncError("");
+        return true;
+      } catch (cause) {
+        if (seq !== refreshSeq.current) {
+          return false;
+        }
+        setSyncError(cause instanceof Error ? cause.message : "the console API is unreachable");
+        return false;
       }
-      setSyncError("");
-      setLastSync(formatClock(new Date().toISOString(), lang));
-    } catch (cause) {
-      if (seq !== refreshSeq.current) {
-        return;
-      }
-      setSyncError(cause instanceof Error ? cause.message : "the console API is unreachable");
-    } finally {
-      if (seq === refreshSeq.current) {
-        setSyncing(false);
-      }
-    }
-  }, [lang]);
+    },
+    [lang],
+  );
 
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => {
-      void refresh();
+      if (!document.hidden) void refresh();
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [refresh]);
@@ -256,13 +275,19 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
     }
     detailIdRef.current = openId;
     void fetchLocalDeviceDetail(openId)
-      .then((next) => setDetail(next))
-      .catch(() => {
+      .then((next) => {
+        if (detailIdRef.current === openId) setDetail(next);
+      })
+      .catch((cause) => {
+        if (detailIdRef.current !== openId) return;
+        setActionError(cause instanceof Error ? cause.message : "API");
         detailIdRef.current = "";
       });
     if (params.get("wizard") === "1") {
       void fetchWizard(openId)
-        .then((next) => setWizard(next))
+        .then((next) => {
+          if (detailIdRef.current === openId) setWizard(next);
+        })
         .catch(() => {
           /* the wizard is optional for a deep link */
         });
@@ -310,12 +335,17 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
       },
       confirm: async (id, algorithm, fingerprint) => {
         await act(async () => {
-          setWizard(await confirmLocalHostKey(id, algorithm, fingerprint));
+          const request = ++wizardRequest.current;
+          const guide = await confirmLocalHostKey(id, algorithm, fingerprint);
+          if (wizardRequest.current === request) setWizard(guide);
+          setProbe(null);
         });
       },
       guide: async (id) => {
         await act(async () => {
-          setWizard(await fetchWizard(id));
+          const request = ++wizardRequest.current;
+          const guide = await fetchWizard(id);
+          if (wizardRequest.current === request) setWizard(guide);
         });
       },
       verify: async (id) => {
@@ -359,12 +389,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
       updateAddress: async (id, nextAddress, nextPort) => {
         await act(async () => {
           await updateLocalAddress(id, nextAddress, nextPort);
+          setProbe((current) => (current?.device.id === id ? null : current));
         });
       },
       details: async (id) => {
         await act(async () => {
           detailIdRef.current = id;
-          setDetail(await fetchLocalDeviceDetail(id));
+          const next = await fetchLocalDeviceDetail(id);
+          if (detailIdRef.current === id) setDetail(next);
         });
       },
     }),
@@ -379,19 +411,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
     }
   };
 
-  const openApprovals = useMemo(
-    () =>
-      approvals.filter(
-        (approval) =>
-          approval.decision === "pending" || (approval.decision === "approved" && approval.consumedAt === undefined),
-      ),
-    [approvals],
-  );
-
-  const pendingProposals = useMemo(
-    () => proposals.filter((proposal) => proposal.status === "pending"),
-    [proposals],
-  );
+  const pendingProposals = useMemo(() => proposals.filter((proposal) => proposal.status === "pending"), [proposals]);
 
   const approveProposal = async (id: string, alias: string, username: string) => {
     let deviceId = "";
@@ -406,6 +426,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
     if (deviceId !== "") {
       try {
         await act(async () => {
+          setQuery("");
+          navigate("devices");
           setProbe(await probeLocalDevice(deviceId));
         });
       } catch {
@@ -451,21 +473,101 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
 
   const keyringBlocked = status !== null && (!status.keyring.available || status.keyring.locked === true);
   const stop = status?.emergencyStop === true;
+  const visible = devices.filter((d) =>
+    [d.code, d.alias, d.address, d.group, d.osFamily].some((value) =>
+      value?.toLowerCase().includes(query.trim().toLowerCase()),
+    ),
+  );
   const auditBroken = status !== null && status.auditWritable === false;
 
+  const closeDetail = () => {
+    wizardRequest.current++;
+    detailIdRef.current = "";
+    setDetail(null);
+  };
+  const navigate = (next: Tab) => {
+    if (next !== "devices") {
+      closeDetail();
+      setWizard(null);
+    }
+    setTab(next);
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
+  };
+  const awaitingDecision = approvals.filter((item) => item.decision === "pending").length;
+  const navigation = { tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
+  useEffect(() => {
+    if (actionError || stopError)
+      document.querySelector(".shell > .notice[role=alert]")?.scrollIntoView({ block: "nearest" });
+  }, [actionError, stopError]);
+
+  const engage = async () => {
+    if (stopping || stop) return;
+    setStopping(true);
+    try {
+      const response = await setLocalEmergencyStop(true);
+      setStatus((current) => current && { ...current, emergencyStop: response.emergencyStop });
+      pushReceipt(response.result);
+      setStopError("");
+      await refresh();
+    } catch (cause) {
+      setStopError(cause instanceof Error ? cause.message : t("app.bootError"));
+    } finally {
+      setStopping(false);
+    }
+  };
+
   return (
-    <div className="shell">
+    <div
+      className="shell"
+      onClickCapture={(event) => {
+        trigger.current = event.target instanceof Element ? event.target.closest("button") : null;
+      }}
+    >
       <TopBar
         mode="local"
         lang={lang}
         onLang={onLang}
         theme={theme}
         onTheme={onTheme}
-        syncing={syncing}
+        motion={motion}
+        onMotion={onMotion}
+        stop={stop}
+        stopping={stopping}
+        onStop={engage}
+        safety={() => navigate("safety")}
+        error={syncError}
+        scanning={scanning}
+        scanDone={scanDone}
         lastSync={lastSync}
-        onRefresh={() => void refresh()}
+        onRefresh={() => refresh(true)}
       />
+      <Navigation {...navigation} />
+      {stopError && (
+        <div className="notice stop" role="alert">
+          {stopError}
+        </div>
+      )}
+      {stop && (
+        <div className="notice stop" role="alert">
+          {t("stop.desc.engaged")}
+          <button className="btn btn-sm" onClick={() => navigate("safety")}>
+            {t("ui.safety")} →
+          </button>
+        </div>
+      )}
+      {auditBroken && (
+        <div role="alert" className="notice stop">
+          {t("stat.audit.broken")} · {t("stat.audit.bad")}
+        </div>
+      )}
+      <Receipts receipts={receipts} onDismissReceipts={() => setReceipts([])} />
 
+      {(syncError || actionError.includes("reload the page") || stopError.includes("reload the page")) && (
+        <button className="btn btn-sm" onClick={() => window.location.reload()}>
+          {t("ui.retry")} ↻
+        </button>
+      )}
       {actionError !== "" && (
         <div className="notice stop" role="alert">
           <span className="notice-dot" />
@@ -491,8 +593,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
         <div className="notice stop">
           <span className="notice-dot" />
           <div className="notice-body">
-            <span className="notice-title">{t("stat.keyring.unavailable")}</span>
-            <span>{t("stat.keyring.reason")}: {status?.keyring.reason}</span>
+            <span className="notice-title">
+              {status?.keyring.locked ? t("stat.keyring.locked") : t("stat.keyring.unavailable")}
+            </span>
+            <span>
+              {t("stat.keyring.reason")}: {status?.keyring.reason}
+            </span>
           </div>
         </div>
       )}
@@ -524,342 +630,47 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
         </article>
       )}
 
-      <section className="bento">
-        <article className="card hero span-8">
-          <div className="card-head">
-            <div>
-              <p className="eyebrow">{t("topo.title")}</p>
-              <h2 className="card-title">{t("topo.title")}</h2>
-              <p className="card-sub">{t("topo.sub")}</p>
-            </div>
-            <div className="card-tools">
-              <span className="chip brand">
-                {t("stat.policy.devices")} {status?.deviceCount ?? devices.length}
-              </span>
-              <span className={openApprovals.length > 0 ? "chip warn" : "chip"}>
-                {t("stat.policy.pending")} {openApprovals.length}
-              </span>
-            </div>
-          </div>
-          <Topology
-            clients={topoClients}
-            devices={topoDevices}
-            emergencyStop={stop}
-            keyringBlocked={keyringBlocked}
-            auditBroken={auditBroken}
-            policyVersion={status?.policyVersion ?? ""}
-            pendingApprovals={openApprovals.length}
-          />
-        </article>
-
-        <EmergencyCard
-          engaged={stop}
-          busy={busy || status === null}
-          onEngage={() =>
-            void guard(async () => {
-              await act(async () => {
-                const response = await setLocalEmergencyStop(true);
-                pushReceipt(response.result);
-              });
-            })
-          }
-          onRelease={() =>
-            void guard(async () => {
-              await act(async () => {
-                const response = await setLocalEmergencyStop(false);
-                pushReceipt(response.result);
-              });
-            })
-          }
-          receipts={receipts}
-          onDismissReceipts={() => setReceipts([])}
-        />
-
-        <ModeCard
-          mode="local"
-          networkProbing={status?.networkProbing === true}
-          sshKeysRead={status?.sshKeysRead === true}
-          externalModelCall={status?.externalModelCall === true}
-        />
-        <KeyringCard keyring={status?.keyring} />
-        <AuditCard auditWritable={status?.auditWritable} />
-        <PolicyCard
-          policyVersion={status?.policyVersion ?? ""}
-          deviceCount={status?.deviceCount ?? devices.length}
-          pendingApprovals={openApprovals.length}
-          pendingCleanups={status?.pendingCleanups}
-          discoveryEnabled={status?.discoveryEnabled}
-        />
-      </section>
-
-      {tab !== "approvals" && (
-        <section className="section">
-          <div className="section-head">
-            <div>
-              <h2 className="section-title">{t("tab.pending")}</h2>
-              <p className="section-sub">{t("appr.sub")}</p>
-            </div>
-            <div className="section-tools">
-              <span className={openApprovals.length > 0 ? "chip warn" : "chip ok"}>
-                {t("stat.policy.pending")} {openApprovals.length}
-              </span>
-            </div>
-          </div>
-          <ApprovalCards
-            approvals={openApprovals}
-            busy={busy}
-            onDecide={(requestId, approve) =>
-              void guard(async () => {
-                await act(async () => {
-                  await decideLocalApproval(requestId, approve);
-                });
-              })
-            }
-          />
-        </section>
-      )}
-
-      <nav className="tabs" aria-label={t("tab.devices")}>
-        <button type="button" className={tab === "devices" ? "tab on" : "tab"} onClick={() => setTab("devices")}>
-          {t("tab.devices")}
-          <span className="tab-count">{devices.length}</span>
-        </button>
-        <button type="button" className={tab === "vault" ? "tab on" : "tab"} onClick={() => setTab("vault")}>
-          {t("tab.vault")}
-          <span className="tab-count">{clients.length}</span>
-        </button>
-        <button type="button" className={tab === "approvals" ? "tab on" : "tab"} onClick={() => setTab("approvals")}>
-          {t("tab.approvals")}
-          <span className={openApprovals.length > 0 ? "tab-count alert" : "tab-count"}>{openApprovals.length}</span>
-        </button>
-      </nav>
-
-      {tab === "devices" && (
-        <div className="stack">
-          {pendingProposals.length > 0 && (
-            <PendingProposals
-              proposals={pendingProposals}
-              leads={leads}
-              busy={busy}
-              onApprove={approveProposal}
-              onReject={rejectProposal}
-            />
-          )}
-
-          <Discovery
-            leads={leads}
-            discoveryEnabled={status?.discoveryEnabled === true}
-            busy={busy}
-            onToggle={(enabled) =>
-              act(async () => {
-                await setLocalDiscovery(enabled);
-                if (enabled) {
-                  await scanLocalLeads();
-                }
-              })
-            }
-            onScan={() =>
-              act(async () => {
-                await scanLocalLeads();
-              })
-            }
-            onIgnore={(id) =>
-              act(async () => {
-                await ignoreLead(id);
-              })
-            }
-            onUnsupported={(id, reason) =>
-              act(async () => {
-                await markLeadUnsupported(id, reason);
-              })
-            }
-            onAdopt={(id, user, alias) =>
-              act(async () => {
-                await adoptLead(id, user, alias);
-              })
-            }
-            onCorrect={(id, correction) =>
-              act(async () => {
-                await correctLocalLead(id, correction);
-              })
-            }
-          />
-
-          {detail !== null && (
-            <DeviceDetail
-              detail={detail}
-              clients={clients}
-              busy={busy}
-              onClose={() => {
-                detailIdRef.current = "";
-                setDetail(null);
-              }}
-              onWizard={(id) =>
-                act(async () => {
-                  setWizard(await fetchWizard(id));
-                })
-              }
-              onUpdateMetadata={(id, nextAlias, nextGroup) =>
-                act(async () => {
-                  await updateLocalDeviceMetadata(id, nextAlias, nextGroup);
-                })
-              }
-              onPause={(id, reason) =>
-                act(async () => {
-                  await pauseLocalDevice(id, reason);
-                })
-              }
-              onResume={(id) =>
-                act(async () => {
-                  await resumeLocalDevice(id);
-                })
-              }
-              onRetest={(id) =>
-                act(async () => {
-                  const result = await reconnectLocalDevice(id);
-                  setVerifyNote({ deviceId: id, online: result.online, message: result.message });
-                })
-              }
-              onRevoke={(id) =>
-                act(async () => {
-                  const result = await revokeLocalDevice(id);
-                  const device = devices.find((item) => item.id === id);
-                  setRevokeReceipt({ alias: device?.alias ?? id, result });
-                })
-              }
-              onRemove={(id) =>
-                act(async () => {
-                  await removeLocalDevice(id);
-                  detailIdRef.current = "";
-                  setDetail(null);
-                })
-              }
-              onRetryCleanup={(id) =>
-                act(async () => {
-                  const result = await retryLocalCleanup(id);
-                  const device = devices.find((item) => item.id === id);
-                  setRevokeReceipt({ alias: device?.alias ?? id, result });
-                })
-              }
-              onDeclareRemoval={(id, note) =>
-                act(async () => {
-                  const result = await confirmLocalCleanup(id, note);
-                  const device = devices.find((item) => item.id === id);
-                  setRevokeReceipt({ alias: device?.alias ?? id, result });
-                })
-              }
-              onRevokeGrant={(clientId, deviceId) =>
-                act(async () => {
-                  const response = await revokeLocalGrant(clientId, deviceId);
-                  pushReceipt(response.result);
-                })
-              }
-              onOpenVault={() => setTab("vault")}
-            />
-          )}
-
-          <article className="card">
-            <div className="card-head">
-              <div>
-                <p className="eyebrow">{t("reg.title")}</p>
-                <h3 className="card-title">{t("reg.title")}</h3>
-                <p className="card-sub">{t("reg.sub")}</p>
-              </div>
-            </div>
-            <div className="form-grid">
-              <label className="field">
-                <span>{t("reg.alias")}</span>
-                <input className="input" value={alias} onChange={(event) => setAlias(event.target.value)} />
-              </label>
-              <label className="field">
-                <span>{t("disc.group")}</span>
-                <input className="input" value={group} onChange={(event) => setGroup(event.target.value)} />
-              </label>
-              <label className="field">
-                <span>{t("reg.address")}</span>
-                <input className="input" value={address} onChange={(event) => setAddress(event.target.value)} />
-              </label>
-              <label className="field">
-                <span>{isAndroid ? t("reg.port.adb") : t("reg.port")}</span>
-                <input
-                  className="input"
-                  value={port}
-                  placeholder={isAndroid && protocol === "adb-tls" ? t("reg.port.adb") : ""}
-                  onChange={(event) => setPort(event.target.value)}
-                />
-                {isAndroid && protocol === "adb-tls" && (
-                  <span className="hint">{t("reg.port.adbTlsHint")}</span>
-                )}
-              </label>
-              {!isAndroid && (
-                <label className="field">
-                  <span>{t("reg.user")}</span>
-                  <input className="input" value={username} onChange={(event) => setUsername(event.target.value)} />
-                </label>
-              )}
-              <label className="field">
-                <span>{t("reg.os")}</span>
-                <select
-                  className="select"
-                  value={osFamily}
-                  onChange={(event) => selectOS(event.target.value as OSFamily)}
-                >
-                  <option value="linux">{t("reg.os.linux")}</option>
-                  <option value="macos">{t("reg.os.macos")}</option>
-                  <option value="windows">{t("reg.os.windows")}</option>
-                  <option value="android">{t("reg.os.android")}</option>
-                </select>
-              </label>
-              {isAndroid && (
-                <label className="field">
-                  <span>{t("reg.protocol")}</span>
-                  <select
-                    className="select"
-                    value={protocol}
-                    onChange={(event) => selectProtocol(event.target.value as DeviceProtocol)}
-                  >
-                    <option value="adb-tls">{t("reg.protocol.adb-tls")}</option>
-                    <option value="adb-tcp">{t("reg.protocol.adb-tcp")}</option>
-                  </select>
-                  <span className="hint">{t("reg.user.adb")}</span>
-                </label>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={registerDisabled}
-                onClick={() =>
+      {status === null ? (
+        !syncError && (
+          <p className="empty" role="status">
+            {t("common.loading")}
+          </p>
+        )
+      ) : (
+        <>
+          {tab === "safety" && (
+            <section className="bento security">
+              <EmergencyCard
+                engaged={stop}
+                busy={stopping || (stop && busy) || status === null}
+                onEngage={() => void engage()}
+                onRelease={() =>
                   void guard(async () => {
-                    const nextProtocol: DeviceProtocol = isAndroid ? protocol : "ssh";
-                    const nextPort = isAndroid
-                      ? nextProtocol === "adb-tcp" && port.trim() === ""
-                        ? 5555
-                        : Number(port)
-                      : Number(port) || 22;
-                    const nextUsername = isAndroid ? "adb" : username.trim();
                     await act(async () => {
-                      await addLocalDevice(
-                        alias.trim(),
-                        address.trim(),
-                        nextPort,
-                        nextUsername,
-                        osFamily,
-                        nextProtocol,
-                        group.trim(),
-                      );
+                      const response = await setLocalEmergencyStop(false);
+                      pushReceipt(response.result);
                     });
-                    setAlias("");
-                    setGroup("");
-                    setAddress("");
-                    setUsername("");
                   })
                 }
-              >
-                {t("reg.submit")}
-              </button>
-            </div>
-          </article>
+              />
 
+              <ModeCard
+                mode="local"
+                networkProbing={status?.networkProbing === true}
+                sshKeysRead={status?.sshKeysRead === true}
+                externalModelCall={status?.externalModelCall === true}
+              />
+              <KeyringCard keyring={status?.keyring} />
+              <AuditCard auditWritable={status?.auditWritable} />
+              <PolicyCard
+                policyVersion={status?.policyVersion ?? ""}
+                deviceCount={status?.deviceCount ?? devices.length}
+                pendingApprovals={awaitingDecision}
+                pendingCleanups={status?.pendingCleanups}
+                discoveryEnabled={status?.discoveryEnabled}
+              />
+            </section>
+          )}
           {revokeReceipt !== null && (
             <div className={revokeReceipt.result.cleaned ? "notice ok" : "notice warn"}>
               <span className="notice-dot" />
@@ -873,7 +684,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
                     ? ` ${t("ld.revoke.voided", { count: revokeReceipt.result.voidedApprovals })}`
                     : ""}
                 </span>
-                {revokeReceipt.result.detail !== undefined && <span className="hint">{revokeReceipt.result.detail}</span>}
+                {revokeReceipt.result.detail !== undefined && (
+                  <span className="hint">{revokeReceipt.result.detail}</span>
+                )}
                 {revokeReceipt.result.cleanupVerification !== undefined && (
                   <span className="hint">
                     {revokeReceipt.result.cleanupVerification === "remote_verified"
@@ -885,152 +698,428 @@ export default function LocalConsole({ lang, onLang, theme, onTheme }: LocalCons
             </div>
           )}
 
-          {wizard !== null && (
-            <TakeoverWizard
-              wizard={wizard}
-              onClose={() => setWizard(null)}
-              onInstallKey={installKeyWithPassword}
+          {tab === "discovery" && (
+            <div className="stack">
+              <details className="card registration" open={window.matchMedia("(min-width: 761px)").matches}>
+                <summary>＋ {t("reg.title")}</summary>
+                <div className="card-head">
+                  <div>
+                    <p className="eyebrow">{t("reg.title")}</p>
+                    <h3 className="card-title">{t("reg.title")}</h3>
+                    <p className="card-sub">{t("reg.sub")}</p>
+                  </div>
+                </div>
+                <div className="form-grid">
+                  <label className="field">
+                    <span>{t("reg.alias")}</span>
+                    <input className="input" value={alias} onChange={(event) => setAlias(event.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>{t("disc.group")}</span>
+                    <input className="input" value={group} onChange={(event) => setGroup(event.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>{t("reg.address")}</span>
+                    <input className="input" value={address} onChange={(event) => setAddress(event.target.value)} />
+                  </label>
+                  <label className="field">
+                    <span>{isAndroid ? t("reg.port.adb") : t("reg.port")}</span>
+                    <input
+                      className="input"
+                      inputMode="numeric"
+                      value={port}
+                      placeholder={isAndroid && protocol === "adb-tls" ? t("reg.port.adb") : ""}
+                      onChange={(event) => setPort(event.target.value)}
+                    />
+                    {isAndroid && protocol === "adb-tls" && <span className="hint">{t("reg.port.adbTlsHint")}</span>}
+                  </label>
+                  {!isAndroid && (
+                    <label className="field">
+                      <span>{t("reg.user")}</span>
+                      <input
+                        className="input"
+                        value={username}
+                        onChange={(event) => setUsername(event.target.value)}
+                      />
+                    </label>
+                  )}
+                  <label className="field">
+                    <span>{t("reg.os")}</span>
+                    <select
+                      className="select"
+                      value={osFamily}
+                      onChange={(event) => selectOS(event.target.value as OSFamily)}
+                    >
+                      <option value="linux">{t("reg.os.linux")}</option>
+                      <option value="macos">{t("reg.os.macos")}</option>
+                      <option value="windows">{t("reg.os.windows")}</option>
+                      <option value="android">{t("reg.os.android")}</option>
+                    </select>
+                  </label>
+                  {isAndroid && (
+                    <label className="field">
+                      <span>{t("reg.protocol")}</span>
+                      <select
+                        className="select"
+                        value={protocol}
+                        onChange={(event) => selectProtocol(event.target.value as DeviceProtocol)}
+                      >
+                        <option value="adb-tls">{t("reg.protocol.adb-tls")}</option>
+                        <option value="adb-tcp">{t("reg.protocol.adb-tcp")}</option>
+                      </select>
+                      <span className="hint">{t("reg.user.adb")}</span>
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={registerDisabled}
+                    onClick={() =>
+                      void guard(async () => {
+                        const nextProtocol: DeviceProtocol = isAndroid ? protocol : "ssh";
+                        const nextPort = isAndroid
+                          ? nextProtocol === "adb-tcp" && port.trim() === ""
+                            ? 5555
+                            : Number(port)
+                          : Number(port) || 22;
+                        const nextUsername = isAndroid ? "adb" : username.trim();
+                        await act(async () => {
+                          await addLocalDevice(
+                            alias.trim(),
+                            address.trim(),
+                            nextPort,
+                            nextUsername,
+                            osFamily,
+                            nextProtocol,
+                            group.trim(),
+                          );
+                        });
+                        setQuery("");
+                        navigate("devices");
+                        setAlias("");
+                        setGroup("");
+                        setAddress("");
+                        setUsername("");
+                      })
+                    }
+                  >
+                    {t("reg.submit")}
+                  </button>
+                </div>
+              </details>
+
+              <Discovery
+                leads={leads}
+                discoveryEnabled={status?.discoveryEnabled === true}
+                busy={busy}
+                onToggle={(enabled) =>
+                  act(async () => {
+                    await setLocalDiscovery(enabled);
+                    if (enabled) {
+                      await scan();
+                    }
+                  })
+                }
+                onScan={() =>
+                  act(async () => {
+                    await scan();
+                  })
+                }
+                onIgnore={(id) =>
+                  act(async () => {
+                    await ignoreLead(id);
+                  })
+                }
+                onUnsupported={(id, reason) =>
+                  act(async () => {
+                    await markLeadUnsupported(id, reason);
+                  })
+                }
+                onAdopt={(id, user, alias) =>
+                  act(async () => {
+                    await adoptLead(id, user, alias);
+                    setQuery("");
+                    navigate("devices");
+                  })
+                }
+                onCorrect={(id, correction) =>
+                  act(async () => {
+                    await correctLocalLead(id, correction);
+                  })
+                }
+              />
+            </div>
+          )}
+          {tab === "devices" && (
+            <div className="stack">
+              <Overview
+                {...navigation}
+                total={devices.length}
+                online={devices.filter((d) => d.reachability === "online").length}
+              >
+                <Topology
+                  clients={topoClients}
+                  devices={topoDevices}
+                  emergencyStop={stop}
+                  keyringBlocked={keyringBlocked}
+                  auditBroken={auditBroken}
+                  policyVersion={status?.policyVersion ?? ""}
+                  pendingApprovals={awaitingDecision}
+                />
+              </Overview>
+              {wizard !== null && (
+                <Surface trigger={trigger} key={"wizard-" + wizard.deviceId} close={() => setWizard(null)}>
+                  <TakeoverWizard
+                    wizard={wizard}
+                    feedback={verifyNote?.deviceId === wizard.deviceId ? verifyNote : undefined}
+                    busy={busy}
+                    onVerify={
+                      devices.some(
+                        (device) =>
+                          device.id === wizard.deviceId &&
+                          (device.adoption === "managed" || device.adoption === "pairable"),
+                      )
+                        ? () => guard(() => deviceActions.verify(wizard.deviceId))
+                        : undefined
+                    }
+                    onVault={() => navigate("vault")}
+                    onClose={() => setWizard(null)}
+                    onInstallKey={installKeyWithPassword}
+                  />
+                </Surface>
+              )}
+
+              {detail !== null && (
+                <Surface trigger={trigger} key={"detail-" + detail.device.id} close={closeDetail}>
+                  <DeviceDetail
+                    detail={detail}
+                    feedback={verifyNote?.deviceId === detail.device.id ? verifyNote : undefined}
+                    clients={clients}
+                    busy={busy}
+                    onClose={closeDetail}
+                    onWizard={deviceActions.guide}
+                    onUpdateMetadata={(id, nextAlias, nextGroup) =>
+                      act(async () => {
+                        await updateLocalDeviceMetadata(id, nextAlias, nextGroup);
+                      })
+                    }
+                    onPause={(id, reason) =>
+                      act(async () => {
+                        await pauseLocalDevice(id, reason);
+                      })
+                    }
+                    onResume={(id) =>
+                      act(async () => {
+                        await resumeLocalDevice(id);
+                      })
+                    }
+                    onRetest={(id) =>
+                      act(async () => {
+                        const result = await reconnectLocalDevice(id);
+                        setVerifyNote({ deviceId: id, online: result.online, message: result.message });
+                      })
+                    }
+                    onRevoke={(id) =>
+                      act(async () => {
+                        const result = await revokeLocalDevice(id);
+                        const device = devices.find((item) => item.id === id);
+                        setRevokeReceipt({ alias: device?.alias ?? id, result });
+                      })
+                    }
+                    onRemove={(id) =>
+                      act(async () => {
+                        await removeLocalDevice(id);
+                        detailIdRef.current = "";
+                        setDetail(null);
+                      })
+                    }
+                    onRetryCleanup={(id) =>
+                      act(async () => {
+                        const result = await retryLocalCleanup(id);
+                        const device = devices.find((item) => item.id === id);
+                        setRevokeReceipt({ alias: device?.alias ?? id, result });
+                      })
+                    }
+                    onDeclareRemoval={(id, note) =>
+                      act(async () => {
+                        const result = await confirmLocalCleanup(id, note);
+                        const device = devices.find((item) => item.id === id);
+                        setRevokeReceipt({ alias: device?.alias ?? id, result });
+                      })
+                    }
+                    onRevokeGrant={(clientId, deviceId) =>
+                      act(async () => {
+                        const response = await revokeLocalGrant(clientId, deviceId);
+                        pushReceipt(response.result);
+                      })
+                    }
+                    onOpenVault={() => navigate("vault")}
+                  />
+                </Surface>
+              )}
+
+              <div className="section-head">
+                <div>
+                  <h2 className="section-title">{t("ld.title")}</h2>
+                  <p className="section-sub">{t("ld.sub")}</p>
+                </div>
+                <div className="section-tools">
+                  <input
+                    type="search"
+                    className="input"
+                    aria-label={t("ui.search")}
+                    placeholder={t("ui.search")}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  <span className="chip">{visible.length}</span>
+                </div>
+              </div>
+
+              {devices.length > 0 && !visible.length ? (
+                <p className="empty">{t("common.empty")}</p>
+              ) : devices.length === 0 ? (
+                <p className="empty">{t("ld.empty")}</p>
+              ) : (
+                <div className="device-grid">
+                  {visible.map((device) => (
+                    <LocalDeviceCard
+                      key={device.id}
+                      device={device}
+                      busy={busy}
+                      probe={probe}
+                      verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
+                      actions={deviceActions}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "vault" && (
+            <Vault
+              clients={clients}
+              grants={grants}
+              policies={policies}
+              devices={devices}
+              files={files}
+              busy={busy}
+              created={created}
+              onStored={() => setCreated(null)}
+              onCreateClient={(name, allowDiscoveryRead, allowOnboardingRequest) =>
+                act(async () => {
+                  const response = await createLocalClient(name, allowDiscoveryRead, allowOnboardingRequest);
+                  setCreated({ code: response.client.code, token: response.token });
+                  pushReceipt(response.result);
+                })
+              }
+              onRevokeClient={(id) =>
+                act(async () => {
+                  const response = await revokeLocalClient(id);
+                  pushReceipt(response.result);
+                })
+              }
+              onPauseClient={(id) =>
+                act(async () => {
+                  const response = await pauseLocalClient(id);
+                  pushReceipt(response.result);
+                })
+              }
+              onResumeClient={(id) =>
+                act(async () => {
+                  const response = await resumeLocalClient(id);
+                  pushReceipt(response.result);
+                })
+              }
+              onFetchInstructions={(id) => fetchClientInstructions(id)}
+              onSelfCheck={(id) => runClientSelfCheck(id)}
+              onFetchPreview={(id) => fetchClientPreview(id)}
+              onUpdateCapabilities={(id, next) =>
+                act(async () => {
+                  const response = await updateLocalClientCapabilities(id, next);
+                  pushReceipt(response.result);
+                })
+              }
+              onSaveGrant={(clientId, deviceId, actions: Action[]) =>
+                act(async () => {
+                  const response = await setLocalGrant(clientId, deviceId, actions);
+                  pushReceipt(response.result);
+                })
+              }
+              onRevokeGrant={(clientId, deviceId) =>
+                act(async () => {
+                  const response = await revokeLocalGrant(clientId, deviceId);
+                  pushReceipt(response.result);
+                })
+              }
+              onSavePolicy={(deviceId, mounts, services) =>
+                act(async () => {
+                  const response = await setLocalDevicePolicy(deviceId, mounts, services);
+                  pushReceipt(response.result);
+                })
+              }
+              onRegisterFile={(deviceId, path, label, allowChange) =>
+                act(async () => {
+                  await registerLocalFile(deviceId, path, label, allowChange);
+                })
+              }
+              onDeleteFile={(deviceId, fileRef) =>
+                act(async () => {
+                  await deleteLocalFile(deviceId, fileRef);
+                })
+              }
+              onReadFile={(deviceId, fileRef) => readLocalFile(deviceId, fileRef)}
+              fileDownloadURL={(deviceId, fileRef) => localFileDownloadURL(deviceId, fileRef)}
             />
           )}
 
-          <div className="section-head">
-            <div>
-              <h2 className="section-title">{t("ld.title")}</h2>
-              <p className="section-sub">{t("ld.sub")}</p>
-            </div>
-            <div className="section-tools">
-              <span className="chip">{devices.length}</span>
-            </div>
-          </div>
-
-          {devices.length === 0 ? (
-            <p className="empty">{t("ld.empty")}</p>
-          ) : (
-            <div className="device-grid">
-              {devices.map((device) => (
-                <LocalDeviceCard
-                  key={device.id}
-                  device={device}
+          {tab === "approvals" && (
+            <div className="stack">
+              {pendingProposals.length > 0 && (
+                <PendingProposals
+                  proposals={pendingProposals}
+                  leads={leads}
                   busy={busy}
-                  probe={probe}
-                  verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
-                  actions={deviceActions}
+                  onApprove={approveProposal}
+                  onReject={rejectProposal}
                 />
-              ))}
+              )}
+
+              <div className="section-head">
+                <div>
+                  <h2 className="section-title">{t("appr.title")}</h2>
+                  <p className="section-sub">{t("appr.sub")}</p>
+                </div>
+              </div>
+              <ApprovalCards
+                approvals={approvals}
+                busy={busy}
+                onDecide={(requestId, approve) =>
+                  void guard(async () => {
+                    await act(async () => {
+                      await decideLocalApproval(requestId, approve);
+                    });
+                  })
+                }
+              />
             </div>
           )}
-        </div>
-      )}
-
-      {tab === "vault" && (
-        <Vault
-          clients={clients}
-          grants={grants}
-          policies={policies}
-          devices={devices}
-          files={files}
-          busy={busy}
-          created={created}
-          onStored={() => setCreated(null)}
-          onCreateClient={(name, allowDiscoveryRead, allowOnboardingRequest) =>
-            act(async () => {
-              const response = await createLocalClient(name, allowDiscoveryRead, allowOnboardingRequest);
-              setCreated({ code: response.client.code, token: response.token });
-              pushReceipt(response.result);
-            })
-          }
-          onRevokeClient={(id) =>
-            act(async () => {
-              const response = await revokeLocalClient(id);
-              pushReceipt(response.result);
-            })
-          }
-          onPauseClient={(id) =>
-            act(async () => {
-              const response = await pauseLocalClient(id);
-              pushReceipt(response.result);
-            })
-          }
-          onResumeClient={(id) =>
-            act(async () => {
-              const response = await resumeLocalClient(id);
-              pushReceipt(response.result);
-            })
-          }
-          onFetchInstructions={(id) => fetchClientInstructions(id)}
-          onSelfCheck={(id) => runClientSelfCheck(id)}
-          onFetchPreview={(id) => fetchClientPreview(id)}
-          onUpdateCapabilities={(id, next) =>
-            act(async () => {
-              const response = await updateLocalClientCapabilities(id, next);
-              pushReceipt(response.result);
-            })
-          }
-          onSaveGrant={(clientId, deviceId, actions: Action[]) =>
-            act(async () => {
-              const response = await setLocalGrant(clientId, deviceId, actions);
-              pushReceipt(response.result);
-            })
-          }
-          onRevokeGrant={(clientId, deviceId) =>
-            act(async () => {
-              const response = await revokeLocalGrant(clientId, deviceId);
-              pushReceipt(response.result);
-            })
-          }
-          onSavePolicy={(deviceId, mounts, services) =>
-            act(async () => {
-              const response = await setLocalDevicePolicy(deviceId, mounts, services);
-              pushReceipt(response.result);
-            })
-          }
-          onRegisterFile={(deviceId, path, label, allowChange) =>
-            act(async () => {
-              await registerLocalFile(deviceId, path, label, allowChange);
-            })
-          }
-          onDeleteFile={(deviceId, fileRef) =>
-            act(async () => {
-              await deleteLocalFile(deviceId, fileRef);
-            })
-          }
-          onReadFile={(deviceId, fileRef) => readLocalFile(deviceId, fileRef)}
-          fileDownloadURL={(deviceId, fileRef) => localFileDownloadURL(deviceId, fileRef)}
-        />
-      )}
-
-      {tab === "approvals" && (
-        <div className="stack">
-          <div className="section-head">
-            <div>
-              <h2 className="section-title">{t("appr.title")}</h2>
-              <p className="section-sub">{t("appr.sub")}</p>
+          {tab === "audit" && (
+            <div className="stack">
+              <div className="section-head">
+                <div>
+                  <h2 className="section-title">{t("audit.title")}</h2>
+                  <p className="section-sub">{t("audit.sub")}</p>
+                </div>
+              </div>
+              <article className="card">
+                <AuditTimeline events={events} />
+              </article>
             </div>
-          </div>
-          <ApprovalCards
-            approvals={approvals}
-            busy={busy}
-            onDecide={(requestId, approve) =>
-              void guard(async () => {
-                await act(async () => {
-                  await decideLocalApproval(requestId, approve);
-                });
-              })
-            }
-          />
-
-          <div className="section-head">
-            <div>
-              <h2 className="section-title">{t("audit.title")}</h2>
-              <p className="section-sub">{t("audit.sub")}</p>
-            </div>
-          </div>
-          <article className="card">
-            <AuditTimeline events={events} />
-          </article>
-        </div>
+          )}
+        </>
       )}
-
       <footer className="footer">
         <p>{t("footer.local")}</p>
         <p>{t("footer.csp")}</p>

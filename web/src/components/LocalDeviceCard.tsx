@@ -61,8 +61,43 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
     }
   };
 
+  const fingerprint = (
+    <div className="device-block">
+      <p className="block-title">
+        <KeyIcon width={13} height={13} /> {t("ld.bound")}
+      </p>
+      {device.hostKeyFingerprint !== undefined && device.hostKeyFingerprint !== "" ? (
+        <div className="fingerprint">
+          <span className="fingerprint-value">
+            {device.hostKeyAlgorithm} {device.hostKeyFingerprint}
+          </span>
+          {device.hostKeyConfirmedAt !== undefined && (
+            <span className="hint">
+              {t("ld.confirmedAt", { time: formatStamp(device.hostKeyConfirmedAt, lang) })}
+            </span>
+          )}
+        </div>
+      ) : (
+        <p className="hint">{t("ld.notBound")}</p>
+      )}
+      {observedDiffers && (
+        <div className="notice warn">
+          <span className="notice-dot" />
+          <div className="notice-body">
+            <span className="notice-title">{t("ld.observed")}</span>
+            <span className="mono">
+              {device.observedAlgorithm} {device.observedFingerprint}
+            </span>
+            {device.observedAt !== undefined && (
+              <span className="hint">{t("ld.observedAt", { time: formatStamp(device.observedAt, lang) })}</span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
   return (
-    <article className="card device">
+    <article className="card device compact">
       <div className="device-head">
         <span className="device-icon">
           <PlatformIcon platform={device.platform} />
@@ -72,9 +107,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
           <p className="device-meta mono">
             {device.username}@{device.address}:{device.port}
           </p>
-          <p className="device-meta">
-            {device.code} · {device.platform ?? t("common.unknown")}
-          </p>
+          <p className="device-meta">{device.code}</p>
         </div>
       </div>
 
@@ -99,19 +132,14 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         <span className={device.protocol === "adb-tcp" ? "chip warn os" : "chip os"}>
           {osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
         </span>
-        {device.protocol === "adb-tcp" && (
-          <span className="chip plaintext">{t("dev.adb.plaintext")}</span>
-        )}
+        {device.protocol === "adb-tcp" && <span className="chip plaintext">{t("dev.adb.plaintext")}</span>}
         {(device.group ?? "") !== "" && (
           <span className="chip brand">
             {t("disc.group")}: {device.group}
           </span>
         )}
         {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
-        <span className="chip">{deviceSourceLabel(t, device.source)}</span>
       </div>
-
-      <TrustLadder device={device} />
 
       {device.adoption === "unsupported" && (
         <div className="notice stop">
@@ -161,61 +189,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         </div>
       )}
 
-      <div className="device-block">
-        <p className="block-title">
-          <KeyIcon width={13} height={13} /> {t("ld.bound")}
-        </p>
-        {device.hostKeyFingerprint !== undefined && device.hostKeyFingerprint !== "" ? (
-          <div className="fingerprint">
-            <span className="fingerprint-value">
-              {device.hostKeyAlgorithm} {device.hostKeyFingerprint}
-            </span>
-            {device.hostKeyConfirmedAt !== undefined && (
-              <span className="hint">{t("ld.confirmedAt", { time: formatStamp(device.hostKeyConfirmedAt, lang) })}</span>
-            )}
-          </div>
-        ) : (
-          <p className="hint">{t("ld.notBound")}</p>
-        )}
-        {observedDiffers && (
-          <div className="notice warn">
-            <span className="notice-dot" />
-            <div className="notice-body">
-              <span className="notice-title">{t("ld.observed")}</span>
-              <span className="mono">
-                {device.observedAlgorithm} {device.observedFingerprint}
-              </span>
-              {device.observedAt !== undefined && (
-                <span className="hint">{t("ld.observedAt", { time: formatStamp(device.observedAt, lang) })}</span>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <dl className="kv">
-        <dt>{t("ld.keyRef")}</dt>
-        <dd className="mono">{device.keyRef ?? "-"}</dd>
-        <dt>{t("ld.key")}</dt>
-        <dd className="mono">{device.publicKey !== undefined && device.publicKey !== "" ? device.publicKey : "-"}</dd>
-        {device.keyComment !== undefined && device.keyComment !== "" && (
-          <>
-            <dt>{t("wiz.keyComment")}</dt>
-            <dd className="mono">{device.keyComment}</dd>
-          </>
-        )}
-        <dt>{t("ld.created")}</dt>
-        <dd>{formatStamp(device.createdAt, lang)}</dd>
-        <dt>{t("ld.updated")}</dt>
-        <dd>{formatStamp(device.updatedAt, lang)}</dd>
-        {device.lastSeen !== undefined && (
-          <>
-            <dt>{t("ld.lastSeen")}</dt>
-            <dd>{formatStamp(device.lastSeen, lang)}</dd>
-          </>
-        )}
-      </dl>
-
+      {(observedDiffers || probeHere) && fingerprint}
       {probeHere && probe !== null && (
         <div className="fingerprint">
           <span className="block-title">{t("wiz.probeTitle")}</span>
@@ -266,91 +240,166 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         >
           {t("detail.open")}
         </button>
-        {active && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.probe(device.id))}>
-            {t("ld.probe")}
-          </button>
-        )}
         {device.publicKey !== undefined && device.publicKey !== "" && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.guide(device.id))}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy}
+            onClick={() => void guard(() => actions.guide(device.id))}
+          >
             {t("ld.guide")}
           </button>
         )}
-        {(device.adoption === "pairable" || device.adoption === "managed") && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.verify(device.id))}>
-            {t("ld.verify")}
+        {active && !device.hostKeyFingerprint && (
+          <button className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.probe(device.id))}>
+            {t("ld.probe")}
           </button>
         )}
-        {device.adoption === "managed" && (
-          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.reconnect(device.id))}>
-            {t("ld.reconnect")}
-          </button>
-        )}
-        {active && (
-          <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void guard(() => actions.revoke(device.id))}>
-            {t("ld.revoke")}
-          </button>
-        )}
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(!editing)}>
-          {t("ld.editAddress")}
-        </button>
       </div>
+      <details className="deck">
+        <summary>{t("ui.more")}</summary>
+        <div className="stack">
+          <span className="hint">{deviceSourceLabel(t, device.source)}</span>
+          <TrustLadder device={device} />
+          {!observedDiffers && !probeHere && fingerprint}
+          <div className="btn-row">
+            {active && device.hostKeyFingerprint && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() => void guard(() => actions.probe(device.id))}
+              >
+                {t("ld.probe")}
+              </button>
+            )}
+            {(device.adoption === "pairable" || device.adoption === "managed") && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() => void guard(() => actions.verify(device.id))}
+              >
+                {t("ld.verify")}
+              </button>
+            )}
+            {device.adoption === "managed" && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy}
+                onClick={() => void guard(() => actions.reconnect(device.id))}
+              >
+                {t("ld.reconnect")}
+              </button>
+            )}
+            {active && (
+              <button
+                type="button"
+                className="btn btn-sm btn-danger"
+                disabled={busy}
+                onClick={() => void guard(() => actions.revoke(device.id))}
+              >
+                {t("ld.revoke")}
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(!editing)}>
+              {t("ld.editAddress")}
+            </button>
+          </div>
 
-      {editing && (
-        <div className="form-grid">
-          <label className="field">
-            <span>{t("reg.address")}</span>
-            <input className="input" value={address} onChange={(event) => setAddress(event.target.value)} />
-          </label>
-          <label className="field">
-            <span>{t("reg.port")}</span>
-            <input className="input" value={port} onChange={(event) => setPort(event.target.value)} />
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy || address.trim() === ""}
-            onClick={() =>
-              void guard(async () => {
-                const fallbackPort =
-                  device.protocol === "adb-tcp" ? 5555 : device.protocol === "adb-tls" ? 0 : 22;
-                await actions.updateAddress(device.id, address.trim(), Number(port) || fallbackPort);
-                setEditing(false);
-              })
-            }
-          >
-            {t("ld.saveAddress")}
-          </button>
+          {editing && (
+            <div className="form-grid">
+              <label className="field">
+                <span>{t("reg.address")}</span>
+                <input className="input" value={address} onChange={(event) => setAddress(event.target.value)} />
+              </label>
+              <label className="field">
+                <span>{t("reg.port")}</span>
+                <input
+                  inputMode="numeric"
+                  className="input"
+                  value={port}
+                  onChange={(event) => setPort(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={
+                  busy ||
+                  address.trim() === "" ||
+                  (port.trim() === ""
+                    ? device.protocol === "adb-tls"
+                    : !Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)
+                }
+                onClick={() =>
+                  void guard(async () => {
+                    const fallbackPort =
+                      device.protocol === "adb-tcp" ? 5555 : device.protocol === "adb-tls" ? 0 : 22;
+                    await actions.updateAddress(device.id, address.trim(), Number(port) || fallbackPort);
+                    setEditing(false);
+                  })
+                }
+              >
+                {t("ld.saveAddress")}
+              </button>
+            </div>
+          )}
+
+          {active && (
+            <div className="form-grid">
+              <label className="field">
+                <span>{t("disc.reason")}</span>
+                <input
+                  className="input"
+                  value={reason}
+                  placeholder={t("disc.reason")}
+                  onChange={(event) => setReason(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={busy || reason.trim() === ""}
+                onClick={() =>
+                  void guard(async () => {
+                    await actions.markUnsupported(device.id, reason.trim());
+                    setReason("");
+                  })
+                }
+              >
+                {t("ld.markUnsupported")}
+              </button>
+            </div>
+          )}
+
+          <dl className="kv">
+            <dt>{t("ld.keyRef")}</dt>
+            <dd className="mono">{device.keyRef ?? "-"}</dd>
+            <dt>{t("ld.key")}</dt>
+            <dd className="mono">
+              {device.publicKey !== undefined && device.publicKey !== "" ? device.publicKey : "-"}
+            </dd>
+            {device.keyComment !== undefined && device.keyComment !== "" && (
+              <>
+                <dt>{t("wiz.keyComment")}</dt>
+                <dd className="mono">{device.keyComment}</dd>
+              </>
+            )}
+            <dt>{t("ld.created")}</dt>
+            <dd>{formatStamp(device.createdAt, lang)}</dd>
+            <dt>{t("ld.updated")}</dt>
+            <dd>{formatStamp(device.updatedAt, lang)}</dd>
+            {device.lastSeen !== undefined && (
+              <>
+                <dt>{t("ld.lastSeen")}</dt>
+                <dd>{formatStamp(device.lastSeen, lang)}</dd>
+              </>
+            )}
+          </dl>
         </div>
-      )}
-
-      {active && (
-        <div className="form-grid">
-          <label className="field">
-            <span>{t("disc.reason")}</span>
-            <input
-              className="input"
-              value={reason}
-              placeholder={t("disc.reason")}
-              onChange={(event) => setReason(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy || reason.trim() === ""}
-            onClick={() =>
-              void guard(async () => {
-                await actions.markUnsupported(device.id, reason.trim());
-                setReason("");
-              })
-            }
-          >
-            {t("ld.markUnsupported")}
-          </button>
-        </div>
-      )}
-
+      </details>
       {device.adoption === "revoked" && device.remoteCleanupPending && (
         <div className="form-grid">
           <label className="field">
@@ -363,7 +412,12 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
             />
           </label>
           <div className="btn-row">
-            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void guard(() => actions.retryCleanup(device.id))}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => void guard(() => actions.retryCleanup(device.id))}
+            >
               {t("ld.retryCleanup")}
             </button>
             <button

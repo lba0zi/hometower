@@ -1,7 +1,8 @@
+import { useEffect, useRef, useState } from "react";
 import { SUPPORTED_LANGS, useT } from "../i18n";
 import type { Lang } from "../i18n";
 import BrandMark from "./BrandMark";
-import { MoonIcon, RefreshIcon, SunIcon } from "./Icons";
+import { MoonIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon } from "./Icons";
 
 export type Theme = "dark" | "light";
 
@@ -11,9 +12,17 @@ interface TopBarProps {
   onLang: (lang: Lang) => void;
   theme: Theme;
   onTheme: (theme: Theme) => void;
-  syncing: boolean;
+  motion: boolean;
+  onMotion: () => void;
   lastSync: string;
-  onRefresh: () => void;
+  onRefresh: () => Promise<boolean>;
+  error: string;
+  scanning?: boolean;
+  scanDone?: number;
+  stop: boolean;
+  stopping: boolean;
+  onStop: () => Promise<void>;
+  safety: () => void;
 }
 
 export default function TopBar({
@@ -22,28 +31,92 @@ export default function TopBar({
   onLang,
   theme,
   onTheme,
-  syncing,
+  motion,
+  onMotion,
   lastSync,
   onRefresh,
+  error,
+  scanning,
+  scanDone,
+  stop,
+  stopping,
+  onStop,
+  safety,
 }: TopBarProps) {
   const t = useT();
+  const [manual, setManual] = useState(false);
+
+  const [updated, setUpdated] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (scanDone) {
+      window.clearTimeout(timer.current);
+      setUpdated(true);
+      timer.current = window.setTimeout(() => setUpdated(false), 1300);
+    }
+    return () => window.clearTimeout(timer.current);
+  }, [scanDone]);
+  const refresh = async () => {
+    setManual(true);
+    setUpdated(false);
+    window.clearTimeout(timer.current);
+    try {
+      if (await onRefresh()) {
+        setUpdated(true);
+        timer.current = window.setTimeout(() => setUpdated(false), 1300);
+      }
+    } finally {
+      setManual(false);
+    }
+  };
+  const active = scanning || manual || (!lastSync && !error);
+  const label = scanning
+    ? t("ui.scan")
+    : manual
+      ? t("topbar.refreshing")
+      : error
+        ? t("ui.retry")
+        : !lastSync
+          ? t("app.boot")
+          : updated
+            ? t("ui.ready")
+            : lastSync;
+  const themeLabel = theme === "dark" ? t("topbar.theme.light") : t("topbar.theme.dark");
   return (
     <header className="topbar">
-      <div className="brand">
+      <div className="brand" title={t(`app.sub.${mode}`)}>
         <BrandMark />
-        <div>
-          <p className="brand-title">{mode === "local" ? t("app.title.local") : t("app.title.demo")}</p>
-          <p className="brand-sub">{mode === "local" ? t("app.sub.local") : t("app.sub.demo")}</p>
-        </div>
+        <h1 className="brand-title">HomeTower</h1>
+        <span className={mode === "demo" ? "chip warn" : "chip brand"}>{t(`stat.mode.${mode}`)}</span>
       </div>
-
-      <div className="topbar-tools">
-        <span className="sync">
-          <span className={syncing ? "pulse warn" : "pulse"} />
-          <span>{syncing ? t("topbar.refreshing") : t("topbar.synced")}</span>
-          <strong>{lastSync === "" ? t("topbar.never") : lastSync}</strong>
+      <div className="island-slot">
+        <button
+          type="button"
+          className={`island ${active ? "lit" : error ? "fault" : updated ? "success" : ""}`}
+          title={error || t("topbar.refresh")}
+          disabled={manual}
+          aria-label={error ? t("ui.retry") : t("topbar.refresh")}
+          onClick={() => void refresh()}
+        >
+          <span className="pulse" />
+          {label}
+          <RefreshIcon width={14} height={14} />
+          {updated && !active && !error && (
+            <span className="particles" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+        </button>
+        <span className="sr" role="status">
+          {active || updated || error ? label : ""}
         </span>
-
+      </div>
+      <div className="topbar-tools">
         <select
           className="lang-select"
           aria-label={t("topbar.lang")}
@@ -56,30 +129,39 @@ export default function TopBar({
             </option>
           ))}
         </select>
-
-        <div className="seg" role="group" aria-label={t("topbar.theme")}>
-          <button
-            type="button"
-            className={theme === "dark" ? "seg-btn on" : "seg-btn"}
-            aria-pressed={theme === "dark"}
-            onClick={() => onTheme("dark")}
-          >
-            <MoonIcon width={13} height={13} /> {t("topbar.theme.dark")}
-          </button>
-          <button
-            type="button"
-            className={theme === "light" ? "seg-btn on" : "seg-btn"}
-            aria-pressed={theme === "light"}
-            onClick={() => onTheme("light")}
-          >
-            <SunIcon width={13} height={13} /> {t("topbar.theme.light")}
-          </button>
-        </div>
-
-        <button type="button" className="btn btn-sm" onClick={onRefresh} disabled={syncing}>
-          <RefreshIcon width={14} height={14} /> {t("topbar.refresh")}
+        <button
+          type="button"
+          className="tool"
+          aria-label={t("ui.motion")}
+          title={t("ui.motion")}
+          aria-pressed={motion}
+          onClick={onMotion}
+        >
+          <SparkIcon width={18} height={18} />
+        </button>
+        <button
+          type="button"
+          className="tool"
+          aria-label={themeLabel}
+          title={themeLabel}
+          onClick={() => onTheme(theme === "light" ? "dark" : "light")}
+        >
+          {theme === "light" ? <MoonIcon width={18} height={18} /> : <SunIcon width={18} height={18} />}
         </button>
       </div>
+      <button
+        type="button"
+        className="btn btn-danger panic"
+        title={stop ? t("stop.desc.engaged") : t("stop.desc.released")}
+        disabled={stopping}
+        onClick={() => {
+          if (stop) return safety();
+          void onStop();
+        }}
+      >
+        <StopIcon width={16} height={16} />
+        {stop ? t("stop.engaged") : t("stop.engage")}
+      </button>
     </header>
   );
 }

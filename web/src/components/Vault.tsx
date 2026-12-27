@@ -1,5 +1,5 @@
 import { Changes } from "./Changes";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   Action,
   AgentClient,
@@ -16,7 +16,14 @@ import { useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import { KeyIcon, ShieldIcon } from "./Icons";
 
-const ALL_ACTIONS: Action[] = ["device_profile", "disk_usage", "service_health", "file_read", "file_download", "config_update"];
+const ALL_ACTIONS: Action[] = [
+  "device_profile",
+  "disk_usage",
+  "service_health",
+  "file_read",
+  "file_download",
+  "config_update",
+];
 
 interface VaultProps {
   clients: AgentClient[];
@@ -101,7 +108,9 @@ export default function Vault({
   const [allowChange, setAllowChange] = useState(false);
   const [filePath, setFilePath] = useState<string>("");
   const [fileError, setFileError] = useState<string>("");
-  const [readResult, setReadResult] = useState<FileReadResult | null>(null);
+  const [readResult, setReadResult] = useState<(FileReadResult & { deviceId: string }) | null>(null);
+  const [reading, setReading] = useState(false);
+  const panelSeq = useRef(0);
 
   const guard = async (run: () => Promise<void>) => {
     try {
@@ -124,6 +133,8 @@ export default function Vault({
   };
 
   const openPanel = async (clientId: string, mode: "instructions" | "selfcheck" | "preview") => {
+    const seq = ++panelSeq.current;
+    window.requestAnimationFrame?.(() => document.querySelector<HTMLElement>(".client-panel")?.focus());
     setPanelClient(clientId);
     setPanelMode(mode);
     setPanelError("");
@@ -132,20 +143,31 @@ export default function Vault({
     setPreview(null);
     try {
       if (mode === "instructions") {
-        setInstructions(await onFetchInstructions(clientId));
+        const data = await onFetchInstructions(clientId);
+        if (seq === panelSeq.current) setInstructions(data);
       } else if (mode === "selfcheck") {
-        setSelfCheck(await onSelfCheck(clientId));
+        const data = await onSelfCheck(clientId);
+        if (seq === panelSeq.current) setSelfCheck(data);
       } else {
-        setPreview(await onFetchPreview(clientId));
+        const data = await onFetchPreview(clientId);
+        if (seq === panelSeq.current) setPreview(data);
       }
     } catch (cause) {
-      setPanelError(cause instanceof Error && cause.message !== "" ? cause.message : t("vault.panel.error"));
+      if (seq === panelSeq.current)
+        setPanelError(cause instanceof Error && cause.message !== "" ? cause.message : t("vault.panel.error"));
     }
   };
 
   return (
     <div className="stack">
-      <article className="card">
+      <nav className="vault-nav" aria-label={t("tab.vault")}>
+        {(["vault", "grant", "files", "wl"] as const).map((id) => (
+          <a key={id} className="btn btn-sm" href={"#" + id}>
+            {t(`${id}.title`)} ↓
+          </a>
+        ))}
+      </nav>
+      <article id="vault" tabIndex={-1} className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">
@@ -247,9 +269,11 @@ export default function Vault({
               <tbody>
                 {clients.map((client) => (
                   <tr key={client.id}>
-                    <td className="mono">{client.code}</td>
-                    <td>{client.displayName}</td>
-                    <td>
+                    <td data-label={t("vault.code")} className="mono">
+                      {client.code}
+                    </td>
+                    <td data-label={t("vault.name")}>{client.displayName}</td>
+                    <td data-label={t("vault.capabilities")}>
                       <div className="inline-list">
                         <label className="check" title={t("vault.discovery.hint")}>
                           <input
@@ -280,23 +304,25 @@ export default function Vault({
                       </div>
                       <span className="hint">{t("vault.capabilities.defaultOff")}</span>
                     </td>
-                    <td>
+                    <td data-label={t("common.state")}>
                       <span className={client.revoked || client.paused ? "chip stop" : "chip ok"}>
-                        {client.revoked
-                          ? t("vault.revoked")
-                          : client.paused
-                            ? t("vault.paused")
-                            : t("vault.active")}
+                        {client.revoked ? t("vault.revoked") : client.paused ? t("vault.paused") : t("vault.active")}
                       </span>
                       {client.revoked && client.revokedAt !== undefined && (
-                        <span className="hint"> {t("vault.revokedAt", { time: formatStamp(client.revokedAt, lang) })}</span>
+                        <span className="hint">
+                          {" "}
+                          {t("vault.revokedAt", { time: formatStamp(client.revokedAt, lang) })}
+                        </span>
                       )}
                       {client.paused && client.pausedAt !== undefined && (
-                        <span className="hint"> {t("vault.pausedAt", { time: formatStamp(client.pausedAt, lang) })}</span>
+                        <span className="hint">
+                          {" "}
+                          {t("vault.pausedAt", { time: formatStamp(client.pausedAt, lang) })}
+                        </span>
                       )}
                     </td>
-                    <td>{formatStamp(client.createdAt, lang)}</td>
-                    <td>
+                    <td data-label={t("vault.created")}>{formatStamp(client.createdAt, lang)}</td>
+                    <td data-label={t("common.actions")}>
                       <div className="btn-row">
                         <button
                           type="button"
@@ -360,7 +386,7 @@ export default function Vault({
         )}
 
         {panelClient !== "" && panelMode !== "" && (
-          <section className="wizard-block client-panel">
+          <section className="wizard-block client-panel" tabIndex={-1}>
             <div className="section-head">
               <div>
                 <p className="block-title">
@@ -376,6 +402,7 @@ export default function Vault({
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={() => {
+                  panelSeq.current++;
                   setPanelClient("");
                   setPanelMode("");
                 }}
@@ -446,7 +473,9 @@ export default function Vault({
                           <span className={operation.available ? "chip ok" : "chip stop"} key={operation.action}>
                             {operation.action}
                             {operation.approvalRequired ? " · approval" : ""}
-                            {operation.reason !== undefined && operation.reason !== "" ? ` · ${operation.reason}` : ""}
+                            {operation.reason !== undefined && operation.reason !== ""
+                              ? ` · ${operation.reason}`
+                              : ""}
                           </span>
                         ))}
                         {(device.actions ?? []).length > 0 && (
@@ -467,7 +496,7 @@ export default function Vault({
         )}
       </article>
 
-      <article className="card">
+      <article id="grant" tabIndex={-1} className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">
@@ -556,9 +585,13 @@ export default function Vault({
                   const grantActions = grant.actions ?? [];
                   return (
                     <tr key={`${grant.clientId}:${grant.deviceId}`}>
-                      <td className="mono">{clientLabel(grant.clientId)}</td>
-                      <td className="mono">{deviceLabel(grant.deviceId)}</td>
-                      <td>
+                      <td data-label={t("grant.client")} className="mono">
+                        {clientLabel(grant.clientId)}
+                      </td>
+                      <td data-label={t("grant.device")} className="mono">
+                        {deviceLabel(grant.deviceId)}
+                      </td>
+                      <td data-label={t("grant.actions")}>
                         {grantActions.length === 0 ? (
                           <span className="hint">{t("common.none")}</span>
                         ) : (
@@ -569,14 +602,16 @@ export default function Vault({
                           ))
                         )}
                       </td>
-                      <td className="mono">{grant.policyVersion}</td>
-                      <td>
+                      <td data-label={t("grant.policy")} className="mono">
+                        {grant.policyVersion}
+                      </td>
+                      <td data-label={t("common.state")}>
                         <span className={grant.revoked ? "chip stop" : "chip ok"}>
                           {grant.revoked ? t("vault.revoked") : t("vault.active")}
                         </span>
                       </td>
-                      <td>{formatStamp(grant.updatedAt, lang)}</td>
-                      <td>
+                      <td data-label={t("grant.updated")}>{formatStamp(grant.updatedAt, lang)}</td>
+                      <td data-label={t("common.actions")}>
                         <button
                           type="button"
                           className="btn btn-sm btn-danger"
@@ -595,7 +630,7 @@ export default function Vault({
         )}
       </article>
 
-      <article className="card">
+      <article id="files" tabIndex={-1} className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">{t("files.title")}</p>
@@ -638,7 +673,10 @@ export default function Vault({
             />
             <span className="hint">{t("files.pathHint")}</span>
           </label>
-          <label className="check"><input type="checkbox" checked={allowChange} onChange={e => setAllowChange(e.target.checked)} />{t("change.opt")}</label>
+          <label className="check">
+            <input type="checkbox" checked={allowChange} onChange={(e) => setAllowChange(e.target.checked)} />
+            {t("change.opt")}
+          </label>
           <button
             type="button"
             className="btn btn-primary"
@@ -690,23 +728,35 @@ export default function Vault({
                   const deviceId = file.deviceId ?? "";
                   return (
                     <tr key={`${deviceId}:${file.fileRef}`}>
-                      <td className="mono">{deviceLabel(deviceId)}</td>
-                      <td className="mono">{file.fileRef}</td>
-                      <td>{file.label} {file.allowChange && <span className="chip">config_update</span>}</td>
-                      <td className="mono">{file.path ?? "-"}</td>
-                      <td>
+                      <td data-label={t("files.device")} className="mono">
+                        {deviceLabel(deviceId)}
+                      </td>
+                      <td data-label={t("files.ref")} className="mono">
+                        {file.fileRef}
+                      </td>
+                      <td data-label={t("files.label")}>
+                        {file.label} {file.allowChange && <span className="chip">config_update</span>}
+                      </td>
+                      <td data-label={t("files.path")} className="mono">
+                        {file.path ?? "-"}
+                      </td>
+                      <td data-label={t("common.actions")}>
                         <div className="btn-row">
                           <button
                             type="button"
                             className="btn btn-sm"
-                            disabled={busy || deviceId === ""}
+                            disabled={busy || reading || deviceId === ""}
                             onClick={() =>
                               void guard(async () => {
                                 setFileError("");
                                 try {
-                                  setReadResult(await onReadFile(deviceId, file.fileRef));
+                                  setReading(true);
+                                  setReadResult(null);
+                                  setReadResult({ ...(await onReadFile(deviceId, file.fileRef)), deviceId });
                                 } catch (cause) {
                                   setFileError(cause instanceof Error ? cause.message : t("files.error"));
+                                } finally {
+                                  setReading(false);
                                 }
                               })
                             }
@@ -723,13 +773,17 @@ export default function Vault({
                           <button
                             type="button"
                             className="btn btn-sm btn-danger"
-                            disabled={busy || deviceId === ""}
+                            disabled={busy || reading || deviceId === ""}
                             onClick={() =>
                               void guard(async () => {
                                 setFileError("");
                                 try {
                                   await onDeleteFile(deviceId, file.fileRef);
-                                  if (readResult !== null && readResult.fileRef === file.fileRef) {
+                                  if (
+                                    readResult !== null &&
+                                    readResult.deviceId === deviceId &&
+                                    readResult.fileRef === file.fileRef
+                                  ) {
                                     setReadResult(null);
                                   }
                                 } catch (cause) {
@@ -751,19 +805,24 @@ export default function Vault({
           </div>
         )}
 
-        <Changes files={files} read={readResult} />
+        {reading && <p role="status">{t("common.loading")}</p>}
         {readResult !== null && (
-          <div className="wizard-block">
+          <div className="wizard-block" role="region" aria-label={t("files.readResult")}>
             <p className="block-title">
-              {t("files.readResult")} · {readResult.fileRef} · {readResult.sizeBytes} B
+              {t("files.readResult")} · {deviceLabel(readResult.deviceId)} · {readResult.fileRef} ·{" "}
+              {readResult.sizeBytes} B
             </p>
+            <button className="btn btn-sm" onClick={() => setReadResult(null)}>
+              {t("common.close")}
+            </button>
             <pre className="code">{readResult.content}</pre>
             <p className="hint mono">{readResult.sha256}</p>
           </div>
         )}
+        <Changes files={files} read={readResult} />
       </article>
 
-      <article className="card">
+      <article id="wl" tabIndex={-1} className="card">
         <div className="card-head">
           <div>
             <p className="eyebrow">{t("wl.title")}</p>
@@ -828,10 +887,12 @@ export default function Vault({
               <tbody>
                 {policies.map((policy) => (
                   <tr key={policy.deviceId}>
-                    <td className="mono">{deviceLabel(policy.deviceId)}</td>
-                    <td>{(policy.allowedMounts ?? []).join(", ") || "-"}</td>
-                    <td>{(policy.allowedServices ?? []).join(", ") || "-"}</td>
-                    <td>{formatStamp(policy.updatedAt, lang)}</td>
+                    <td data-label={t("wl.device")} className="mono">
+                      {deviceLabel(policy.deviceId)}
+                    </td>
+                    <td data-label={t("wl.mounts")}>{(policy.allowedMounts ?? []).join(", ") || "-"}</td>
+                    <td data-label={t("wl.services")}>{(policy.allowedServices ?? []).join(", ") || "-"}</td>
+                    <td data-label={t("wl.updated")}>{formatStamp(policy.updatedAt, lang)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -6,7 +6,16 @@ export const zhCN: Record<MessageKey, string> = {
   "app.title.local": "HomeTower 本地控制台",
   "app.sub.demo": "当前为演示数据，不会连接任何真实设备",
   "app.sub.local": "仅限本机访问 · 请当面核对设备指纹后再确认",
-  "app.boot": "正在加载控制台…",
+  "ui.home": "设备概览",
+  "ui.discovery": "发现设备",
+  "ui.safety": "安全中心",
+  "ui.motion": "丰富动效",
+  "ui.more": "更多操作",
+  "ui.scan": "正在扫描…",
+  "ui.ready": "已更新",
+  "ui.retry": "重新连接",
+  "ui.search": "搜索设备",
+  "app.boot": "正在建立本机会话…",
   "app.bootError": "无法连接控制台 API",
   "topbar.lang": "语言",
   "topbar.lang.zh": "中文",
@@ -23,7 +32,7 @@ export const zhCN: Record<MessageKey, string> = {
   "footer.csp": "界面图标与样式全部随程序内置，不会加载外部资源。",
 
   /* topology */
-  "topo.title": "系统信任边界",
+  "topo.title": "实时拓扑",
   "topo.sub": "实时展示客户端访问、审批控制与设备在线状态",
   "topo.col.clients": "MCP 客户端",
   "topo.col.gate": "安全规则与操作审批",
@@ -174,9 +183,9 @@ export const zhCN: Record<MessageKey, string> = {
   "dev.adb.plaintext": "明文局域网",
 
   /* approvals */
-  "appr.title": "待审批请求",
+  "appr.title": "操作审批",
   "appr.sub": "每次审批只授权一次调用：绑定客户端、设备、操作、规范化参数和安全规则版本，不能重复使用。",
-  "appr.empty": "暂无待审批请求。",
+  "appr.empty": "暂无操作审批。",
   "appr.request": "请求 ID",
   "appr.client": "客户端",
   "appr.device": "目标设备",
@@ -307,7 +316,7 @@ export const zhCN: Record<MessageKey, string> = {
   "disc.unsupportedReasonDefault": "暂不支持",
 
   /* local: devices */
-  "ld.title": "我的设备与配置向导",
+  "ld.title": "我的设备",
   "ld.sub": "添加设备 → 检测设备指纹 → 当面核对指纹 → 配置密钥 → 验证连接。",
   "ld.empty": "还没有添加任何设备。",
   "ld.bound": "已确认设备指纹",

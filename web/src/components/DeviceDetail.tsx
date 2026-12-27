@@ -9,6 +9,7 @@ interface DeviceDetailProps {
   detail: DeviceDetailData;
   clients: AgentClient[];
   busy: boolean;
+  feedback?: { online: boolean; message?: string };
   onClose: () => void;
   onWizard: (id: string) => Promise<void>;
   onUpdateMetadata: (id: string, alias: string, group: string) => Promise<void>;
@@ -66,6 +67,7 @@ export default function DeviceDetail({
   detail,
   clients,
   busy,
+  feedback,
   onClose,
   onWizard,
   onUpdateMetadata,
@@ -122,14 +124,26 @@ export default function DeviceDetail({
       </div>
 
       <div className="chip-row">
-        <span className={device.reachability === "online" ? "chip ok" : device.reachability === "offline" ? "chip stop" : "chip"}>
+        <span
+          className={
+            device.reachability === "online" ? "chip ok" : device.reachability === "offline" ? "chip stop" : "chip"
+          }
+        >
           {device.reachability === "online"
             ? t("dev.online")
             : device.reachability === "offline"
               ? t("dev.offline")
               : t("dev.unknownReach")}
         </span>
-        <span className={device.adoption === "managed" ? "chip ok" : device.adoption === "revoked" || device.adoption === "unsupported" ? "chip stop" : "chip warn"}>
+        <span
+          className={
+            device.adoption === "managed"
+              ? "chip ok"
+              : device.adoption === "revoked" || device.adoption === "unsupported"
+                ? "chip stop"
+                : "chip warn"
+          }
+        >
           {t(`dev.adoption.${device.adoption}`)}
         </span>
         <span className={credentialTone(detail.credentialStatus)}>
@@ -147,6 +161,11 @@ export default function DeviceDetail({
       </div>
 
       <TrustLadder device={device} />
+      {feedback && (
+        <p className={feedback.online ? "notice ok" : "notice warn"} role="status">
+          {feedback.online ? t("ld.verify.online") : t("ld.verify.offline")} {feedback.message}
+        </p>
+      )}
 
       {device.paused === true && (
         <div className="notice warn">
@@ -260,6 +279,14 @@ export default function DeviceDetail({
           <dl className="kv">
             <dt>{t("detail.credential")}</dt>
             <dd>{t(credentialKey(detail.credentialStatus))}</dd>
+            {device.hostKeyFingerprint && (
+              <>
+                <dt>{t("wiz.hostKey")}</dt>
+                <dd className="fingerprint-value">
+                  {device.hostKeyAlgorithm} {device.hostKeyFingerprint}
+                </dd>
+              </>
+            )}
             <dt>{t("detail.entryModes")}</dt>
             <dd>
               {(detail.wizard.entryModes ?? []).map((mode) => (
@@ -293,8 +320,9 @@ export default function DeviceDetail({
         >
           {t("detail.retest")}
         </button>
-        {device.adoption !== "revoked" && device.adoption !== "unsupported" && (
-          device.paused === true ? (
+        {device.adoption !== "revoked" &&
+          device.adoption !== "unsupported" &&
+          (device.paused === true ? (
             <button
               type="button"
               className="btn btn-sm"
@@ -326,8 +354,7 @@ export default function DeviceDetail({
                 {t("detail.pause")}
               </button>
             </>
-          )
-        )}
+          ))}
         {device.adoption !== "revoked" && device.adoption !== "unsupported" && (
           <button
             type="button"

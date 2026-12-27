@@ -7,7 +7,16 @@ export const en = {
   "app.title.local": "HomeTower local tower",
   "app.sub.demo": "Synthetic devices only, no real host is touched",
   "app.sub.local": "Loopback only, host keys are confirmed out of band",
-  "app.boot": "Loading the tower…",
+  "ui.home": "Overview",
+  "ui.discovery": "Discover",
+  "ui.safety": "Safety",
+  "ui.motion": "Motion effects",
+  "ui.more": "More options",
+  "ui.scan": "Scanning…",
+  "ui.ready": "Updated",
+  "ui.retry": "Reconnect",
+  "ui.search": "Find a device",
+  "app.boot": "Opening a local session…",
   "app.bootError": "The console API is unreachable",
   "topbar.lang": "Language",
   "topbar.lang.zh": "中文",
@@ -24,7 +33,7 @@ export const en = {
   "footer.csp": "The page ships no inline style and no external resource: every graphic is inline SVG.",
 
   /* topology */
-  "topo.title": "System trust boundary",
+  "topo.title": "Live topology",
   "topo.sub": "Reflects the policy, emergency stop and reachability the backend reports right now",
   "topo.col.clients": "MCP clients",
   "topo.col.gate": "One-time approval gate",
@@ -175,7 +184,7 @@ export const en = {
   "dev.adb.plaintext": "Plaintext LAN",
 
   /* approvals */
-  "appr.title": "Focus approvals",
+  "appr.title": "Approvals",
   "appr.sub": "An approval authorizes exactly one call: it is bound to the client, the device, the action, the normalized arguments and the policy version, and it cannot be replayed.",
   "appr.empty": "No pending request.",
   "appr.request": "Request ID",
@@ -208,7 +217,7 @@ export const en = {
   "appr.create.needDevice": "Choose a device first",
 
   /* audit */
-  "audit.title": "Redacted audit timeline",
+  "audit.title": "Audit log",
   "audit.sub": "Only pseudonymous codes, the action, the decision, the result code and the duration are recorded. Raw commands, raw output, credentials, personal paths and network addresses are never stored.",
   "audit.empty": "No audit event yet.",
   "audit.filter.search": "Filter by keyword (code, action, result code, request id)",
@@ -308,7 +317,7 @@ export const en = {
   "disc.unsupportedReasonDefault": "Not supported",
 
   /* local: devices */
-  "ld.title": "Managed devices and takeover wizard",
+  "ld.title": "Devices",
   "ld.sub": "Register, probe the host fingerprint, verify and confirm it out of band, install the restricted key, then verify read-only or reconnect.",
   "ld.empty": "No device is registered yet.",
   "ld.bound": "Bound host key",

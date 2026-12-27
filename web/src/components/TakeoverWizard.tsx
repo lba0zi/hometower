@@ -59,6 +59,10 @@ function statusLabelKey(status: string): MessageKey {
 interface TakeoverWizardProps {
   wizard: Wizard;
   onClose: () => void;
+  onVault: () => void;
+  busy: boolean;
+  feedback?: { online: boolean; message?: string };
+  onVerify?: () => Promise<void>;
   onInstallKey?: (deviceId: string, password: string) => Promise<VerifyResult>;
 }
 
@@ -66,8 +70,37 @@ interface TakeoverWizardProps {
  *  be copied with one click and the fingerprint stays visible for comparison.
  *  An optional local-only one-time password installer is available for SSH
  *  devices after their host key fingerprint was confirmed. */
-export default function TakeoverWizard({ wizard, onClose, onInstallKey }: TakeoverWizardProps) {
+export default function TakeoverWizard({
+  wizard,
+  onClose,
+  onVault,
+  busy,
+  feedback,
+  onVerify,
+  onInstallKey,
+}: TakeoverWizardProps) {
   const t = useT();
+  const steps = wizard.steps?.length
+    ? wizard.steps
+    : FALLBACK_STEPS.map((key) => ({ key, status: "pending", detail: "" }));
+  const [selection, select] = useState(() =>
+    Math.max(
+      0,
+      steps.findIndex((step) => step.status === "current"),
+    ),
+  );
+  const [back, setBack] = useState(false);
+  const current = steps[selection];
+  const info = {
+    ssh_reachable: wizard.username + "@" + wizard.address + ":" + wizard.port,
+    fingerprint_verified: t("wiz.probeHint"),
+    account_key: wizard.keyComment || t("wiz.setup"),
+    connection_verified: wizard.verifySteps?.join(" · ") || t("ld.verify"),
+    authorization:
+      wizard.authorizationState === "authorized"
+        ? t("detail.authorization.authorized")
+        : t("detail.authorization.none"),
+  };
   const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
   const [mode, setMode] = useState<"manual" | "password">("manual");
   const [password, setPassword] = useState<string>("");
@@ -135,23 +168,45 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
       </div>
 
       <ol className="steps">
-        {(wizard.steps !== undefined && wizard.steps.length > 0
-          ? wizard.steps
-          : FALLBACK_STEPS.map((key) => ({ key, status: "pending", detail: "" }))
-        ).map((step, index) => (
-          <li className={statusClass(step.status)} key={step.key}>
-            <span className="step-num">{index + 1}</span> {t(stepLabel(step.key))}
-            <span className="step-status">{t(statusLabelKey(step.status))}</span>
-            {step.detail !== undefined && step.detail !== "" && (
-              <span className="step-detail">{step.detail}</span>
-            )}
+        {steps.map((step, index) => (
+          <li key={step.key}>
+            <button
+              type="button"
+              className={statusClass(step.status)}
+              aria-pressed={selection === index}
+              onClick={() => {
+                setBack(index < selection);
+                select(index);
+              }}
+            >
+              <span className="step-num">{index + 1}</span> {t(stepLabel(step.key))}
+              <span className="step-status">{t(statusLabelKey(step.status))}</span>
+              {step.detail !== undefined && step.detail !== "" && <span className="step-detail">{step.detail}</span>}
+            </button>
           </li>
         ))}
       </ol>
+      <section className={back ? "fold back" : "fold"} key={selection} aria-live="polite">
+        <strong>{t(stepLabel(current?.key ?? ""))}</strong>
+        <span>{info[current?.key as keyof typeof info] ?? current?.detail}</span>
+        {current?.key === "connection_verified" && onVerify && wizard.hostKeyFingerprint && (
+          <button type="button" className="btn btn-sm" disabled={busy || installing} onClick={() => void onVerify()}>
+            {t("ld.verify")}
+          </button>
+        )}
+        {feedback && (
+          <span role="status">
+            {feedback.online ? t("ld.verify.online") : t("ld.verify.offline")} {feedback.message}
+          </span>
+        )}
+        {current?.key === "authorization" && (
+          <button className="btn btn-sm" onClick={onVault}>
+            {t("vault.title")} →
+          </button>
+        )}
+      </section>
 
-      {wizard.resumeAvailable === true && (
-        <p className="hint">{t("wiz.resume")}</p>
-      )}
+      {wizard.resumeAvailable === true && <p className="hint">{t("wiz.resume")}</p>}
 
       {wizard.failure !== undefined && (
         <div className="notice stop" role="alert">
@@ -191,9 +246,7 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
           <p className="hint">
             {osFamilyLabel(t, wizard.osFamily)} · {protocolLabel(t, wizard.protocol)}
           </p>
-          {wizard.protocol === "adb-tcp" && (
-            <p className="chip plaintext">{t("dev.adb.plaintext")}</p>
-          )}
+          {wizard.protocol === "adb-tcp" && <p className="chip plaintext">{t("dev.adb.plaintext")}</p>}
           {setupHint !== undefined && (
             <div className="notice warn">
               <span className="notice-dot" />
@@ -224,7 +277,10 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
                 type="button"
                 className={mode === "manual" ? "btn btn-sm btn-primary" : "btn btn-sm"}
                 aria-pressed={mode === "manual"}
-                onClick={() => setMode("manual")}
+                onClick={() => {
+                  setPassword("");
+                  setMode("manual");
+                }}
               >
                 {t("wiz.tab.manual")}
               </button>
@@ -242,7 +298,7 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
 
         {mode === "manual" && (
           <>
-            <div className="wizard-block">
+            <div className="wizard-block fold back">
               <p className="block-title">{t("wiz.authorized")}</p>
               <div className="copy-row">
                 <pre className="code">{wizard.authorizedKeyLine}</pre>
@@ -261,7 +317,7 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
         )}
 
         {mode === "password" && passwordAvailable && (
-          <div className="wizard-block">
+          <div className="wizard-block fold">
             <p className="block-title">{t("wiz.password.title")}</p>
             <div className="notice warn">
               <span className="notice-dot" />
@@ -288,7 +344,7 @@ export default function TakeoverWizard({ wizard, onClose, onInstallKey }: Takeov
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={installing || password === "" || !passwordAvailable || onInstallKey === undefined}
+                disabled={busy || installing || password === "" || !passwordAvailable || onInstallKey === undefined}
                 onClick={() => void submitPassword()}
               >
                 {installing ? t("wiz.password.busy") : t("wiz.password.submit")}

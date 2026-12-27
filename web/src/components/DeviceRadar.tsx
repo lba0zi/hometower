@@ -22,17 +22,6 @@ function adoptionTone(adoption: Device["adoption"]): string {
   }
 }
 
-function reachTone(reachability: Device["reachability"]): string {
-  switch (reachability) {
-    case "online":
-      return "chip ok";
-    case "offline":
-      return "chip stop";
-    default:
-      return "chip";
-  }
-}
-
 function serviceTone(state: string): string {
   const normalized = state.toLowerCase();
   if (normalized === "active" || normalized === "running") {
@@ -93,7 +82,6 @@ export default function DeviceRadar({ devices, busy, onRevoke }: DeviceRadarProp
                     : t("dev.unknownReach")}
               </span>
               <span className={adoptionTone(device.adoption)}>{t(`dev.adoption.${device.adoption}`)}</span>
-              <span className={reachTone(device.reachability)}>{device.reachability}</span>
             </div>
 
             {device.remoteCleanupPending && (
@@ -124,20 +112,14 @@ export default function DeviceRadar({ devices, busy, onRevoke }: DeviceRadarProp
                 <div className="volumes">
                   {volumes.map((volume) => (
                     <div className="volume" key={volume.mount}>
-                      <CapacityRing
-                        percent={volume.usedPercent}
-                        label={`${volume.mount} ${volume.usedPercent}%`}
-                      />
+                      <CapacityRing percent={volume.usedPercent} label={`${volume.mount} ${volume.usedPercent}%`} />
                       <div>
                         <p className="volume-name">{volume.mount}</p>
                         <p className="volume-meta">
                           {volume.filesystem} · {t("dev.used")} {formatBytes(volume.usedBytes)} /{" "}
                           {formatBytes(volume.totalBytes)}
                         </p>
-                        <CapacityBar
-                          percent={volume.usedPercent}
-                          label={`${volume.mount} ${volume.usedPercent}%`}
-                        />
+                        <CapacityBar percent={volume.usedPercent} label={`${volume.mount} ${volume.usedPercent}%`} />
                       </div>
                     </div>
                   ))}
@@ -228,7 +210,12 @@ function GrantRow({ grant, deviceId, busy, onRevoke }: GrantRowProps) {
       )}
       {!grant.revoked && (
         <div className="grant-actions">
-          <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => onRevoke(grant.client, deviceId)}>
+          <button
+            type="button"
+            className="btn btn-sm btn-danger"
+            disabled={busy}
+            onClick={() => onRevoke(grant.client, deviceId)}
+          >
             {t("common.revoke")}
           </button>
         </div>

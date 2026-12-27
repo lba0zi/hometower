@@ -66,11 +66,7 @@ function isFallbackDeviceName(name: string | undefined): boolean {
   if (trimmed === "" || trimmed === "局域网设备") {
     return true;
   }
-  return (
-    trimmed.startsWith("局域网设备 (") ||
-    trimmed.endsWith(" 设备") ||
-    trimmed.includes(" 设备 (")
-  );
+  return trimmed.startsWith("局域网设备 (") || trimmed.endsWith(" 设备") || trimmed.includes(" 设备 (");
 }
 
 function hasRealName(lead: DiscoveryLead): boolean {
@@ -98,11 +94,7 @@ function isConnectableLead(lead: DiscoveryLead): boolean {
 }
 
 function isIdentifiedLead(lead: DiscoveryLead): boolean {
-  return (
-    isConnectableLead(lead) ||
-    hasRealName(lead) ||
-    (lead.vendor ?? "").trim() !== ""
-  );
+  return isConnectableLead(lead) || hasRealName(lead) || (lead.vendor ?? "").trim() !== "";
 }
 
 function isRandomizedLead(lead: DiscoveryLead): boolean {
@@ -260,22 +252,10 @@ export default function Discovery({
     setEditOS(lead.osOverride ?? lead.osHint ?? "");
   };
 
-  const sorted = useMemo(
-    () => [...leads].sort(compareDiscoveryLeads),
-    [leads],
-  );
-  const identifiedCount = useMemo(
-    () => sorted.filter(isIdentifiedLead).length,
-    [sorted],
-  );
-  const connectableCount = useMemo(
-    () => sorted.filter(isConnectableLead).length,
-    [sorted],
-  );
-  const randomizedCount = useMemo(
-    () => sorted.filter(isRandomizedLead).length,
-    [sorted],
-  );
+  const sorted = useMemo(() => [...leads].sort(compareDiscoveryLeads), [leads]);
+  const identifiedCount = useMemo(() => sorted.filter(isIdentifiedLead).length, [sorted]);
+  const connectableCount = useMemo(() => sorted.filter(isConnectableLead).length, [sorted]);
+  const randomizedCount = useMemo(() => sorted.filter(isRandomizedLead).length, [sorted]);
   const normalizedQuery = query.trim().toLowerCase();
   const filtered = useMemo(
     () =>
@@ -332,7 +312,7 @@ export default function Discovery({
   const statusTone = scanning ? "chip warn" : discoveryEnabled ? "chip ok" : "chip";
 
   return (
-    <article className="card">
+    <article className="card discovery">
       <div className="card-head">
         <div>
           <p className="eyebrow">
@@ -363,9 +343,7 @@ export default function Discovery({
         </div>
       </div>
 
-      {lastScan !== "" && (
-        <p className="hint">{t("disc.lastScan", { time: formatStamp(lastScan, lang) })}</p>
-      )}
+      {lastScan !== "" && <p className="hint">{t("disc.lastScan", { time: formatStamp(lastScan, lang) })}</p>}
 
       {leads.length === 0 ? (
         <p className="empty">{discoveryEnabled ? t("disc.empty") : t("disc.emptyPaused")}</p>
@@ -497,9 +475,7 @@ export default function Discovery({
 
                       <div className="chip-row">
                         <span className="chip">{t(kindKey(effectiveKind))}</span>
-                        {effectiveOS !== "" && (
-                          <span className="chip os">{osFamilyLabel(t, effectiveOS)}</span>
-                        )}
+                        {effectiveOS !== "" && <span className="chip os">{osFamilyLabel(t, effectiveOS)}</span>}
                         {(lead.group ?? "").trim() !== "" && (
                           <span className="chip brand">
                             {t("disc.group")}: {lead.group}
@@ -527,38 +503,39 @@ export default function Discovery({
                         ))}
                       </div>
 
-                      <div className="discovery-meta">
-                        <span className="hint">{t("disc.sources")}</span>
-                        <div className="chip-row">
-                          {sources.map((source) => (
-                            <span className="chip" key={source}>
-                              {sourceLabel(source, t)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      {evidence.length > 0 && (
+                      <details className="evidence">
+                        <summary>{t("disc.evidence")}</summary>
                         <div className="discovery-meta">
-                          <span className="hint">{t("disc.evidence")}</span>
+                          <span className="hint">{t("disc.sources")}</span>
                           <div className="chip-row">
-                            {evidence.map((item) => (
-                              <span className="chip mono" key={item}>
-                                {item}
+                            {sources.map((source) => (
+                              <span className="chip" key={source}>
+                                {sourceLabel(source, t)}
                               </span>
                             ))}
                           </div>
                         </div>
-                      )}
 
-                      {lastDiscovered !== "" && (
-                        <p className="hint">
-                          {t("disc.lastDiscovered")}: {formatStamp(lastDiscovered, lang)}
-                        </p>
-                      )}
+                        {evidence.length > 0 && (
+                          <div className="discovery-meta">
+                            <div className="chip-row">
+                              {evidence.map((item) => (
+                                <span className="chip mono" key={item}>
+                                  {item}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
-                      {lead.note !== undefined && lead.note !== "" && <p className="hint">{lead.note}</p>}
+                        {lastDiscovered !== "" && (
+                          <p className="hint">
+                            {t("disc.lastDiscovered")}: {formatStamp(lastDiscovered, lang)}
+                          </p>
+                        )}
 
+                        {lead.note !== undefined && lead.note !== "" && <p className="hint">{lead.note}</p>}
+                      </details>
                       {editingId === lead.id && (
                         <div className="correction-panel">
                           <div className="form-grid">
@@ -629,11 +606,7 @@ export default function Discovery({
                             >
                               {t("disc.correct.save")}
                             </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-ghost"
-                              onClick={() => setEditingId("")}
-                            >
+                            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingId("")}>
                               {t("common.cancel")}
                             </button>
                           </div>
@@ -667,9 +640,7 @@ export default function Discovery({
                             className="btn btn-sm btn-primary"
                             disabled={busy || scanning || (!adb && username.trim() === "")}
                             onClick={() =>
-                              void guard(() =>
-                                onAdopt(lead.id, adb ? "" : username.trim(), aliasDraft.trim()),
-                              )
+                              void guard(() => onAdopt(lead.id, adb ? "" : username.trim(), aliasDraft.trim()))
                             }
                           >
                             {t("disc.adopt")}
@@ -709,19 +680,11 @@ export default function Discovery({
               {filtered.length > PAGE_SIZE && (
                 <div className="discovery-pager">
                   {expanded ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => setExpanded(false)}
-                    >
+                    <button type="button" className="btn btn-sm" onClick={() => setExpanded(false)}>
                       {t("disc.showLess")}
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => setExpanded(true)}
-                    >
+                    <button type="button" className="btn btn-sm" onClick={() => setExpanded(true)}>
                       {t("disc.showAll", { count: filtered.length })}
                     </button>
                   )}

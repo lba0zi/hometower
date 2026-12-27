@@ -33,11 +33,6 @@ export function ModeCard({ mode, networkProbing, sshKeysRead, externalModelCall 
           <p className="eyebrow">{t("stat.mode.title")}</p>
           <p className="stat-value">{mode === "demo" ? t("stat.mode.demo") : t("stat.mode.local")}</p>
         </div>
-        <div className="card-tools">
-          <span className={mode === "demo" ? "chip warn big" : "chip ok big"}>
-            {mode === "demo" ? t("stat.mode.demo") : t("stat.mode.local")}
-          </span>
-        </div>
       </div>
       <p className="hint">{mode === "demo" ? t("stat.mode.demoDesc") : t("stat.mode.localDesc")}</p>
       <ul className="fact-list">
@@ -186,31 +181,12 @@ interface EmergencyCardProps {
   busy: boolean;
   onEngage: () => void;
   onRelease: () => void;
-  receipts: ActionResult[];
-  onDismissReceipts: () => void;
 }
 
-export function EmergencyCard({
-  engaged,
-  busy,
-  onEngage,
-  onRelease,
-  receipts,
-  onDismissReceipts,
-}: EmergencyCardProps) {
+export function EmergencyCard({ engaged, busy, onEngage, onRelease }: EmergencyCardProps) {
   const t = useT();
   return (
     <article className={engaged ? "card span-4 stop-on" : "card span-4"}>
-      <div className="card-head">
-        <div>
-          <p className="eyebrow">{t("stop.title")}</p>
-          <p className="card-title">{engaged ? t("stop.engaged") : t("stop.released")}</p>
-        </div>
-        <div className="card-tools">
-          <span className={engaged ? "chip stop" : "chip ok"}>{engaged ? t("topo.stop.engaged") : t("topo.stop.released")}</span>
-        </div>
-      </div>
-
       <div className="stop-state">
         <span className="stop-glyph">{engaged ? <StopIcon /> : <PlayIcon />}</span>
         <div>
@@ -220,14 +196,32 @@ export function EmergencyCard({
       </div>
 
       <div className="btn-row">
-        <button type="button" className="btn btn-danger solid btn-block" disabled={busy || engaged} onClick={onEngage}>
+        <button
+          type="button"
+          className="btn btn-danger solid btn-block"
+          disabled={busy || engaged}
+          onClick={onEngage}
+        >
           <StopIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.engage")}
         </button>
         <button type="button" className="btn btn-ok btn-block" disabled={busy || !engaged} onClick={onRelease}>
           <PlayIcon width={15} height={15} /> {t("stop.release")}
         </button>
       </div>
+    </article>
+  );
+}
 
+export function Receipts({
+  receipts,
+  onDismissReceipts,
+}: {
+  receipts: ActionResult[];
+  onDismissReceipts: () => void;
+}) {
+  const t = useT();
+  return (
+    <>
       {receipts.length > 0 && (
         <div className="receipts">
           <div className="block-title">
@@ -237,14 +231,18 @@ export function EmergencyCard({
             </button>
           </div>
           {receipts.map((receipt, index) => (
-            <div className={receipt.auditWritten ? "notice ok" : "notice stop"} key={`${receipt.policyVersion}-${index}`}>
+            <div
+              className={receipt.auditWritten ? "notice ok" : "notice stop"}
+              key={`${receipt.policyVersion}-${index}`}
+            >
               <span className="notice-dot" />
               <div className="notice-body">
                 <span className="notice-title">
                   {t("receipt.policy")} <span className="mono">{receipt.policyVersion}</span>
                 </span>
                 <span className="hint">
-                  {t("receipt.voided", { count: receipt.voidedApprovals })} · {t("receipt.cut", { count: receipt.cutCalls })} ·{" "}
+                  {t("receipt.voided", { count: receipt.voidedApprovals })} ·{" "}
+                  {t("receipt.cut", { count: receipt.cutCalls })} ·{" "}
                   {receipt.auditWritten ? t("receipt.auditOk") : t("receipt.auditFail")}
                 </span>
                 {receipt.auditError !== undefined && <span className="hint">{receipt.auditError}</span>}
@@ -253,6 +251,6 @@ export function EmergencyCard({
           ))}
         </div>
       )}
-    </article>
+    </>
   );
 }

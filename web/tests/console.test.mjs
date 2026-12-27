@@ -552,3 +552,51 @@ test("agent management previews instructions and registered file reads without e
   assert.equal(document.querySelector(".change-panel textarea").value,"hello-ui");
   assert.match(document.body.textContent,/Preview changes/);
 });
+
+test("the overview exposes only real mode destinations and reports the queue", async () => {
+  const { Navigation, Overview } = await vite.ssrLoadModule("/src/components/Workspace.tsx");
+  for (const local of [true,false]) {
+    const props = {tab:"devices",navigate:assert.fail,pending:3,local};
+    const nav = JSDOM.fragment(renderToStaticMarkup(createElement(Navigation, props)));
+    assert.equal(nav.querySelectorAll("button").length, local ? 6 : 4);
+    assert.equal(nav.querySelectorAll("[aria-current=page]").length, 1);
+    assert.equal(nav.querySelector(".tab-count").textContent,"3");
+    const stats = JSDOM.fragment(renderToStaticMarkup(createElement(Overview,{...props,total:7,online:4})));
+    assert.deepEqual([...stats.querySelectorAll(".metrics strong")].map(e=>e.textContent), ["7","4","3"]);
+  }
+});
+
+test("a host-key discrepancy and confirmation stay outside the device disclosure", async () => {
+  const { default: Card } = await vite.ssrLoadModule("/src/components/LocalDeviceCard.tsx");
+  const device = {id:"example",alias:"Synthetic host",osFamily:"linux",protocol:"ssh",adoption:"managed",
+    hostKeyFingerprint:"old-value",observedFingerprint:"new-value",publicKey:"example-only"};
+  const card = JSDOM.fragment(renderToStaticMarkup(createElement(Card,{
+    device,busy:false,probe:{device,algorithm:"example",fingerprint:"probe-value"},verifyNote:null,actions:{},
+  })));
+  const deck=card.querySelector("details");
+  assert.equal(deck.open,false);
+  assert.match(deck.textContent,/example-only/);
+  deck.remove();
+  for(const fingerprint of ["old-value","new-value","probe-value"]) assert.ok(card.textContent.includes(fingerprint));
+  assert.ok(card.querySelector(".fingerprint button"));
+});
+
+test("approval deadlines fail closed without disabling denial", async () => {
+  const { default: Approvals } = await vite.ssrLoadModule("/src/components/ApprovalCards.tsx");
+  for(const expiresAt of ["2000-01-01T00:00:00Z","invalid",new Date(Date.now()+60000).toISOString()]){
+    const approvals=[{requestId:"example",decision:"pending",expiresAt,singleUse:true}];
+    const view=JSDOM.fragment(renderToStaticMarkup(createElement(Approvals,{approvals,busy:false,onDecide:assert.fail})));
+    assert.equal(view.querySelector(".btn-primary").disabled, !(Date.parse(expiresAt)>Date.now()));
+    assert.equal(view.querySelector(".btn-danger").disabled,false);
+  }
+});
+
+test("registered-file changes bind reads to both the device and the file", async () => {
+  const { Changes } = await vite.ssrLoadModule("/src/components/Changes.tsx");
+  const read={deviceId:"d1",fileRef:"same",content:"synthetic"};
+  for(const deviceId of ["d1","d2"]){
+    const files=[{deviceId,fileRef:read.fileRef,allowChange:true}];
+    const panel=JSDOM.fragment(renderToStaticMarkup(createElement(Changes,{read,files})));
+    assert.equal(Boolean(panel.querySelector("textarea")),deviceId==="d1");
+  }
+});

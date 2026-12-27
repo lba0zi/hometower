@@ -26,8 +26,8 @@ interface TopologyProps {
  * a state change is a class change and never an inline style. */
 
 const VB_W = 920;
-const VB_H = 404;
-const MID_Y = 208;
+const VB_H = 266;
+const MID_Y = 141;
 
 const CLIENT_X = 18;
 const CLIENT_W = 190;
@@ -194,158 +194,159 @@ export default function Topology({
 
   return (
     <div className="topo-wrap">
-      <svg
-        className="topo"
-        viewBox={`0 0 ${VB_W} ${VB_H}`}
-        role="img"
-        aria-label={t("topo.title")}
-        preserveAspectRatio="xMidYMid meet"
-      >
-        <text className="node-label" x={CLIENT_X + 2} y={34}>
-          {colClients}
-        </text>
-        <text className="node-label" x={GATE_X + 2} y={34}>
-          {colGate}
-        </text>
-        <text className="node-label" x={STOP_X + 2} y={34}>
-          {colStop}
-        </text>
-        <text className="node-label" x={DEV_X + 2} y={34}>
-          {colDevices}
-        </text>
-
-        {/* client to gate links */}
-        {shownClients.map((client, index) => {
-          const y = (clientRows[index] ?? 0) + CLIENT_H / 2;
-          const tone: LinkTone = client.revoked ? "idle" : "live";
-          return (
-            <path
-              key={`link-${client.code}`}
-              className={`topo-link ${tone}`}
-              d={curve(CLIENT_X + CLIENT_W, y, GATE_X, MID_Y)}
-            />
-          );
-        })}
-
-        {/* gate to stop link */}
-        <path
-          className={`topo-link ${gateBlocked ? "cut" : "live"}`}
-          d={curve(GATE_X + GATE_W, MID_Y, STOP_X, MID_Y)}
-        />
-
-        {/* stop to device links */}
-        {shownDevices.map((device, index) => {
-          const y = (deviceRows[index] ?? 0) + DEV_H / 2;
-          const offline = device.reachability === "offline";
-          const tone: LinkTone =
-            emergencyStop || gateBlocked ? "cut" : offline ? "offline" : device.reachability === "online" ? "live" : "idle";
-          return (
-            <path
-              key={`link-${device.code}`}
-              className={`topo-link ${tone}`}
-              d={curve(STOP_X + STOP_W, MID_Y, DEV_X, y)}
-            />
-          );
-        })}
-
-        {/* client nodes */}
-        {shownClients.length === 0 ? (
-          <Node
-            x={CLIENT_X}
-            y={clientRows[0] ?? 0}
-            w={CLIENT_W}
-            h={CLIENT_H}
-            tone="idle"
-            title={t("topo.clients.none")}
-          />
-        ) : (
-          shownClients.map((client, index) => (
-            <Node
-              key={client.code}
-              x={CLIENT_X}
-              y={clientRows[index] ?? 0}
-              w={CLIENT_W}
-              h={CLIENT_H}
-              tone={client.revoked ? "idle" : "ok"}
-              title={clip(client.code, 20)}
-              sub={client.revoked ? t("topo.client.revoked") : undefined}
-            />
-          ))
-        )}
-        {hiddenClients > 0 && (
-          <text className="node-sub" x={CLIENT_X + 4} y={(clientRows[clientRows.length - 1] ?? 0) + CLIENT_H + 18}>
-            {clip(t("topo.clients.more", { count: hiddenClients }), 24)}
+      <div className="map" tabIndex={0} role="region" aria-label={t("topo.sub")}>
+        <svg
+          className="topo"
+          viewBox={`0 0 ${VB_W} ${VB_H}`}
+          role="img"
+          aria-label={t("topo.title")}
+          preserveAspectRatio="xMidYMid meet"
+        >
+          <text className="node-label" x={CLIENT_X + 2} y={21}>
+            {colClients}
           </text>
-        )}
+          <text className="node-label" x={GATE_X + 2} y={21}>
+            {colGate}
+          </text>
+          <text className="node-label" x={STOP_X + 2} y={21}>
+            {colStop}
+          </text>
+          <text className="node-label" x={DEV_X + 2} y={21}>
+            {colDevices}
+          </text>
 
-        {/* the policy and one time approval gate */}
-        <Node
-          x={GATE_X}
-          y={gateY}
-          w={GATE_W}
-          h={GATE_H}
-          tone={gateTone}
-          title={clip(policyVersion === "" ? t("common.unknown") : policyVersion, 24)}
-          sub={gateSub}
-        />
-
-        {/* the emergency stop */}
-        <Node
-          x={STOP_X}
-          y={stopY}
-          w={STOP_W}
-          h={STOP_H}
-          tone={stopTone}
-          title={t("topo.col.stop")}
-          sub={emergencyStop ? t("topo.stop.engaged") : t("topo.stop.released")}
-        />
-
-        {/* managed device nodes */}
-        {shownDevices.length === 0 ? (
-          <Node
-            x={DEV_X}
-            y={deviceRows[0] ?? 0}
-            w={DEV_W}
-            h={DEV_H}
-            tone="idle"
-            title={t("topo.device.none")}
-          />
-        ) : (
-          shownDevices.map((device, index) => {
-            const retired = device.adoption === "revoked" || device.adoption === "unsupported";
-            const tone: Tone = retired
-              ? "idle"
-              : device.reachability === "online"
-                ? "ok"
-                : device.reachability === "offline"
-                  ? "warn"
-                  : "idle";
-            const sub =
-              device.reachability === "online"
-                ? t("dev.online")
-                : device.reachability === "offline"
-                  ? t("dev.offline")
-                  : t("dev.unknownReach");
+          {/* client to gate links */}
+          {shownClients.map((client, index) => {
+            const y = (clientRows[index] ?? 0) + CLIENT_H / 2;
+            const tone: LinkTone = client.revoked ? "idle" : "live";
             return (
-              <Node
-                key={device.code}
-                x={DEV_X}
-                y={deviceRows[index] ?? 0}
-                w={DEV_W}
-                h={DEV_H}
-                tone={tone}
-                title={clip(device.code, 18)}
-                sub={sub}
+              <path
+                key={`link-${client.code}`}
+                className={`topo-link ${tone}`}
+                d={curve(CLIENT_X + CLIENT_W, y, GATE_X, MID_Y)}
               />
             );
-          })
-        )}
-        {hiddenDevices > 0 && (
-          <text className="node-sub" x={DEV_X + 4} y={(deviceRows[deviceRows.length - 1] ?? 0) + DEV_H + 18}>
-            {clip(t("topo.device.more", { count: hiddenDevices }), 24)}
-          </text>
-        )}
-      </svg>
+          })}
+
+          {/* gate to stop link */}
+          <path
+            className={`topo-link ${gateBlocked ? "cut" : "live"}`}
+            d={curve(GATE_X + GATE_W, MID_Y, STOP_X, MID_Y)}
+          />
+
+          {/* stop to device links */}
+          {shownDevices.map((device, index) => {
+            const y = (deviceRows[index] ?? 0) + DEV_H / 2;
+            const offline = device.reachability === "offline";
+            const tone: LinkTone =
+              emergencyStop || gateBlocked
+                ? "cut"
+                : offline
+                  ? "offline"
+                  : device.reachability === "online"
+                    ? "live"
+                    : "idle";
+            return (
+              <path
+                key={`link-${device.code}`}
+                className={`topo-link ${tone}`}
+                d={curve(STOP_X + STOP_W, MID_Y, DEV_X, y)}
+              />
+            );
+          })}
+
+          {/* client nodes */}
+          {shownClients.length === 0 ? (
+            <Node
+              x={CLIENT_X}
+              y={clientRows[0] ?? 0}
+              w={CLIENT_W}
+              h={CLIENT_H}
+              tone="idle"
+              title={t("topo.clients.none")}
+            />
+          ) : (
+            shownClients.map((client, index) => (
+              <Node
+                key={client.code}
+                x={CLIENT_X}
+                y={clientRows[index] ?? 0}
+                w={CLIENT_W}
+                h={CLIENT_H}
+                tone={client.revoked ? "idle" : "ok"}
+                title={clip(client.code, 20)}
+                sub={client.revoked ? t("topo.client.revoked") : undefined}
+              />
+            ))
+          )}
+          {hiddenClients > 0 && (
+            <text className="node-sub" x={CLIENT_X + 4} y={(clientRows[clientRows.length - 1] ?? 0) + CLIENT_H + 18}>
+              {clip(t("topo.clients.more", { count: hiddenClients }), 24)}
+            </text>
+          )}
+
+          {/* the policy and one time approval gate */}
+          <Node
+            x={GATE_X}
+            y={gateY}
+            w={GATE_W}
+            h={GATE_H}
+            tone={gateTone}
+            title={clip(policyVersion === "" ? t("common.unknown") : policyVersion, 24)}
+            sub={gateSub}
+          />
+
+          {/* the emergency stop */}
+          <Node
+            x={STOP_X}
+            y={stopY}
+            w={STOP_W}
+            h={STOP_H}
+            tone={stopTone}
+            title={t("topo.col.stop")}
+            sub={emergencyStop ? t("topo.stop.engaged") : t("topo.stop.released")}
+          />
+
+          {/* managed device nodes */}
+          {shownDevices.length === 0 ? (
+            <Node x={DEV_X} y={deviceRows[0] ?? 0} w={DEV_W} h={DEV_H} tone="idle" title={t("topo.device.none")} />
+          ) : (
+            shownDevices.map((device, index) => {
+              const retired = device.adoption === "revoked" || device.adoption === "unsupported";
+              const tone: Tone = retired
+                ? "idle"
+                : device.reachability === "online"
+                  ? "ok"
+                  : device.reachability === "offline"
+                    ? "warn"
+                    : "idle";
+              const sub =
+                device.reachability === "online"
+                  ? t("dev.online")
+                  : device.reachability === "offline"
+                    ? t("dev.offline")
+                    : t("dev.unknownReach");
+              return (
+                <Node
+                  key={device.code}
+                  x={DEV_X}
+                  y={deviceRows[index] ?? 0}
+                  w={DEV_W}
+                  h={DEV_H}
+                  tone={tone}
+                  title={clip(device.code, 18)}
+                  sub={sub}
+                />
+              );
+            })
+          )}
+          {hiddenDevices > 0 && (
+            <text className="node-sub" x={DEV_X + 4} y={(deviceRows[deviceRows.length - 1] ?? 0) + DEV_H + 18}>
+              {clip(t("topo.device.more", { count: hiddenDevices }), 24)}
+            </text>
+          )}
+        </svg>
+      </div>
 
       <div className="topo-legend">
         <span className="legend-item">
