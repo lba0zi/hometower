@@ -1,136 +1,246 @@
-// An azimuthal LED lattice. The renderer knows only emitters: no faces,
-// textures, outline pass, raster masks or connecting lines.
-const { sin, cos, abs, min, max, round, PI } = Math;
+// Light field for the beacon. Spatial coordinates are in thousandths of
+// the projection height, measured down from the top of the display.
+const { sin, cos, abs, round, max, min, PI } = Math;
 const tau = 2 * PI;
+const sat = (x: number) => max(0, min(1, x));
 const ice = 0,
   indigo = 1,
   rose = 2,
-  white = 3;
-const wall = 0,
-  trim = 1,
-  glass = 2,
-  lens = 3,
-  aerial = 4;
+  white = 3,
+  blue = 4,
+  mint = 5;
+const stream = 0,
+  iris = 1,
+  halo = 2,
+  spark = 3,
+  shard = 4,
+  spray = 5;
 const stride = 8;
-const sat = (x: number) => min(1, max(0, x));
+export const focusY = 234;
+type Vector = [number, number, number];
+type Rail = [Vector, Vector, Vector, Vector];
 
-// In tower coordinates the emitter is at y=235, the foot at y=894.
-// Use integer sectors so the vertical runs stay registered when the tower tapers.
+function curve([a, b, c, d]: Rail, u: number): Vector {
+  const q = 1 - u,
+    A = q * q * q,
+    B = 3 * q * q * u,
+    C = 3 * q * u * u,
+    D = u * u * u;
+  return [
+    A * a[0] + B * b[0] + C * c[0] + D * d[0],
+    A * a[1] + B * b[1] + C * c[1] + D * d[1],
+    A * a[2] + B * b[2] + C * c[2] + D * d[2],
+  ];
+}
+
 export function lattice(pitch: number, width = 1) {
-  const azimuthPitch = pitch / width;
   const dots: number[] = [];
-  let seed = 1927;
-  function dot(y: number, r: number, theta: number, type: number, hue: number, power: number) {
-    seed = (seed * 16807) % 2147483647;
-    r *= width;
-    dots.push(r * sin(theta), y, r * cos(theta), type, hue, power, seed / 2147483647, 1 / max(r, 1));
+  let seed = 7583;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  function add(x: number, y: number, z: number, kind: number, ink: number, gain: number, u = 0, v = 0) {
+    dots.push(width * x, y, width * z, kind, ink, gain, u, v);
   }
-  function row(
-    y: number,
-    r: number,
-    hue = ice,
-    power = 1,
-    type = trim,
-    n = max(8, round((tau * r) / azimuthPitch)),
+  // A ruled surface between two independent spatial curves. A filament
+  // never wraps back onto itself. The space between the sheets stays open.
+  function veil(
+    left: Rail,
+    right: Rail,
+    bands: number,
+    ink: number,
+    rim: number,
+    strength: number,
+    id: number,
   ) {
-    for (let j = 0; j < n; j++) dot(y, r, (j * tau) / n, type, hue, power);
-  }
-  function run(a: number, b: number, fn: (y: number, u: number) => void, spacing = pitch) {
-    const steps = max(1, round((b - a) / spacing));
-    for (let i = 0; i <= steps; i++) fn(a + (i * (b - a)) / steps, i / steps);
-  }
-  function piers(top: number, end: number, r: number, n: number, hue: number, power: number, splay = 0) {
-    run(top, end, (_, u) => {
-      for (let k = 0; k < n; k++)
-        dot(top + (end - top) * u, r + splay * u, ((k + 0.5) * tau) / n, glass, hue, power);
-    });
-  }
-
-  // Finial, the signal mast and the stacked vents below it.
-  run(24, 89, (y) => dot(y, 0, 0, aerial, y < 48 ? rose : ice, y < 42 ? 1.5 : 0.95));
-  row(39, 7, rose, 1.1, aerial, 6);
-  row(79, 10, ice, 1.15);
-  row(90, 18, white);
-  piers(97, 109, 16, 8, ice, 0.8);
-  row(111, 26);
-  // Swept copper-cap silhouette with twelve radial, luminous ribs.
-  run(
-    118,
-    163,
-    (y, u) => {
-      const r = 24 + 84 * (0.47 * u + 0.53 * u * u);
-      const count = 12 * max(2, round((tau * r) / (azimuthPitch * 12)));
-      for (let j = 0; j < count; j++) {
-        const rib = j % (count / 12) === 0;
-        dot(y, r, (j * tau) / count, wall, rib ? white : ice, rib ? 1.15 : 0.76);
+    const tracks = max(6, round((bands * width) / pitch)),
+      steps = round(710 / pitch);
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const a = curve(left, u),
+        b = curve(right, u);
+      for (let j = 0; j <= tracks; j++) {
+        const v = j / tracks,
+          q = 1 - v;
+        // Staggered ends fragment into the field above the sea.
+        const cut = 0.103 * (0.5 + 0.5 * sin(33 * v + id)) + 0.011 * (j % 5);
+        if (u > 1 - cut && j > 0 && j < tracks && rnd() < (u - 1 + cut) * 10) continue;
+        if (j % 10 === 7 || j % 10 === 8) continue;
+        const seam = j === 0 || j === tracks;
+        const lip = v < 0.085 || v > 0.925;
+        const x = q * a[0] + v * b[0],
+          y = q * a[1] + v * b[1];
+        const z = q * a[2] + v * b[2] + 25 * sin(PI * v) * sin(PI * u);
+        const hue = seam ? (j === 0 ? white : rim) : lip ? rim : ink;
+        const gain =
+          (seam ? 1.15 : lip ? 0.83 : j % 5 === 0 ? 0.72 : 0.46 + 0.17 * cos(9 * v + u * 4)) *
+          (0.87 + 0.22 * rnd());
+        add(x, y, z, stream, hue, strength * gain, v, id);
       }
-    },
-    pitch * 0.53,
-  );
-  row(168, 116, ice, 1.22);
-  row(177, 113, indigo, 0.86);
-  row(184, 90);
-  // Open lantern. Only uprights and a floating, rotating Fresnel optic.
-  piers(191, 284, 81, 8, ice, 1.18);
-  piers(191, 284, 74, 8, indigo, 0.68);
-  run(
-    198,
-    272,
-    (y, u) => {
-      const q = sin(u * PI);
-      row(y, 8 + 25 * q, white, 0.9 + 0.45 * q, lens, max(8, round((28 * q * width * 6) / pitch)));
-    },
-    pitch * 0.88,
-  );
-  run(220, 250, (y) => dot(y, 0, 0, lens, white, 1.4));
-  row(290, 90, ice, 1.05);
-  row(298, 98, indigo, 0.95);
-
-  // Cantilever gallery. The negative space between posts must stay open.
-  row(270, 134, white, 1.05);
-  row(288, 134, ice, 0.62);
-  piers(276, 308, 134, 24, ice, 0.85);
-  row(315, 141, ice, 1.23);
-  row(323, 141, ice, 0.93);
-  row(332, 135, indigo, 0.88);
-  piers(337, 377, 124, 18, ice, 1, -53);
-  row(372, 80);
-  row(382, 76, white, 1.08);
-
-  // One continuous, gently flared lattice. Two helical inlays wind around
-  // the shell. Cut arched openings out of it instead of painting on windows.
-
-  run(393, 828, (y, u) => {
-    // Change the number of meridians at the two helical seams. This
-    // keeps a similar pitch at the narrow top and the flared foot.
-    const sectors = 8 * round((tau * (u < 0.32 ? 76 : u < 0.7 ? 97 : 122)) / (8 * azimuthPitch));
-    const r = 68 + 58 * u + 12 * u ** 4;
-    for (let j = 0; j < sectors; j++) {
-      const a = (j * tau) / sectors;
-      const dx = r * abs(Math.asin(sin(a * 2))) * 0.5;
-      const gate = y > 689;
-      const top = gate ? 742 : y > 542 ? 577 : 426;
-      const half = gate ? 25 : 12;
-      const dy = y - top;
-      const cut = Math.hypot(dx, min(dy, 0)) - half;
-      const sill = y - (gate ? 834 : top + 40);
-      if (cut < 0 && sill < 0) continue;
-      const edge = cut < pitch * 0.95 && sill < pitch;
-      const phase = (u * 2 + a / tau + 0.07) % 1;
-      const seam = phase > 0.54 && phase < 0.82;
-      const accent = abs(phase - 0.54) < 0.021 || abs(phase - 0.82) < 0.018;
-      const type = edge ? trim : wall;
-      const hue = edge ? white : accent ? rose : seam ? indigo : ice;
-      const level = edge ? 1.18 : accent ? 1.02 : seam ? 0.65 : 0.9;
-      dot(y, r, a, type, hue, level);
     }
-  });
-  // Split plinth with vertical ventilation slots and a floating bottom lip.
-  row(837, 145, ice, 1.1);
-  row(846, 150, white, 1.03);
-  piers(854, 875, 151, 48, ice, 0.81, 6);
-  row(884, 166, indigo, 0.92);
-  row(894, 170, ice, 1.24);
+  }
+
+  // The two main strokes cross at different depths and release into widely
+  // separated tails. Two offset folds continue around the reverse side.
+  veil(
+    [
+      [37, 319, 8],
+      [214, 593, 64],
+      [-101, 567, 49],
+      [-169, 895, 4],
+    ],
+    [
+      [35, 349, 11],
+      [77, 530, 90],
+      [-66, 563, 79],
+      [-137, 871, 40],
+    ],
+    105,
+    ice,
+    mint,
+    1.12,
+    0,
+  );
+  veil(
+    [
+      [-17, 385, -18],
+      [-224, 590, -42],
+      [113, 725, -30],
+      [164, 885, 2],
+    ],
+    [
+      [-25, 360, -34],
+      [-94, 546, -87],
+      [-60, 538, -58],
+      [112, 899, -49],
+    ],
+    78,
+    indigo,
+    rose,
+    1.08,
+    1,
+  );
+  veil(
+    [
+      [-82, 336, -21],
+      [-163, 484, -76],
+      [-89, 593, -127],
+      [-154, 728, -53],
+    ],
+    [
+      [-102, 392, -22],
+      [-119, 485, -63],
+      [-51, 548, -93],
+      [-139, 750, -19],
+    ],
+    39,
+    blue,
+    ice,
+    0.6,
+    2,
+  );
+  veil(
+    [
+      [61, 430, 4],
+      [202, 491, 18],
+      [79, 655, -64],
+      [146, 789, -51],
+    ],
+    [
+      [117, 490, 14],
+      [156, 561, 0],
+      [86, 603, -96],
+      [98, 713, -101],
+    ],
+    37,
+    blue,
+    ice,
+    0.68,
+    3,
+  );
+
+  // A hollow, pulsating iris. Latitude samples on the far side remain
+  // visible through the near side. The central flash has no solid surface.
+  const parallels = round(187 / pitch);
+  for (let i = 0; i < parallels; i++) {
+    const p = Math.asin(((i + 0.5) * 2) / parallels - 1);
+    const r = 48 * (1 - abs(sin(p)));
+    const count = max(6, round((tau * r * width) / pitch));
+    for (let j = 0; j < count; j++) {
+      const theta = (j * tau) / count;
+      add(
+        r * sin(theta),
+        focusY + 85 * sin(p),
+        r * cos(theta),
+        iris,
+        i % 5 === 0 ? white : ice,
+        0.94,
+        theta,
+        p,
+      );
+    }
+  }
+  // An oblique, interrupted magnetic orbit with travelling index marks.
+  // The outboard arc leans up and cuts past the source without enclosing it.
+  function orbit(r: number, angle: number, lean: number, ink: number, lines: number) {
+    const count = round((tau * r * width) / pitch);
+    for (let i = 0; i < count; i++) {
+      const a = (i * tau) / count,
+        q = (a + 1.7) % (PI * 0.5);
+      if (q < 0.102 || (a > 2.4 && a < 2.91)) continue;
+      const n = lines + (i % 12 === 0 ? 3 : 0);
+      for (let j = 0; j < n; j++) {
+        const radius = r - (j + 0.5) * pitch;
+        const x = radius * cos(a),
+          z = radius * sin(a);
+        const y = z * sin(lean);
+        add(
+          x * cos(angle) - y * sin(angle),
+          focusY + x * sin(angle) + y * cos(angle),
+          z * cos(lean),
+          halo,
+          j === 0 ? ink : j >= lines ? white : blue,
+          j === 0 ? 0.94 : j >= lines ? 0.77 : 0.41,
+          a,
+          angle,
+        );
+      }
+    }
+  }
+  orbit(149, -0.33, 0.2, ice, 3);
+  orbit(164, -0.33, 0.2, indigo, 1);
+  orbit(126, -0.36, 0.55, rose, 2);
+
+  // Sparse axial flashes and displaced shards, separated from the caustic.
+  for (let i = 0; i < 23; i++) {
+    const side = i % 2 === 0 ? 1 : -1;
+    const y0 = i < 7 ? 24 + rnd() * 86 : 307 + rnd() * 441;
+    const len = i < 7 ? 26 + rnd() * 65 : 41 + rnd() * 132;
+    const x0 = side * (i < 7 ? rnd() * 14 : 2 + rnd() * 7);
+    const z0 = (rnd() - 0.5) * 61;
+    for (let j = 0; j < len; j += pitch) {
+      const f = j / len;
+      add(x0 * (1 - 0.47 * f), y0 + j, z0, shard, i % 4 === 0 ? rose : ice, 0.46 + 0.38 * f, f, i);
+    }
+  }
+  for (let i = 0; i < 480; i++) {
+    const a = rnd() * tau,
+      r = 29 * rnd() ** 2;
+    add(
+      cos(a) * r,
+      focusY + sin(a) * r * 0.44,
+      (rnd() - 0.5) * 24,
+      spark,
+      white,
+      1.13 - 0.58 * (r / 45),
+      a,
+      r,
+    );
+  }
+  for (let i = 0; i < 1100; i++) {
+    const a = rnd() * tau,
+      r = 32 + rnd() * 112,
+      k = rnd();
+    add(r * cos(a), 0, r * sin(a), spray, i % 7 ? ice : rose, 0.26 + 0.52 * rnd(), k, a);
+  }
   return new Float32Array(dots);
 }
 
@@ -144,97 +254,121 @@ export interface Exposure {
   live: boolean;
 }
 
-// Rotate the actual samples, then project. Back-facing dots transmit a small
-// fraction of their energy; tangent dots dim to compensate for foreshortening.
 export function project(points: Float32Array, frame: Exposure, emit: Emit) {
-  const { time, yaw, boot, pulse, pure, live } = frame;
-  const rise = 1 - boot;
-  const a = yaw + rise ** 2 * 1.28;
-  const s = sin(a),
-    c = cos(a);
-  const tilt = 0.115,
-    st = sin(tilt),
-    ct = cos(tilt);
-  const rotor = time * 1.7;
-  const sweep = 1.16 - ((time * 0.215) % 1) * 1.44;
-  const flash = 1.1 - 1.18 * pulse;
-  const blink = 0.77 + 0.23 * cos(time * 4);
+  const { time, yaw, boot, pure, live, pulse } = frame;
+  const t = live ? time : 0;
+  const angle = yaw + (1 - boot) ** 2 * 1.48;
+  const ca = cos(angle),
+    sa = sin(angle);
+  const phase = t * 2.1,
+    beat = cos(t * 2.72);
+  const wave = 1 - pulse;
+  const travel = (t * 0.42) % 1;
+  const tilt = 0.07,
+    down = sin(tilt),
+    foreshorten = cos(tilt);
+  const rim = 0.044 * sin(0.79 * t);
+  const lean = sin(rim),
+    level = cos(rim);
+  const rot = t * 0.57,
+    rx = cos(rot),
+    rz = sin(rot);
   for (let i = 0; i < points.length; i += stride) {
-    const type = points[i + 3]!;
-    const px = points[i]!,
-      py = points[i + 1]!,
-      pz = points[i + 2]!;
-    const seed = points[i + 6]!;
-    let x = px * c + pz * s,
-      z = pz * c - px * s,
-      y = py;
+    let x = points[i]!,
+      y = points[i + 1]!,
+      z = points[i + 2]!;
+    const kind = points[i + 3]!,
+      u = points[i + 6]!,
+      v = points[i + 7]!;
     let hue = points[i + 4]!,
       energy = points[i + 5]!;
-    if (boot < 1) {
-      const k = sat((1 - py * 0.001) * 1.67 + 1.22 + seed * 0.43 - boot * 3.34);
-      if (k >= 1) continue;
-      const v = k * k;
-      const az = seed * 32 + v * 3;
-      x += v * (211 * cos(az) - x);
-      z += v * (104 * sin(az) - z);
-      y += (956 - y) * v;
-      energy *= 1 - k * k * k;
-      if (k > 0.3) hue = seed > 0.8 ? rose : ice;
-    }
-    const inv = boot < 1 ? 1 / max(1, Math.hypot(x, z)) : points[i + 7]!;
-    const nx = x * inv,
-      nz = z * inv;
-    if (type === aerial) energy *= blink;
-    else if (type === lens) {
-      energy *=
-        (0.83 + 0.18 * cos(py * 0.18 - rotor * 2) + 0.21 * (nx * cos(rotor) + nz * sin(rotor))) *
-        (nz < 0 ? 0.48 : 1);
+    if (kind === stream) {
+      const f = (y - 300) / 600;
+      const wind = sin(f * 5.6 + t * 0.87 + v * 2.7);
+      const flow = (f + travel + 0.26 * v + 0.11 * u) % 1;
+      const glint = max(0, 1 - abs(flow - 0.68) * 12);
+      const delta = wave > 0 && pulse > 0 ? max(0, 1 - abs(f - wave) * 6.7) : 0;
+      const lift = sin(PI * f);
+      // Twist each sheet around the optical axis rather than sliding a flat
+      // texture upward. A device change rolls a bright fold through it.
+      const twist = 0.146 * wind + 0.145 * delta;
+      const sn = sin(twist),
+        cs = cos(twist);
+      const xx = x * cs + z * sn;
+      z = z * cs - x * sn;
+      x = xx + lift * (5 + 7 * u) * wind;
+      y += 6.5 * wind * lift;
+      energy *= 0.84 + 0.2 * wind + 0.62 * glint + delta * 0.84;
+      if (delta > 0.55 || (glint > 0.73 && hue === ice)) hue = white;
+    } else if (kind === iris) {
+      const swell =
+        1 + 0.05 * beat + 0.053 * sin(4 * u + phase) * cos(v * 3) + 0.12 * max(0, 1 - abs(wave - 0.12) * 8);
+      const xx = x * rx + z * rz;
+      z = (z * rx - x * rz) * swell;
+      x = xx * swell;
+      y = focusY + (y - focusY) * swell;
+      energy *= 0.76 + 0.2 * sin(phase + v * 11);
+      if (abs(v) < 0.092) hue = white;
+    } else if (kind === halo) {
+      const dy = y - focusY;
+      const yy = x * lean + dy * level;
+      x = x * level - dy * lean;
+      y = focusY + yy;
+      const run = cos(u * 2 + t * (v < -0.5 ? 1.9 : -1.5));
+      energy *= 0.66 + 0.29 * run + 0.55 * max(0, run * 6 - 5);
+      if (run > 0.96) hue = white;
+    } else if (kind === shard) {
+      const head = (t * 0.67 + v * 0.76 + u * 0.81) % 1;
+      energy *= 0.15 + 0.62 * head ** 3;
+      y += 11 * sin(0.87 * t + v);
+    } else if (kind === spark) {
+      energy *= 0.96 + 0.14 * beat;
     } else {
-      const side = 1 - abs(nz);
-      // Cyan key light, electric blue penumbra and a narrow magenta rim.
-      const light = 0.78 - 0.34 * nx + 0.12 * max(0, nz);
-      if (nx > 0.72 && hue === ice) hue = rose;
-      if (type === glass) energy *= nz < 0 ? 0.36 : 1;
-      else if (nz < 0) energy *= type === trim ? 0.19 : 0.075;
-      else energy *= (type === trim ? 1 : light) * (0.99 - 0.53 * side ** 4);
-      if (nx > 0.72 && nz > 0) energy += 0.21;
-      if (live) {
-        const dy = py * 0.001;
-        const signal = pulse > 0 ? max(0, 1 - abs(dy - flash) * 19) : 0;
-        const scan = max(0, 1 - abs(dy - sweep) * 40);
-        if (nz > 0) {
-          // Only a thin band of the wall sheds and recaptures dots on a
-          // change of device. The running light alone moves while idle.
-          if (type === wall && signal > 0 && !pure) {
-            const delta = signal * signal * seed * seed;
-            x += nx * delta * 48;
-            z += nz * delta * 48;
-            y -= delta * 16;
-          }
-          energy += 0.66 * scan + 0.56 * signal;
-          if (signal > 0.49 || scan > 0.51) hue = white;
-        }
-      }
+      const f = (u + t * 0.126) % 1;
+      const radius = (0.1 + 0.99 * (1 - f)) * (1 + 0.09 * sin(v * 9));
+      const a = 2.2 * f + 0.16 * t;
+      const xx = (x * cos(a) + z * sin(a)) * radius;
+      z = (z * cos(a) - x * sin(a)) * radius;
+      x = xx;
+      y = 895 - 613 * f;
+      energy *= sin(f * PI) * 0.68;
     }
-    if (energy < 0.055) continue;
-    const depth = z * ct - (y - 500) * st;
-    const scale = 5200 / (5200 - depth);
-    emit(x * scale, 500 + ((y - 500) * ct + z * st) * scale, hue, energy * (0.91 + 0.15 * seed));
+    if (boot < 1) {
+      const delay = sat((905 - y) / 900);
+      const k = sat(1.21 + delay * 1.73 + 0.37 * (0.5 + 0.5 * cos(i * 12.3)) - 3.4 * boot);
+      if (k >= 1) continue;
+      const f = k * k,
+        az = i * 0.66 + f * 2;
+      x += (217 * cos(az) - x) * f;
+      z += (76 * sin(az) - z) * f;
+      y += (963 - y) * f;
+      energy *= 1 - k * k * k;
+    }
+    const px = x * ca + z * sa,
+      depth = z * ca - x * sa;
+    if (kind === stream) {
+      energy *= 0.61 + 0.47 * sat(0.53 + depth * 0.006);
+    } else if (kind === iris) {
+      const limb = sat(1 - abs(depth) * 0.017);
+      energy *= depth < 0 ? 0.21 + 0.62 * limb : 0.33 + 0.84 * limb;
+      if (px > 27 && hue !== white) hue = rose;
+    } else if (kind === halo && depth < 0) energy *= 0.55;
+    if (energy < 0.057) continue;
+    const scale = 5500 / (5500 - depth * foreshorten + (y - focusY) * down);
+    emit(px * scale, focusY + ((y - focusY) * foreshorten + depth * down) * scale, hue, energy);
   }
-  if (!pure && live) {
-    // Two filaments of waterborne data. Varying angular speed and the
-    // depth fade leave the openings and the lantern completely clear.
-    for (let i = 0; i < 580; i++) {
-      const f = (i * 0.618034 + 0.096 * time) % 1;
-      const strand = i % 2,
-        az = f * 5.8 + strand * PI + time * 0.29;
-      const radius = 206 + 42 * sin(PI * f) + sin(i * 29.13) * (5 + 31 * f);
-      const x = radius * cos(az),
-        z = radius * sin(az);
-      const y = 936 - f * 642 + z * 0.117 + sin(i * 36.5) * (6 + f * 41);
-      const edge = sat((abs(x) - 114 - 0.1 * (y - 300)) * 0.017);
-      const energy = boot * edge * (0.45 + 0.32 * cos(i * 14.7)) * (1 - f * f) * (0.72 + 0.28 * sin(az));
-      if (energy > 0.057) emit(x, y, strand === 0 ? ice : rose, energy);
+  if (pure || !live) return;
+  // Detached, outward-moving radio echoes. Their gaps expand in perspective.
+  for (let k = 0; k < 3; k++) {
+    const f = (time * 0.24 + k / 3) % 1;
+    const r = 142 + f * 133;
+    for (let j = 0; j < 264; j++) {
+      const a = (j * tau) / 264 + 0.18 * time,
+        x = r * cos(a);
+      const edge = sat((abs(x) - 91) * 0.013);
+      const intensity = boot * edge * (1 - f) * (0.44 + 0.21 * cos(6 * a + t));
+      if (intensity > 0.04)
+        emit(x, focusY - 0.29 * x + 0.17 * r * sin(a), j % 17 < 3 ? rose : ice, intensity);
     }
   }
 }
@@ -244,18 +378,22 @@ const night = [
   [101, 91, 255],
   [255, 53, 163],
   [128, 248, 255],
+  [47, 108, 255],
+  [20, 255, 212],
 ];
 const noon = [
   [0, 77, 158],
   [70, 35, 186],
   [181, 4, 103],
   [0, 45, 97],
+  [28, 63, 207],
+  [0, 106, 120],
 ];
 
 // A radial point spread function sampled at subpixel centres. A bright point
 // has a tiny penumbra. The inspection view explicitly drops that penumbra.
 function colours(day: boolean) {
-  const table = new Uint8ClampedArray(4 * 256 * 4);
+  const table = new Uint8ClampedArray(night.length * 256 * 4);
   (day ? noon : night).forEach(([r, g, b], h) => {
     for (let i = 0; i < 256; i++) {
       const n = (256 * h + i) * 4;
@@ -268,6 +406,7 @@ function colours(day: boolean) {
   });
   return table;
 }
+export const colourCount = night.length;
 const palettes = [colours(false), colours(true)] as const;
 
 export function samplePitch(size: number, dpr: number) {
@@ -281,6 +420,11 @@ export function samplePitch(size: number, dpr: number) {
 export function pointRenderer() {
   const layer = document.createElement("canvas");
   const brush = layer.getContext("2d")!;
+  // A low-frequency copy of the live point emissions lights the nearby mist.
+  // No second model, mask or baked texture is involved.
+  const spill = document.createElement("canvas"),
+    scatter = spill.getContext("2d")!;
+  scatter.imageSmoothingEnabled = true;
   let pixels: ImageData, peaks: Uint8Array, points: Float32Array;
   let spacing = 0,
     breadth = 0,
@@ -340,6 +484,9 @@ export function pointRenderer() {
       height = layer.height = resolution;
       width = layer.width = 2 * Math.ceil(height * 0.29);
       ratio = height / 1000;
+      spill.width = max(1, round(width / 9));
+      spill.height = max(1, round(height / 9));
+      scatter.imageSmoothingQuality = "high";
       pixels = brush.createImageData(width, height);
       peaks = new Uint8Array(width * height);
       pure = frame.pure;
@@ -356,6 +503,15 @@ export function pointRenderer() {
     project(points, frame, stamp);
     brush.putImageData(pixels, 0, 0);
     const w = (size * width) / height;
+    if (!day && !pure && frame.live) {
+      scatter.clearRect(0, 0, spill.width, spill.height);
+      scatter.drawImage(layer, 0, 0, spill.width, spill.height);
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.44;
+      ctx.drawImage(spill, x - w * 0.5, y, w, size);
+      ctx.restore();
+    }
     ctx.drawImage(layer, round((x - w / 2) * dpr) / dpr, round(y * dpr) / dpr, w, size);
   };
 }

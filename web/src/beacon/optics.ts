@@ -1,5 +1,5 @@
 import { dome, emitter, fallbackSea, mistBank } from "./field";
-import { pointRenderer } from "./prism";
+import { focusY, pointRenderer } from "./prism";
 import { startTide } from "./tide";
 
 const pi = Math.PI,
@@ -27,11 +27,11 @@ export function stage(w: number, h: number, time: number, pure: boolean) {
     ? min(h * (narrow ? 0.866 : 0.971), w * 1.89)
     : min(h * (narrow ? 0.85 : 0.949), w * (narrow ? 1.22 : 1.08));
   const margin = narrow ? 0.224 : w <= 900 ? 0.154 : 0.21;
-  const span = pure ? 1.22 : min(1.24, Math.floor((50 * margin * w) / (height * 0.171)) / 50);
+  const span = pure ? 1.29 : min(1.33, Math.floor((50 * margin * w) / (height * 0.171)) / 50);
   const center = pure ? (narrow ? 0.521 : 0.492) : narrow ? 0.516 : 0.475;
   const drift = pure ? 0 : height * (0.0075 * sin(time * 1.22) + 0.0018 * sin(time * 2.44));
   const top = h * center - height * 0.5 + drift;
-  return { height, span, top, lamp: top + 0.238 * height, base: h * center + height * 0.503 };
+  return { height, span, top, lamp: top + focusY * 0.001 * height, base: h * center + height * 0.503 };
 }
 export function nearest(a: number, choices: readonly number[]) {
   let n = 0;
@@ -72,7 +72,24 @@ function ring(c: C, x: number, y: number, r: number, col: string, width: number,
   c.lineWidth = width;
   c.stroke();
 }
-function shaft(c: C, x: number, y: number, dx: number, dy: number, time: number, day: boolean) {
+// The pulse first rises along the filaments, then traverses the bearing.
+export function signal(progress: number) {
+  const rise = clamp(progress / 0.66);
+  const charge = max(0, 1 - abs(progress - 0.62) / 0.17);
+  const flight = clamp((progress - 0.62) / 0.38);
+  return { rise, charge, flight };
+}
+
+function shaft(
+  c: C,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  time: number,
+  day: boolean,
+  flight: number,
+) {
   const len = Math.hypot(dx, dy);
   if (len < 3) return;
   c.save();
@@ -91,11 +108,31 @@ function shaft(c: C, x: number, y: number, dx: number, dy: number, time: number,
       c.fillRect(len * f, wide * f * (1 - f * 0.62) * j * 0.2, size, size);
     }
   }
+  if (flight > 0 && flight < 1) {
+    const pulse = sin(flight * pi);
+    const u = flight * len;
+    ctxPulse(c, u, 0, 19 + 14 * pulse, day, pulse);
+    for (let j = 0; j < 20; j++) {
+      const a = j / 20;
+      c.fillStyle = mist(day, (1 - a) * pulse);
+      c.fillRect(max(0, u - j * 3.3), sin(j * 6.7) * a * 5, 2, 2);
+    }
+  }
   const u = ((time * 0.75) % 1) * len;
   line(c, max(0, u - 13), 0, u, 0, mist(day, 0.87), 1.4);
   flare(c, len, 0, 34, mist(day, 0.42));
   c.restore();
 }
+function ctxPulse(c: C, x: number, y: number, size: number, day: boolean, energy: number) {
+  c.save();
+  c.translate(x, y);
+  c.scale(1, 0.18);
+  flare(c, 0, 0, size, mist(day, energy * 0.58));
+  c.scale(1, 0.18);
+  flare(c, 0, 0, size, mist(day, energy));
+  c.restore();
+}
+
 export function illuminate(
   el: HTMLDivElement,
   canvas: HTMLCanvasElement,
@@ -260,9 +297,11 @@ export function illuminate(
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const enabled = !model.stop;
-    const pulse = enabled && !still ? clamp((now - pulseStart) / 870) : 1;
-    const rest = -0.31 + 0.26 * sin(0.41 * t);
-    const yaw = model.pure ? spin : rest + sin(facing * rad) * 0.23;
+    const { rise, charge, flight } = signal(
+      enabled && !still && !model.pure ? clamp((now - pulseStart) / 1270) : 1,
+    );
+    const rest = -0.115 + 0.21 * sin(0.37 * t);
+    const yaw = model.pure ? spin : rest + sin(facing * rad) * 0.175;
     if (!model.pure) {
       ctx.drawImage(sky, 0, 0, w, h);
       if (!tide || lost) fallbackSea(ctx, w, h, t, day);
@@ -280,8 +319,9 @@ export function illuminate(
         emitter(ctx, center, base, height, top + height * (0.89 + 0.031 * span), t, p, day);
         if (boot > 0.68) {
           ctx.globalAlpha = clamp((boot - 0.68) * 3.125);
-          shaft(ctx, center, lamp, tx - center, ty - lamp, t, day);
-          flare(ctx, center, lamp, height * 0.157, mist(day, 0.3 * power));
+          shaft(ctx, center, lamp, tx - center, ty - lamp, t, day, flight);
+          ctxPulse(ctx, center, lamp, height * (0.202 + 0.1 * charge), day, 0.48 + charge * 0.48);
+          flare(ctx, center, lamp, height * 0.157, mist(day, 0.23 * power + 0.22 * charge));
           flare(ctx, center, lamp, height * 0.044, mist(day, 0.46 * power));
           const ret = (t * 0.88) % 1;
           ring(ctx, tx, ty, 9 + ret * 22, mist(day, 0.94 * (1 - ret)), 1.2, 0, tau, 1);
@@ -293,7 +333,7 @@ export function illuminate(
       time: t,
       yaw,
       boot,
-      pulse,
+      pulse: rise,
       pure: model.pure,
       live: enabled,
     });

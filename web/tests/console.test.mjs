@@ -773,7 +773,7 @@ test("the chart selects by id, bounds each sector, and never starts scanning und
 });
 
 test("the isolated lighthouse retains a separated 3D lattice without halo, pedestal or sea", async () => {
-  const { lattice, project } = await vite.ssrLoadModule("/src/beacon/prism.ts");
+  const { lattice, project, colourCount } = await vite.ssrLoadModule("/src/beacon/prism.ts");
   const frame = { time: 0, yaw: -0.31, boot: 1, pulse: 1, pure: true, live: true };
   for (const pitch of [6.25, 9, 12]) {
     const points = lattice(pitch);
@@ -781,7 +781,7 @@ test("the isolated lighthouse retains a separated 3D lattice without halo, pedes
       const dots = [];
       project(points, { ...frame, ...overrides }, (x, y, hue, power) => {
         assert.ok(Math.abs(x) < 290 && y > 0 && y < 1000);
-        assert.ok(Number.isInteger(hue) && hue >= 0 && hue < 4);
+        assert.ok(Number.isInteger(hue) && hue >= 0 && hue < colourCount);
         assert.ok(power > 0 && power < 3);
         dots.push([x, y]);
       });
@@ -850,4 +850,34 @@ test("the fallback ocean animates discrete samples without a GPU context", async
   assert.ok(still.length > 1000);
   assert.deepEqual(water(0), still);
   assert.notDeepEqual(water(1), still);
+});
+
+test("the projected strokes leave a gap over the water, even as the field turns", async () => {
+  const { lattice, project, samplePitch } = await vite.ssrLoadModule("/src/beacon/prism.ts");
+  const { stage } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  for (const [w, h] of [[320, 302], [390, 551], [768, 900], [1440, 673]]) {
+    const { height, span } = stage(w, h, 0, false);
+    const dots = lattice(samplePitch(height, 1), span);
+    for (const [yaw, time] of [[-0.49, 0], [-0.12, 1.9], [0.25, 3.8]]) {
+      let left = 0, gap = 0, right = 0;
+      project(dots, { pure: true, time, boot: 1, pulse: 1, live: true, yaw }, (x, y, _, power) => {
+        if (power < 0.21 || y < 721 || y > 830) return;
+        if (x < -40) left++;
+        else if (x > 40) right++;
+        else gap++;
+      });
+      assert.ok(left > 50 && right > 50, "both tails stay visible");
+      assert.ok(gap < (left + right) * 0.25, "the gap must not fill into a solid pedestal");
+    }
+  }
+});
+
+test("the source charges before a pulse leaves for the selected device", async () => {
+  const { signal } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  assert.deepEqual(signal(0), { rise: 0, charge: 0, flight: 0 });
+  assert.ok(signal(0.3).rise > 0 && signal(0.3).flight === 0);
+  assert.equal(signal(0.62).charge, 1);
+  assert.equal(signal(0.62).flight, 0);
+  assert.ok(signal(0.8).flight > 0 && signal(0.8).flight < 1);
+  assert.deepEqual(signal(1), { rise: 1, charge: 0, flight: 1 });
 });
