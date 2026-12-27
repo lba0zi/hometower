@@ -650,7 +650,7 @@ func buildOnboardingGuide(deviceName, vendor string, osHint domain.OSFamily, pro
 		prerequisites = append(prerequisites,
 			"Create a dedicated DSM account that is not an administrator (never root, admin or administrator) and grant it only the shared folders it needs.",
 			"Keep the NAS on the same local network and have its SSH host key fingerprint available to compare in person.",
-			"Do not type the account password into any chat or agent; only the local HomeTower Console asks for it when you choose the one-time password install.",
+			"Do not type the account password into any chat or agent; only the local HomeTower Console asks for it when you choose the password install.",
 		)
 		if sshAvailable {
 			prerequisites = append(prerequisites,
@@ -794,7 +794,7 @@ func buildOnboardingGuide(deviceName, vendor string, osHint domain.OSFamily, pro
 		"In the local HomeTower Console approve the pending onboarding request, or add the device manually, using a dedicated non-administrator username.",
 		"Run the host key probe from the console.",
 		"Compare the shown host key fingerprint with the device in person over a trusted channel before confirming it.",
-		"Confirm the host key so HomeTower generates the restricted public key, then install it in the dedicated account (copy the one-line command, or use the local-only one-time password installer after confirmation).",
+		"Confirm the host key so HomeTower generates the restricted public key, then install it in the dedicated account (copy the one-line command, or use the local-only password installer after confirmation).",
 		"Run read-only verification; only a verified device becomes managed.",
 		"Grant this MCP client explicit per-device permissions in the console before any inspection call.",
 	}

@@ -29,6 +29,7 @@ import {
   fetchLocalStatus,
   fetchWizard,
   ignoreLead,
+  forgetRootPassword,
   installLocalKey,
   localFileDownloadURL,
   markLeadUnsupported,
@@ -94,6 +95,7 @@ import type {
   ProbeResult,
   RegisteredFile,
   RevokeResult,
+  KeyInstallOptions,
   VerifyResult,
   Wizard,
 } from "./types";
@@ -478,10 +480,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     });
   };
 
-  const installKeyWithPassword = async (deviceId: string, password: string): Promise<VerifyResult> => {
+  const forgetPassword = (id: string) => act(() => forgetRootPassword(id));
+
+  const installKeyWithPassword = async (deviceId: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> => {
     let result: VerifyResult | undefined;
     await act(async () => {
-      result = await installLocalKey(deviceId, password);
+      result = await installLocalKey(deviceId, password, options);
       setVerifyNote({ deviceId, online: result.online, message: result.message });
     });
     if (result === undefined) {
@@ -934,7 +938,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               {wizard !== null && (
                 <Surface trigger={trigger} key={"wizard-" + wizard.deviceId} close={() => setWizard(null)}>
                   <TakeoverWizard
+                    key={JSON.stringify([wizard.deviceId, wizard.hostKeyFingerprint, wizard.address, wizard.port, wizard.username])}
                     wizard={wizard}
+                    onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === wizard.deviceId ? verifyNote : undefined}
                     busy={busy}
                     onVerify={
@@ -957,6 +963,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 <Surface trigger={trigger} key={"detail-" + detail.device.id} close={closeDetail}>
                   <DeviceDetail
                     detail={detail}
+                    onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === detail.device.id ? verifyNote : undefined}
                     clients={clients}
                     busy={busy}

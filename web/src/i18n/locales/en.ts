@@ -331,7 +331,16 @@ export const en = {
   "audit.note": "Note",
 
   /* local: register */
-  "router.usePassword": "Use the root password once",
+  "router.usePassword": "Use root password",
+  "root.privacy": "One use by default. Only the local installer uses it after checking the fingerprint. Agents cannot read it.",
+  "root.remember": "Remember this device’s root password on this computer",
+  "root.hint": "After verification, the system keyring keeps it across restarts until you forget it or revoke the device. Use only on a private computer.",
+  "root.reuse": "Use the saved root password this time",
+  "root.saved": "Root password saved on this computer",
+  "root.forget": "Forget password",
+  "root.confirm": "Remove only the local copy? The device password and SSH key stay unchanged.",
+  "root.cleanup": "Removal pending. Unlock the system keyring and retry forgetting the root password.",
+  "root.saveFailed": "Connected, but saving the password could not be confirmed. Check the system keyring.",
   "router.keyError": "Router key not verified",
   "router.help": "Connect a router",
   "router.detected": "Possible OpenWrt or iStoreOS device",

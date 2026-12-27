@@ -287,9 +287,7 @@ type Config struct {
 	// Signer authenticates the connection. A probe leaves it nil and never
 	// reaches the authentication phase.
 	Signer ssh.Signer
-	// Password is the optional one-time password used only for the local-only
-	// key installer. The caller zeroes the slice immediately after the call.
-	// The password is never stored, logged or audited.
+	// Password is for the local key installer. Dial clears the input on return.
 	Password []byte
 	// PinnedKey, when set, is handed to ssh.FixedHostKey in addition to the
 	// expected fingerprint check, so the callback can never accept another key.
@@ -412,7 +410,7 @@ func Probe(ctx context.Context, cfg Config) (HostKey, error) {
 	return presented, nil
 }
 
-// zeroSensitiveBytes overwrites a one-time password slice in place.
+// zeroSensitiveBytes overwrites an SSH password slice in place.
 func zeroSensitiveBytes(value []byte) {
 	for index := range value {
 		value[index] = 0
@@ -474,6 +472,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		return nil
 	}
 	var auth []ssh.AuthMethod
+	passwordUsed := false
 	if cfg.Signer != nil {
 		auth = append(auth, ssh.PublicKeys(cfg.Signer))
 	}
@@ -482,7 +481,10 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		// and no further copies are created in the callbacks. The password
 		// slice itself is still zeroed by the deferred call above.
 		password := string(cfg.Password)
-		auth = append(auth, ssh.Password(password))
+		auth = append(auth, ssh.PasswordCallback(func() (string, error) {
+			passwordUsed = true
+			return password, nil
+		}))
 		// Many macOS and Synology PAM configurations ask for the password
 		// through keyboard-interactive instead of the password method.
 		supplied := false
@@ -500,7 +502,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 			if prompt == "" {
 				return nil, errors.New("sshclient: refusing an empty keyboard-interactive challenge")
 			}
-			// The one-time password may only answer a single prompt whose
+			// The SSH password may only answer a single prompt whose
 			// entire normalized text is on the strict password allowlist.
 			// One-time passwords, new-password prompts, PIN or verification
 			// questions and any other ambiguous challenge are refused.
@@ -508,6 +510,7 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 				return nil, fmt.Errorf("sshclient: refusing a non-password keyboard-interactive challenge %q", prompt)
 			}
 			supplied = true
+			passwordUsed = true
 			return []string{password}, nil
 		}))
 	}
@@ -537,6 +540,11 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 			return nil, fmt.Errorf("sshclient: connect aborted: %w", ctxErr)
 		}
 		return nil, fmt.Errorf("sshclient: connect failed: %w", err)
+	}
+	// A server accepting "none" did not verify the operator's password.
+	if cfg.Signer == nil && len(cfg.Password) > 0 && !passwordUsed {
+		_ = clientConn.Close()
+		return nil, errors.New("sshclient: the server did not authenticate the password")
 	}
 	return &Conn{client: ssh.NewClient(clientConn, chans, reqs), raw: raw, hostKey: presented}, nil
 }

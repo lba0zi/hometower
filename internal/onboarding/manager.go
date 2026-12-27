@@ -307,6 +307,7 @@ func New(cfg Config) (*Manager, error) {
 		for _, device := range devices {
 			if device.Adoption == domain.AdoptionRevoked {
 				_, _, _ = cfg.Store.CancelDeviceApprovalsAndProposals(device.ID, startedAt)
+				_ = manager.clearRootLocked(device)
 			}
 		}
 	}
@@ -609,6 +610,9 @@ func (m *Manager) UpdateAddress(id, address string, port int) (domain.OnboardDev
 		return device, nil
 	}
 
+	if err := m.clearRootLocked(device); err != nil {
+		return device, err
+	}
 	device.Address = address
 	device.Port = port
 	device.HostKeyAlgorithm = ""
@@ -659,6 +663,9 @@ func (m *Manager) MarkUnsupported(id, reason string) (domain.OnboardDevice, erro
 	if reason == "" {
 		return device, fmt.Errorf("%w: a reason is required", ErrInvalidInput)
 	}
+	if err := m.clearRootLocked(device); err != nil {
+		return device, err
+	}
 	device.Adoption = domain.AdoptionUnsupported
 	device.UnsupportedReason = reason
 	device.Reachability = domain.ReachabilityUnknown
@@ -675,6 +682,7 @@ func (m *Manager) MarkUnsupported(id, reason string) (domain.OnboardDevice, erro
 // Wizard is the takeover guide and resumable step state shown to the
 // operator. It never contains private key material.
 type Wizard struct {
+	RootPasswordState  string   `json:"rootPasswordState,omitempty"`
 	SSHProfile         string   `json:"sshProfile,omitempty"`
 	DeviceID           string   `json:"deviceId"`
 	Code               string   `json:"code"`

@@ -154,15 +154,20 @@ explicit per-client opt-in:
   disabling the capability and the emergency stop all settle pending proposals
   and write redacted audit events with the generated client code, never a
   display name or caller-supplied field/tool text.
-- **One-time password installer is local only.** The optional key installer is
+- **Password installation is local only.** The optional key installer is
   a local-console route available only for an SSH device whose host key
-  fingerprint was already confirmed. It sends the one-time password only over
+  fingerprint was already confirmed. It sends the password only over
   that host-key-pinned SSH connection (with keyboard-interactive fallback),
   installs the same restricted `authorized_keys` line atomically and
   idempotently, clears the password from memory on a best-effort basis, never
-  stores, logs, audits or passes the password to agents, and immediately runs
-  the normal key-based verification. Device private keys never leave the local
-  OS keyring. The installer is never exposed to MCP or the agent channel.
+  logs, audits or passes the password to agents, and immediately runs
+  key-based verification. By default no password persists. Root users can
+  opt in to OS-keyring storage after verification. A separate keyring item
+  binds the credential to the device ID, endpoint, account, SSH profile,
+  host key and device public key. A local state marker blocks reuse until
+  the write is verified. Failed removal is retryable. Address changes,
+  host-key rebinding and revocation trigger removal. The installer and
+  stored credential are never exposed to MCP.
 
 ## M2: per client credentials and the fixed inspection executor
 
@@ -426,7 +431,7 @@ as the trust boundary and do not run untrusted code on the machine.
 | An agent auto-registering or auto-authorizing a device | `request_onboarding` only creates a 15-minute pending proposal; approval is local-console-only (loopback, Origin, CSRF), registers `pending_verify`, and never connects or verifies a host key | Implemented and tested |
 | A request targeting a privileged account | `root`, `administrator`, `admin` and `system` (case-insensitive) are refused with `denied_invalid_argument` and guidance to use a dedicated non-admin account | Implemented and tested |
 | Pending proposals surviving stop or revocation | Emergency stop, client revocation and disabling `allowOnboardingRequest` cancel pending proposals immediately and audit every cancellation | Implemented and tested |
-| A one-time password leaking or being used on a different host | Installer is local-console-only, requires an already confirmed SSH host key, pins that key, zeroes the password slice, never stores/logs/audits the password, and immediately verifies key-based login | Implemented and tested |
+| An SSH password leaking or being used on a different host | Installer is local-console-only, requires an already confirmed SSH host key, pins that key, zeroes the password slice, stores only by root opt-in in the OS keyring, never logs or audits the password, and immediately verifies key-based login | Implemented and tested |
 | NAS appliances misidentified as Windows over SMB/NetBIOS | Linux NAS/embedded vendors (Synology, QNAP, TrueNAS, Asustor, TerraMaster, UGREEN with SSH/server, Raspberry Pi) override service-derived Windows hints for OS and server kind | Implemented and tested |
 
 ## Threats not yet addressed

@@ -318,6 +318,11 @@ func TestOneTimePasswordKeyInstallSucceedsAndLeavesNoSecret(t *testing.T) {
 
 	id, line := onboard(t, c, target)
 
+	pin := c.mustGet("/api/local/devices/"+id+"/wizard", http.StatusOK)["wizard"].(map[string]any)["hostKeyFingerprint"]
+	if code, _ := c.do(http.MethodPost, "/api/local/devices/"+id+"/install-key", map[string]any{"password": password, "passwordMode": "remember", "expectedFingerprint": pin}); code == http.StatusOK || len(credentials.Refs()) != 1 {
+		t.Fatal("ordinary SSH account must remain single-use")
+	}
+
 	// A wrong password is refused and changes nothing.
 	status, payload := c.do(http.MethodPost, "/api/local/devices/"+id+"/install-key", map[string]any{"password": "wrong-password-value"})
 	if status == http.StatusOK {

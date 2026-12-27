@@ -330,7 +330,16 @@ export const es: Record<MessageKey, string> = {
   "audit.note": "Nota",
 
   /* local: register */
-  "router.usePassword": "Usar la contraseña de root una vez",
+  "router.usePassword": "Usar contraseña de root",
+  "root.privacy": "Por defecto se usa una vez, solo para instalar la clave tras verificar la huella. Los agentes no pueden leerla.",
+  "root.remember": "Recordar la contraseña de root de este dispositivo en este equipo",
+  "root.hint": "Tras la verificación, el llavero del sistema la conserva incluso al reiniciar hasta que la borres o revoques el dispositivo. Solo en equipos personales.",
+  "root.reuse": "Usar esta vez la contraseña de root guardada",
+  "root.saved": "Contraseña de root guardada en este equipo",
+  "root.forget": "Olvidar contraseña",
+  "root.confirm": "¿Eliminar solo la copia local? La contraseña y la clave pública del dispositivo se mantendrán.",
+  "root.cleanup": "Eliminación pendiente. Desbloquea el llavero y vuelve a intentarlo.",
+  "root.saveFailed": "Conexión establecida. No se pudo confirmar el guardado. Revisa el llavero.",
   "router.keyError": "Clave del router sin verificar",
   "router.help": "Conectar un router",
   "router.detected": "Posible dispositivo OpenWrt o iStoreOS",

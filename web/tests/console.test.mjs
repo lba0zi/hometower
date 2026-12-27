@@ -1073,3 +1073,63 @@ test("OpenWrt manual guide shows the exact key and never suggests home directory
   assert.ok(html.includes("device-tag"));
   assert.doesNotMatch(html, /wrong-home|type="password"/);
 });
+
+test("root password storage needs separate consent, never prefills, and can be forgotten", async (t) => {
+  const { default: Guide } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  Object.assign(globalThis, globals);
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.querySelector("main"));
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const calls = [];
+  const forgotten = [];
+  const wizard = { deviceId: "r", username: "root", sshProfile: "openwrt", protocol: "ssh",
+    hostKeyFingerprint: "pin", osFamily: "linux", address: "router.example", port: 22 };
+  const show = (changes) => act(() => root.render(createElement(Guide, {
+    wizard: { ...wizard, ...changes }, busy: false,
+    onForgetPassword: async (id) => forgotten.push(id),
+    onInstallKey: async (...args) => { calls.push(args); return { online: true, rootPasswordState: "saved" }; },
+  })));
+  const find = (k) => [...document.querySelectorAll("button")].find((el) => el.textContent === translate("en", k));
+  const click = (el) => act(async () => { el.click(); });
+  const password = () => document.querySelector('input[type="password"]');
+  const consent = () => document.querySelector(".root-choice input");
+  const edit = () => act(() => {
+    const el = password();
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(el, "fixture");
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await show({});
+  await click(find("router.usePassword"));
+  assert.equal(consent().checked, false);
+  await edit();
+  await click(consent());
+  assert.equal(find("wiz.password.submit").disabled, true);
+  await click(document.querySelector(".router-ack input"));
+  await click(find("wiz.password.submit"));
+  assert.deepEqual(calls, [["r", "fixture", { passwordMode: "remember", expectedFingerprint: "pin" }]]);
+  assert.equal(password().value, "");
+  assert.equal(consent().checked, false);
+  await show({ rootPasswordState: "saved" });
+  assert.equal(password().value, "");
+  const reuse = [...document.querySelectorAll("label")].find((el) => el.textContent.includes(translate("en", "root.reuse")));
+  assert.equal(reuse.querySelector("input").checked, false);
+  await click(reuse.querySelector("input"));
+  assert.equal(password(), null);
+  await click(document.querySelector(".router-ack input"));
+  await click(find("wiz.password.submit"));
+  assert.deepEqual(calls[1], ["r", "", { passwordMode: "saved", expectedFingerprint: "pin" }]);
+  await click(find("root.forget"));
+  assert.deepEqual(forgotten, []);
+  await click(find("detail.remove.confirm"));
+  assert.deepEqual(forgotten, ["r"]);
+  await show({ username: "guest", sshProfile: undefined });
+  assert.equal(consent(), null);
+  assert.equal(find("root.forget"), undefined);
+  assert.ok(password());
+});

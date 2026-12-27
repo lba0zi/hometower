@@ -330,7 +330,16 @@ export const zhTW: Record<MessageKey, string> = {
   "audit.note": "備註",
 
   /* local: register */
-  "router.usePassword": "使用 root 密碼（僅限本次）",
+  "router.usePassword": "使用 root 密碼",
+  "root.privacy": "預設只用一次。僅在本機核對指紋後安裝公鑰，Agent 無法讀取。",
+  "root.remember": "在本機記住這台裝置的 root 密碼",
+  "root.hint": "驗證成功後存入系統鑰匙圈，重新啟動後仍保留，直到你清除或撤銷裝置。請僅在私人電腦上使用。",
+  "root.reuse": "這次使用已儲存的 root 密碼",
+  "root.saved": "這台裝置的 root 密碼已儲存在本機",
+  "root.forget": "忘記密碼",
+  "root.confirm": "只會清除本機儲存的 root 密碼，裝置上的密碼與公鑰不會變更。",
+  "root.cleanup": "root 密碼待清除。請解鎖系統鑰匙圈，再按「忘記密碼」。",
+  "root.saveFailed": "裝置已連線，但無法確認密碼已儲存。請檢查系統鑰匙圈。",
   "router.keyError": "無法確認路由器公鑰",
   "router.help": "連接路由器",
   "router.detected": "可能是 OpenWrt 或 iStoreOS 裝置",

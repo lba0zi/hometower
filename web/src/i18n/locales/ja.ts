@@ -330,7 +330,16 @@ export const ja: Record<MessageKey, string> = {
   "audit.note": "メモ",
 
   /* local: register */
-  "router.usePassword": "今回のみ root パスワードを使用",
+  "router.usePassword": "root パスワードを使用",
+  "root.privacy": "通常は一度だけ使用します。指紋確認後の鍵の登録にのみ使い、Agent は読み取れません。",
+  "root.remember": "この端末の root パスワードをこのコンピューターに保存",
+  "root.hint": "検証後にシステムのキーリングに保存し、再起動後も削除または端末の失効まで保持します。個人用のパソコンでのみご利用ください。",
+  "root.reuse": "今回は保存済みの root パスワードを使用",
+  "root.saved": "root パスワードはこのコンピューターに保存済みです",
+  "root.forget": "保存を解除",
+  "root.confirm": "保存したパスワードだけを削除しますか？端末のパスワードと公開鍵は変更されません。",
+  "root.cleanup": "削除待ちです。キーリングのロックを解除して、もう一度削除してください。",
+  "root.saveFailed": "接続しましたが、保存を確認できませんでした。キーリングを確認してください。",
   "router.keyError": "ルーターの公開鍵を確認できません",
   "router.help": "ルーターを接続",
   "router.detected": "OpenWrt または iStoreOS の可能性があります",

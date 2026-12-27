@@ -199,7 +199,13 @@ export interface OnboardDevice {
   lastSeen?: string;
 }
 
+export interface KeyInstallOptions {
+  passwordMode: "remember" | "saved";
+  expectedFingerprint: string;
+}
+
 export interface Wizard {
+  rootPasswordState?: "saved" | "cleanup";
   sshProfile?: "openwrt";
   deviceId: string;
   code: string;
@@ -249,6 +255,7 @@ export interface HostKeyDiff {
 }
 
 export interface VerifyResult {
+  rootPasswordState?: "saved" | "cleanup" | "not_saved";
   device: OnboardDevice;
   online: boolean;
   hostKeyMismatch?: HostKeyDiff;

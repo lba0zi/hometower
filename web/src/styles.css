@@ -2066,6 +2066,32 @@ section.fold {
   border-radius: 0;
 }
 
+.root-choice {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  align-items: flex-start;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  transition: border-color 160ms ease-out;
+}
+.root-choice:is([data-selected="true"], :focus-within) {
+  border-color: var(--brand);
+}
+.root-choice .hint {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.root-choice span, .root-status .router-guide-copy {
+  overflow-wrap: anywhere;
+  min-inline-size: 0;
+}
+.root-status .btn-row {
+  flex-wrap: wrap;
+}
+
 /* Firmware hints stay separate from the operator's selected SSH layout. */
 .router-guide {
   flex: 1 0 100%;

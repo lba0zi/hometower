@@ -330,7 +330,16 @@ export const ko: Record<MessageKey, string> = {
   "audit.note": "메모",
 
   /* local: register */
-  "router.usePassword": "이번만 root 암호 사용",
+  "router.usePassword": "root 비밀번호 사용",
+  "root.privacy": "기본적으로 한 번만 사용합니다. 지문 확인 후 로컬에서 공개 키를 설치할 때만 쓰며 Agent는 읽을 수 없습니다.",
+  "root.remember": "이 기기의 root 비밀번호를 이 컴퓨터에 저장",
+  "root.hint": "검증 후 시스템 키링에 저장합니다. 재시작해도 유지되며 삭제하거나 기기 권한을 철회하면 지워집니다. 개인용 컴퓨터에서만 사용하세요.",
+  "root.reuse": "이번에 저장된 root 비밀번호 사용",
+  "root.saved": "이 컴퓨터에 root 비밀번호가 저장되었습니다",
+  "root.forget": "비밀번호 삭제",
+  "root.confirm": "저장된 비밀번호만 삭제할까요? 기기의 비밀번호와 공개 키는 변경되지 않습니다.",
+  "root.cleanup": "삭제 대기 중입니다. 시스템 키링 잠금을 해제하고 다시 삭제하세요.",
+  "root.saveFailed": "연결되었지만 저장 여부를 확인하지 못했습니다. 시스템 키링을 확인하세요.",
   "router.keyError": "라우터 공개 키를 확인할 수 없음",
   "router.help": "라우터 연결",
   "router.detected": "OpenWrt 또는 iStoreOS로 추정됨",

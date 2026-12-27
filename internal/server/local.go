@@ -44,6 +44,7 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/retry", s.localCleanupRetry)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/forget-root-password", s.localForgetRootPassword)
 
 	s.mux.HandleFunc("GET /api/local/changes", s.localChanges)
 	s.mux.HandleFunc("POST /api/local/changes", s.localChanges)
@@ -518,11 +519,21 @@ func (s *Server) localCleanupConfirm(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"result": result})
 }
 
-type installKeyRequest struct {
-	Password string `json:"password"`
+func (s *Server) localForgetRootPassword(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Onboarding.ForgetRootPassword(r.Context(), r.PathValue("id")); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"forgotten": true})
 }
 
-// localInstallKey is the local-console-only optional one-time password key
+type installKeyRequest struct {
+	PasswordMode        string `json:"passwordMode"`
+	ExpectedFingerprint string `json:"expectedFingerprint"`
+	Password            string `json:"password"`
+}
+
+// localInstallKey is the local-console-only optional password key
 // installer. It is never exposed on the agent channel.
 func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Control != nil && s.cfg.Control.EmergencyStopActive() {
@@ -541,7 +552,7 @@ func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 	s.wireControlCoordination()
 	password := []byte(body.Password)
 	body.Password = ""
-	result, err := s.cfg.Onboarding.InstallKeyWithPassword(r.Context(), r.PathValue("id"), password)
+	result, err := s.cfg.Onboarding.InstallLocalKey(r.Context(), r.PathValue("id"), password, body.PasswordMode, body.ExpectedFingerprint)
 	zeroPassword(password)
 	if err != nil {
 		extra := map[string]any{"result": result}

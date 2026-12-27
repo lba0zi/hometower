@@ -75,6 +75,12 @@ Security Advisories once a fix is available.
   shown once. MCP tool answers are projected through strict agent-safe shapes
   and redacted free text before they leave the adapter.
 - Device private keys never leave the local operating system keyring. The
-  optional local-console one-time password installer sends the password only
-  over the host-key-pinned SSH connection, never stores, logs or passes it to
-  agents, and clears it from memory on a best-effort basis.
+  local installer sends passwords only over pinned SSH and clears temporary
+  buffers on a best-effort basis. Passwords default to single use. Only an
+  explicit root opt-in after successful setup stores one in the OS keyring,
+  separate from the SSH key. The ledger stores only the retention state.
+  Passwords are never logged or returned by the API. Neither storage nor
+  reuse is an MCP capability. Use this option only on a trusted personal
+  computer. A process with access to the same unlocked system keyring could
+  access stored credentials. The local console session also permits reuse
+  for key installation on the bound device.

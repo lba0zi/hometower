@@ -330,7 +330,16 @@ export const ptBR: Record<MessageKey, string> = {
   "audit.note": "Nota",
 
   /* local: register */
-  "router.usePassword": "Usar a senha de root uma vez",
+  "router.usePassword": "Usar senha de root",
+  "root.privacy": "Por padrão, a senha é usada uma vez, apenas para instalar a chave após verificar a impressão digital. Agentes não podem lê-la.",
+  "root.remember": "Lembrar a senha de root deste dispositivo neste computador",
+  "root.hint": "Após a verificação, o chaveiro do sistema a mantém mesmo após reiniciar, até você removê-la ou revogar o dispositivo. Use apenas em um computador pessoal.",
+  "root.reuse": "Usar a senha de root salva desta vez",
+  "root.saved": "Senha de root salva neste computador",
+  "root.forget": "Esquecer senha",
+  "root.confirm": "Remover apenas a cópia local? A senha e a chave pública no dispositivo não serão alteradas.",
+  "root.cleanup": "Remoção pendente. Desbloqueie o chaveiro do sistema e tente novamente.",
+  "root.saveFailed": "Conectado. Não foi possível confirmar se a senha foi salva. Verifique o chaveiro.",
   "router.keyError": "Chave do roteador não verificada",
   "router.help": "Conectar roteador",
   "router.detected": "Possível dispositivo OpenWrt ou iStoreOS",

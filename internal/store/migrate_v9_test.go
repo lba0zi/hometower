@@ -58,8 +58,8 @@ func TestSchemaV9AddsClientPauseAndRegisteredFiles(t *testing.T) {
 	if err != nil || version != SchemaVersion {
 		t.Fatalf("expected schema %d, got %d (%v)", SchemaVersion, version, err)
 	}
-	if SchemaVersion != 11 {
-		t.Fatalf("expected schema version 11, got %d", SchemaVersion)
+	if SchemaVersion != 12 {
+		t.Fatalf("expected schema version 12, got %d", SchemaVersion)
 	}
 	client, err := ledger.Client("cli-v8")
 	if err != nil {

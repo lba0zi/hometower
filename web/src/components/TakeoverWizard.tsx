@@ -1,7 +1,8 @@
 import { routerNextStep } from "./RouterGuide";
 import { CodeLabel, labelFor } from "./CodeLabel";
 import { useEffect, useState } from "react";
-import type { VerifyResult, Wizard, WizardStep } from "../types";
+import type { KeyInstallOptions, VerifyResult, Wizard, WizardStep } from "../types";
+import { RootPasswordStatus } from "./RootPasswordStatus";
 import { osFamilyLabel, protocolLabel, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
@@ -76,12 +77,13 @@ interface TakeoverWizardProps {
   busy: boolean;
   feedback?: { online: boolean; message?: string };
   onVerify?: () => Promise<void>;
-  onInstallKey?: (deviceId: string, password: string) => Promise<VerifyResult>;
+  onInstallKey?: (deviceId: string, password: string, options?: KeyInstallOptions) => Promise<VerifyResult>;
+  onForgetPassword: (id: string) => Promise<void>;
 }
 
 /** TakeoverWizard is the panel form of the takeover guide: every command can
  *  be copied with one click and the fingerprint stays visible for comparison.
- *  An optional local-only one-time password installer is available for SSH
+ *  An optional local-only password installer is available for SSH
  *  devices after their host key fingerprint was confirmed. */
 export default function TakeoverWizard({
   wizard,
@@ -91,6 +93,7 @@ export default function TakeoverWizard({
   feedback,
   onVerify,
   onInstallKey,
+  onForgetPassword,
 }: TakeoverWizardProps) {
   const t = useT();
   const steps = (wizard.steps?.length ? wizard.steps : FALLBACK_STEPS.map((key) => ({ key, status: "pending" }))).map(
@@ -122,14 +125,24 @@ export default function TakeoverWizard({
   const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
   const [mode, setMode] = useState<"manual" | "password">("manual");
   const [password, setPassword] = useState<string>("");
+  const isRoot = passwordAvailable && wizard.username === "root";
+  const [remember, setRemember] = useState(false);
+  const [reuse, setReuse] = useState(false);
+  const usingSaved = isRoot && wizard.rootPasswordState === "saved" && reuse;
+  const [saveIssue, setSaveIssue] = useState(false);
   const [installing, setInstalling] = useState<boolean>(false);
   const [installed, setInstalled] = useState<boolean>(false);
   const [installError, setInstallError] = useState<string>("");
 
   useEffect(() => {
-    if (!passwordAvailable && mode === "password") {
-      setMode("manual");
-    }
+    setReuse(false);
+    setRemember(false);
+    setPassword("");
+    acknowledge(false);
+  }, [wizard.rootPasswordState, wizard.paused, mode]);
+
+  useEffect(() => {
+    if (!passwordAvailable && mode === "password") setMode("manual");
   }, [passwordAvailable, mode]);
 
   const localizedHint = openWrt ? t("router.setup") :
@@ -150,10 +163,16 @@ export default function TakeoverWizard({
         : undefined;
 
   const submitPassword = async () => {
-    if (onInstallKey === undefined || password === "" || (openWrt && !acknowledged)) {
+    if (onInstallKey === undefined || (!usingSaved && !password) || (openWrt && !acknowledged) || wizard.paused) {
       return;
     }
-    const oneTimePassword = password;
+    const save = isRoot && !wizard.rootPasswordState && remember;
+    const options: KeyInstallOptions | undefined = usingSaved || save
+      ? { passwordMode: usingSaved ? "saved" : "remember", expectedFingerprint: wizard.hostKeyFingerprint }
+      : undefined;
+    setSaveIssue(false);
+    setRemember(false);
+    setReuse(false);
     // Clear the password from React state immediately after submit.
     setPassword("");
     acknowledge(false);
@@ -161,7 +180,8 @@ export default function TakeoverWizard({
     setInstalled(false);
     setInstallError("");
     try {
-      const result = await onInstallKey(wizard.deviceId, oneTimePassword);
+      const result = await onInstallKey(wizard.deviceId, usingSaved ? "" : password, options);
+      setSaveIssue(save && result.online && result.rootPasswordState !== "saved");
       if (result.online === true) setInstalled(true);
       else setInstallError(result.message || t("ld.verify.offline"));
     } catch (cause) {
@@ -337,7 +357,7 @@ export default function TakeoverWizard({
                 aria-pressed={mode === "password"}
                 onClick={() => setMode("password")}
               >
-                {t(openWrt ? "router.usePassword" : "wiz.tab.password")}
+                {t(isRoot ? "router.usePassword" : "wiz.tab.password")}
               </button>
             </div>
           </div>
@@ -367,11 +387,11 @@ export default function TakeoverWizard({
 
         {mode === "password" && passwordAvailable && (
           <div className="wizard-block fold">
-            <p className="block-title">{t(openWrt ? "router.usePassword" : "wiz.password.title")}</p>
+            <p className="block-title">{t(isRoot ? "router.usePassword" : "wiz.password.title")}</p>
             <div className="notice warn">
               <span className="notice-dot" />
               <div className="notice-body">
-                <span>{t("wiz.password.body")}</span>
+                <span>{t(isRoot ? "root.privacy" : "wiz.password.body")}</span>
                 <span className="hint">{t("wiz.password.caution")}</span>
               </div>
             </div>
@@ -382,30 +402,46 @@ export default function TakeoverWizard({
                 <span>{t("router.confirm")}</span>
               </label>
             )}
+            <RootPasswordStatus wizard={wizard} busy={busy || installing} onForget={onForgetPassword} />
+            {isRoot && wizard.rootPasswordState === "saved" && (
+              <label className="check router-ack">
+                <input type="checkbox" checked={usingSaved} disabled={busy || installing || wizard.paused}
+                  onChange={(event) => { setReuse(event.target.checked); setPassword(""); }} />
+                <span>{t("root.reuse")}</span>
+              </label>
+            )}
             <div className="form-grid">
-              <label className="field">
-                <span>{openWrt ? "root · " : ""}{t("wiz.password.input")}</span>
+              {!usingSaved && <label className="field">
+                <span>{isRoot ? "root · " : ""}{t("wiz.password.input")}</span>
                 <input
                   className="input"
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
                   value={password}
-                  placeholder={t(openWrt ? "wiz.password.input" : "wiz.password.placeholder")}
+                  placeholder={t(isRoot ? "wiz.password.input" : "wiz.password.placeholder")}
                   disabled={installing || !passwordAvailable || onInstallKey === undefined}
                   onChange={(event) => setPassword(event.target.value)}
                 />
                 <span className="hint">{t("wiz.password.clearHint")}</span>
-              </label>
+              </label>}
+              {isRoot && !wizard.rootPasswordState && (
+                <label className="check root-choice" data-selected={remember}>
+                  <input type="checkbox" checked={remember} disabled={busy || installing || wizard.paused}
+                    onChange={(event) => setRemember(event.target.checked)} />
+                  <span>{t("root.remember")}<small className="hint">{t("root.hint")}</small></span>
+                </label>
+              )}
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={busy || installing || password === "" || !passwordAvailable || onInstallKey === undefined || (openWrt && !acknowledged)}
+                disabled={busy || installing || wizard.paused || (!usingSaved && !password) || !passwordAvailable || onInstallKey === undefined || (openWrt && !acknowledged)}
                 onClick={() => void submitPassword()}
               >
                 {installing ? t("wiz.password.busy") : t("wiz.password.submit")}
               </button>
             </div>
+            {saveIssue && <div className="notice warn" role="alert">{t("root.saveFailed")}</div>}
             {installed && (
               <div className="notice ok">
                 <span className="notice-dot" />

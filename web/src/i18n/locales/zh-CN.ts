@@ -330,7 +330,16 @@ export const zhCN: Record<MessageKey, string> = {
   "audit.note": "备注",
 
   /* local: register */
-  "router.usePassword": "使用 root 密码（仅本次）",
+  "router.usePassword": "使用 root 密码",
+  "root.privacy": "密码默认只用一次。仅用于本机核对指纹后安装公钥，Agent 无法读取。",
+  "root.remember": "在本机记住这台设备的 root 密码",
+  "root.hint": "验证成功后存入系统密钥环，重启后仍保留，直到你清除或撤销设备。请仅在私人电脑上使用。",
+  "root.reuse": "本次使用已保存的 root 密码",
+  "root.saved": "这台设备的 root 密码已保存在本机",
+  "root.forget": "忘记密码",
+  "root.confirm": "只清除本机保存的 root 密码，设备上的密码和公钥不会改变。",
+  "root.cleanup": "root 密码待清除。请解锁系统密钥环，再点「忘记密码」。",
+  "root.saveFailed": "设备已连接，但未能确认密码已保存。请检查系统密钥环。",
   "router.keyError": "未能确认路由器公钥",
   "router.help": "接入路由器",
   "router.detected": "可能是 OpenWrt 或 iStoreOS",

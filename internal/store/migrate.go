@@ -308,6 +308,16 @@ var migrations = []migration{
 			"ALTER TABLE devices ADD COLUMN ssh_profile TEXT NOT NULL DEFAULT '' CHECK (ssh_profile IN ('', 'openwrt'))",
 		},
 	},
+	{
+		Version: 12,
+		Statements: []string{
+			// Presence only. Secrets and their encodings never enter the ledger.
+			`CREATE TABLE IF NOT EXISTS root_password_state (
+				device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE RESTRICT,
+				state TEXT NOT NULL CHECK (state IN ('saved','cleanup'))
+			)`,
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

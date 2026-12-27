@@ -330,7 +330,16 @@ export const fr: Record<MessageKey, string> = {
   "audit.note": "Note",
 
   /* local: register */
-  "router.usePassword": "Utiliser le mot de passe root une fois",
+  "router.usePassword": "Utiliser le mot de passe root",
+  "root.privacy": "Usage unique par défaut, uniquement pour installer la clé après vérification de l’empreinte. Les agents ne peuvent pas le lire.",
+  "root.remember": "Mémoriser le mot de passe root de cet appareil sur cet ordinateur",
+  "root.hint": "Après vérification, le trousseau système le conserve même après redémarrage, jusqu’à sa suppression ou la révocation de l’appareil. Réservé aux ordinateurs personnels.",
+  "root.reuse": "Utiliser cette fois le mot de passe root enregistré",
+  "root.saved": "Mot de passe root enregistré sur cet ordinateur",
+  "root.forget": "Oublier le mot de passe",
+  "root.confirm": "Supprimer uniquement la copie locale ? Le mot de passe et la clé publique sur l’appareil restent inchangés.",
+  "root.cleanup": "Suppression en attente. Déverrouillez le trousseau et réessayez.",
+  "root.saveFailed": "Connexion établie. Enregistrement non confirmé. Vérifiez le trousseau système.",
   "router.keyError": "Clé du routeur non vérifiée",
   "router.help": "Connecter un routeur",
   "router.detected": "Appareil OpenWrt ou iStoreOS possible",

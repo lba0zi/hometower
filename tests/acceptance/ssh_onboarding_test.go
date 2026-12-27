@@ -3,6 +3,7 @@ package acceptance
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net"
@@ -826,12 +827,71 @@ func TestRouterOwnerAPIAndReopen(t *testing.T) {
 	if w["sshProfile"] != "openwrt" || w["installCommand"] != "" {
 		t.Fatal("bad profile in guide")
 	}
-	c.mustPost(base+"/install-key", map[string]any{"password": "local-fixture-only"}, http.StatusOK)
+	const pw = "local-fixture-only"
+	pin := probe["fingerprint"]
+	remember := map[string]any{"password": pw, "passwordMode": "remember", "expectedFingerprint": pin}
+	use := map[string]any{"passwordMode": "saved", "expectedFingerprint": pin}
+	response := c.mustPost(base+"/install-key", remember, http.StatusOK)
+	if response["result"].(map[string]any)["rootPasswordState"] != "saved" || len(ring.Refs()) != 2 {
+		t.Fatal("explicit root consent not recorded")
+	}
 	c.stop()
 	c = startLocalConsole(t, dir, ring, discovery.NewStatic())
+	guide := c.mustGet(base+"/wizard", http.StatusOK)
+	if guide["wizard"].(map[string]any)["rootPasswordState"] != "saved" {
+		t.Fatal("missing credential after restart")
+	}
 	c.mustPost(base+"/reconnect", map[string]any{}, http.StatusOK)
+	reused := c.mustPost(base+"/install-key", use, http.StatusOK)
+	if reused["result"].(map[string]any)["online"] != true || server.AtomicWrites() != 1 {
+		t.Fatal("saved use did not verify idempotently")
+	}
+	for _, path := range []string{"/install-key", "/forget-root-password"} {
+		req, err := http.NewRequest(http.MethodPost, c.base+base+path, strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer fixture-client")
+		req.Header.Set("X-HomeTower-CSRF", c.token)
+		resp, err := c.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatal("agent must not control stored credentials")
+		}
+	}
+	check := func(data []byte) {
+		t.Helper()
+		for _, s := range []string{pw, base64.RawStdEncoding.EncodeToString([]byte(pw)), "hometower:root:"} {
+			if bytes.Contains(data, []byte(s)) {
+				t.Fatal("root credential leaked outside keyring")
+			}
+		}
+	}
+	data, err := json.Marshal([]any{guide, response, reused, c.mustGet("/api/local/audit", http.StatusOK)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(data)
+	raw, err := os.ReadFile(filepath.Join(dir, store.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(raw)
+	c.mustPost(base+"/forget-root-password", map[string]any{}, http.StatusOK)
+	if len(ring.Refs()) != 1 {
+		t.Fatal("forget removed wrong credential")
+	}
+	if code, _ := c.do(http.MethodPost, base+"/install-key", use); code == http.StatusOK {
+		t.Fatal("forgotten password reused")
+	}
+	c.mustPost(base+"/reconnect", map[string]any{}, http.StatusOK)
+	c.mustPost(base+"/install-key", remember, http.StatusOK)
 	result := c.mustPost(base+"/revoke", map[string]any{}, http.StatusOK)["result"].(map[string]any)
-	if result["cleaned"] != true || server.AtomicWrites() != 2 {
+	if result["cleaned"] != true || server.AtomicWrites() != 2 || len(ring.Refs()) != 0 {
 		t.Fatal("cleanup did not use persisted OpenWrt choice")
 	}
 	audit, err := json.Marshal(c.mustGet("/api/local/audit", http.StatusOK))

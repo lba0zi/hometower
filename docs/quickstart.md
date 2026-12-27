@@ -130,11 +130,12 @@ never falls back to a plaintext credential file.
    the system keyring, and shows the takeover guide.
 4. **Install** the exact public key line the guide shows, in the restricted
    account of the device. On an SSH device whose host key you already
-   confirmed, you may instead use the local-console-only one-time password key
-   installer: it sends the one-time password only over the host-key-pinned SSH
-   connection, never stores, logs or passes it to agents, and clears it from
-   memory on a best-effort basis. Device private keys never leave the local OS
-   keyring.
+   confirmed, the local console can install the key using a password over
+   pinned SSH. The password is single-use by default. For root, you may
+   select **Remember this device’s root password on this computer**. After
+   password and key verification, it stays in the OS keyring across restarts.
+   Only select this option on a private computer. Reuse requires a separate
+   choice each time you install a key. Regular reconnects still use the key.
 5. **Verify** from the console. The read-only verification pins the host key,
    authenticates with the device key and runs one read-only command. Only a
    verified device becomes `managed` and `online`.
@@ -174,7 +175,13 @@ For stock firmware without SSH, keep using the manufacturer's interface.
   Agent permissions remain a separate decision. Disk checks use KiB
   blocks and service status uses procd via ubus and jsonfilter.
 
-Schema 11 preserves the original SSH layout for existing devices. An old
+To remove the saved password, choose **Forget password** in device details
+or the wizard and confirm. This leaves the remote account and its SSH key
+unchanged. Forget the old copy before saving a replacement. If cleanup is
+pending, unlock the OS keyring and retry removal.
+
+Schema 12 adds only a retention marker. Existing devices keep their original
+SSH layout and start without a remembered password. An old
 registration never changes profile based on a scan. For an existing entry
 with the wrong layout, check for leftover keys before registering again.
 

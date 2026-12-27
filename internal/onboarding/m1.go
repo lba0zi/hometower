@@ -388,6 +388,12 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 			break
 		}
 	}
+	if device.Username == "root" && deviceProtocol(device) == domain.ProtocolSSH {
+		wizard.RootPasswordState, err = m.store.RootPasswordState(device.ID)
+		if err != nil {
+			return Wizard{}, err
+		}
+	}
 	wizard.SSHProfile = device.SSHProfile
 	wizard.Steps = steps
 	wizard.CurrentStep = current
@@ -533,6 +539,9 @@ func (m *Manager) RemoveDevice(id string) (domain.OnboardDevice, error) {
 	}
 	now := m.clock()
 	_, _, _ = m.store.CancelDeviceApprovalsAndProposals(device.ID, now)
+	if err := m.clearRootLocked(device); err != nil {
+		return device, err
+	}
 	if err := m.store.DeleteDevice(device.ID); err != nil {
 		return device, err
 	}

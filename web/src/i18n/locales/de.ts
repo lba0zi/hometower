@@ -330,7 +330,16 @@ export const de: Record<MessageKey, string> = {
   "audit.note": "Notiz",
 
   /* local: register */
-  "router.usePassword": "Root-Passwort einmal verwenden",
+  "router.usePassword": "Root-Passwort verwenden",
+  "root.privacy": "Standardmäßig einmalig, nur zur lokalen Schlüsselinstallation nach Prüfung des Fingerabdrucks. Agenten haben keinen Lesezugriff.",
+  "root.remember": "Root-Passwort dieses Geräts auf diesem Computer speichern",
+  "root.hint": "Nach der Prüfung bleibt es im Systemschlüsselbund, auch nach einem Neustart, bis Sie es löschen oder das Gerät sperren. Nur auf privaten Computern verwenden.",
+  "root.reuse": "Diesmal das gespeicherte Root-Passwort verwenden",
+  "root.saved": "Root-Passwort lokal gespeichert",
+  "root.forget": "Passwort vergessen",
+  "root.confirm": "Nur die lokale Kopie entfernen? Passwort und öffentlicher Schlüssel auf dem Gerät bleiben unverändert.",
+  "root.cleanup": "Löschen ausstehend. Entsperren Sie den Schlüsselbund und versuchen Sie es erneut.",
+  "root.saveFailed": "Verbunden. Speicherung nicht bestätigt. Prüfen Sie den Schlüsselbund.",
   "router.keyError": "Router-Schlüssel nicht bestätigt",
   "router.help": "Router verbinden",
   "router.detected": "Möglicherweise OpenWrt oder iStoreOS",

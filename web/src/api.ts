@@ -25,6 +25,7 @@ import type {
   RevokeResult,
   Session,
   Status,
+  KeyInstallOptions,
   VerifyResult,
   Wizard,
 } from "./types";
@@ -378,10 +379,14 @@ export async function rejectLocalProposal(id: string): Promise<OnboardingProposa
   return payload.proposal;
 }
 
-export async function installLocalKey(id: string, password: string): Promise<VerifyResult> {
+export async function forgetRootPassword(id: string): Promise<void> {
+  await post(`/api/local/devices/${encodeURIComponent(id)}/forget-root-password`, {});
+}
+
+export async function installLocalKey(id: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> {
   const payload = await post<{ result: VerifyResult }>(
     `/api/local/devices/${encodeURIComponent(id)}/install-key`,
-    { password },
+    options?.passwordMode === "saved" ? options : { password, ...options },
   );
   return normalizeVerifyResult(payload.result);
 }

@@ -6,7 +6,10 @@ import { osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
 
+import { RootPasswordStatus } from "./RootPasswordStatus";
+
 interface DeviceDetailProps {
+  onForgetPassword: (id: string) => Promise<void>;
   detail: DeviceDetailData;
   clients: AgentClient[];
   busy: boolean;
@@ -54,6 +57,7 @@ export default function DeviceDetail({
   feedback,
   onClose,
   onWizard,
+  onForgetPassword,
   onUpdateMetadata,
   onPause,
   onResume,
@@ -260,6 +264,7 @@ export default function DeviceDetail({
 
         <section className="wizard-block">
           <p className="block-title">{t("detail.credential")}</p>
+          <RootPasswordStatus wizard={detail.wizard} busy={busy} onForget={onForgetPassword} />
           <dl className="kv">
             <dt>{t("detail.credential")}</dt>
             <dd>{labelFor(t, "credential", detail.credentialStatus)}</dd>

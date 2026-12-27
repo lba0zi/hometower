@@ -216,6 +216,11 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 		return Wizard{}, ErrObservationMismatch
 	}
 
+	if device.HostKeyAlgorithm != algorithm || device.HostKeyFingerprint != fingerprint {
+		if err := m.clearRootLocked(device); err != nil {
+			return Wizard{}, err
+		}
+	}
 	device.HostKeyAlgorithm = algorithm
 	device.HostKeyFingerprint = fingerprint
 	device.HostKeyConfirmedAt = m.clock()
@@ -277,11 +282,12 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 
 // VerifyResult is the outcome of a read-only connection.
 type VerifyResult struct {
-	Device          domain.OnboardDevice     `json:"device"`
-	Online          bool                     `json:"online"`
-	HostKeyMismatch *HostKeyDiff             `json:"hostKeyMismatch,omitempty"`
-	Message         string                   `json:"message,omitempty"`
-	Failure         *domain.OperationFailure `json:"failure,omitempty"`
+	RootPasswordState string                   `json:"rootPasswordState,omitempty"`
+	Device            domain.OnboardDevice     `json:"device"`
+	Online            bool                     `json:"online"`
+	HostKeyMismatch   *HostKeyDiff             `json:"hostKeyMismatch,omitempty"`
+	Message           string                   `json:"message,omitempty"`
+	Failure           *domain.OperationFailure `json:"failure,omitempty"`
 }
 
 // Verify performs the read-only takeover verification of a pairable device.
@@ -675,13 +681,26 @@ func (m *Manager) retryRevokedApprovalCleanupLocked(device *domain.OnboardDevice
 // The order matters: the device is marked revoked and every pending or unused
 // approval is voided before any network work, so a failure during cleanup can
 // never leave local access open.
-func (m *Manager) Revoke(ctx context.Context, id string) (RevokeResult, error) {
+func (m *Manager) Revoke(ctx context.Context, id string) (result RevokeResult, resultErr error) {
 	m.mu.Lock()
 	device, err := m.load(id)
 	if err != nil {
 		m.mu.Unlock()
 		return RevokeResult{}, err
 	}
+	// Local revocation takes priority. Clean up the separate root entry even
+	// if remote cleanup or approval cancellation fails. All paths below
+	// release m.mu and drain registered installs before this deferred call.
+	defer func() {
+		if device.Adoption != domain.AdoptionRevoked {
+			return
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if err := m.clearRootLocked(device); err != nil {
+			resultErr = errors.Join(resultErr, err)
+		}
+	}()
 	if device.Adoption == domain.AdoptionRevoked {
 		pending := device.RemoteCleanupPending
 		if err := m.retryRevokedApprovalCleanupLocked(&device, m.clock()); err != nil {

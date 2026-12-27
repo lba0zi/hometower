@@ -415,7 +415,7 @@ and CSRF checks (a client credential is refused with `403`):
 Every creation, approval, rejection, expiration and cancellation writes a
 redacted audit event with no raw IP, MAC, path or credential.
 
-#### Local-only one-time password key installer
+#### Local-only password key installer
 
 `POST /api/local/devices/{id}/install-key` is a local-console-only optional
 shortcut for the manual restricted-key command. It is never exposed on MCP or
@@ -425,10 +425,17 @@ The connection is pinned to the confirmed host key, uses password auth with a
 keyboard-interactive fallback, appends the same
 `restrict,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty` key
 line idempotently, and immediately runs normal key-based verification. The
-one-time password is sent only over that host-key-pinned SSH connection,
-cleared from memory on a best-effort basis after use, and is never stored,
-logged, audited, or passed to any agent. Device private keys never leave the
-OS keyring.
+default request supplies only `password` for one use. The password is never
+returned by the API or included in logs, audit notes or MCP responses.
+
+For root SSH only, `passwordMode` may be `remember` with a new password or
+`saved` without one. Both require `expectedFingerprint` from the current
+wizard. Storage in the system keyring follows successful public-key verification.
+A successful install with failed storage returns `online: true` and
+`rootPasswordState` of `not_saved` or `cleanup`. Do not retry a remote write
+automatically. The local wizard reports `saved` or `cleanup` when applicable.
+`POST /api/local/devices/{id}/forget-root-password` drops the local copy only.
+No agent tool can read, store, use or forget the password.
 
 ### What changes in the tool answers
 

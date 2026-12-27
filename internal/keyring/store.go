@@ -27,7 +27,8 @@ func DeviceRef(deviceID string) string { return "hometower:device:" + deviceID }
 
 // Store is the credential storage contract.
 //
-// A Store only ever holds device private keys. It never holds a personal key
+// A Store holds device keys and explicitly remembered root passwords under
+// separate references. It never holds a personal key
 // of the operator, and no implementation may write a secret anywhere else.
 type Store interface {
 	// Put stores secret under ref, replacing any previous value.
