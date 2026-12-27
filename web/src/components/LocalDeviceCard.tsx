@@ -140,6 +140,10 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
       </div>
 
+      {device.sshProfile === "openwrt" && active && !device.hostKeyFingerprint && (
+        <p className="hint">{t("router.setup")} {t("wiz.probeHint")}</p>
+      )}
+
       {device.adoption === "unsupported" && (
         <div className="notice stop">
           <span className="notice-dot" />

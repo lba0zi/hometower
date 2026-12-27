@@ -146,6 +146,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [pins, setPins] = useState<string[]>([]);
   const [chart, setChart] = useState(true);
   const [selected, setSelected] = useState("");
+  const [newRouter, setNewRouter] = useState("");
   const [working, setWorking] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
 
@@ -520,12 +521,26 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   };
   const navigate = (next: Tab) => {
     if (next !== "devices") {
+      setNewRouter("");
       closeDetail();
       setWizard(null);
     }
     setTab(next);
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
+  };
+  // Return directly to the newly registered router, even when another
+  // device was pinned. The operator still starts the fingerprint probe.
+  const showRegistered = (device: OnboardDevice) => {
+    const { id } = device;
+    const router = device.sshProfile === "openwrt";
+    setDevices((current) => current.some((d) => d.id === id) ? current : [...current, device]);
+    setQuery("");
+    setSelected(id);
+    setProbe(null);
+    setNewRouter(router ? id : "");
+    if (router) setChart(false);
+    navigate("devices");
   };
   const awaitingDecision = approvals.filter(needsDecision).length;
   const navigation = { tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
@@ -826,7 +841,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                           : Number(port) || 22;
                         const nextUsername = isAndroid ? "adb" : account;
                         await act(async () => {
-                          await addLocalDevice(
+                          const device = await addLocalDevice(
                             alias.trim(),
                             address.trim(),
                             nextPort,
@@ -836,9 +851,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                             group.trim(),
                             openWrt ? "openwrt" : undefined,
                           );
+                          showRegistered(device);
                         });
-                        setQuery("");
-                        navigate("devices");
                         setAlias("");
                         setGroup("");
                         setAddress("");
@@ -881,9 +895,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 }
                 onAdopt={(id, user, alias, profile, sshPort) =>
                   act(async () => {
-                    await adoptLead(id, user, alias, profile, sshPort);
-                    setQuery("");
-                    navigate("devices");
+                    const device = await adoptLead(id, user, alias, profile, sshPort);
+                    showRegistered(device);
                   })
                 }
                 onCorrect={(id, correction) =>
@@ -1036,7 +1049,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 busy={busy}
                 devices={visible}
                 working={working}
-                reveal={working || probe?.device.id}
+                reveal={working || probe?.device.id || newRouter}
                 empty={devices.length ? t("common.empty") : t("ld.empty")}
                 kind={(d) =>
                   proposals.find((p) => p.deviceId === d.id && p.status === "approved")?.deviceKind ||
