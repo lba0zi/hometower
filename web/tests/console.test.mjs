@@ -861,3 +861,38 @@ test("the small graphic plates distinguish device types without guessing from a 
   assert.equal(draw("nas-office"), draw("unknown"));
   assert.equal(draw(undefined), draw("unknown"));
 });
+
+test("broadcast art has a repeatable resting frame without timed effects", async () => {
+  const { StationID, Wordmark, default: Mark } = await vite.ssrLoadModule("/src/components/BrandMark.tsx");
+  const render = (component, props = {}) => renderToStaticMarkup(createElement(component, props));
+  const frame = render(StationID);
+  assert.equal(frame, render(StationID));
+  const art = JSDOM.fragment(frame);
+  assert.equal(art.querySelector("animate, animateMotion, animateTransform, set, script, style"), null);
+  assert.ok(art.querySelector("feTurbulence[seed]"));
+  assert.ok(art.querySelector("feGaussianBlur"));
+  assert.ok(art.querySelector("pattern[patternUnits=userSpaceOnUse]"));
+  assert.equal(art.querySelector("text").nextElementSibling, null);
+  // No raster, grain or bloom on the reader-facing or small-size marks.
+  for (const markup of [
+    render(StationID, { light: true }),
+    render(Wordmark),
+    render(Mark),
+    render(Mark, { icon: true }),
+  ]) {
+    assert.equal(JSDOM.fragment(markup).querySelector("filter, pattern"), null);
+  }
+});
+
+test("manual longitude changes keep the signal, light trails and wordmark registered", async () => {
+  const { StationID } = await vite.ssrLoadModule("/src/components/BrandMark.tsx");
+  const frame = (phase) =>
+    JSDOM.fragment(renderToStaticMarkup(createElement(StationID, { phase }))).firstElementChild;
+  const start = frame(0),
+    turned = frame(0.17);
+  assert.notEqual(start.outerHTML, turned.outerHTML);
+  for (const svg of [start, turned]) {
+    for (const path of svg.querySelectorAll(".ht-meridian")) path.removeAttribute("d");
+  }
+  assert.equal(start.outerHTML, turned.outerHTML);
+});

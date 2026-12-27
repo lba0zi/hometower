@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { memo, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { StationID } from "../components/BrandMark";
 import { Hardware } from "../components/Hardware";
 import { RadarIcon, ServerIcon } from "../components/Icons";
-import { illuminate, nearest, position, slots, wrap, type Target } from "./optics";
+import { nearest, position, slots, wrap } from "./optics";
+
+// Pointer movement over the device dial only changes the readout.
+const Broadcast = memo(StationID);
 
 export interface BeaconOptions {
   day: boolean;
@@ -64,8 +67,7 @@ export function Beacon<D extends Unit>({
     () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("points") === "1",
   );
   const root = useRef<HTMLElement>(null),
-    el = useRef<HTMLDivElement>(null),
-    dial = useRef<HTMLOutputElement>(null);
+    el = useRef<HTMLDivElement>(null);
   const count = devices.length,
     index = devices.indexOf(current),
     start = Math.floor(index / 6) * 6;
@@ -75,17 +77,14 @@ export function Beacon<D extends Unit>({
     !options.motion ||
     matchMedia("(prefers-reduced-motion: reduce), (update: slow)").matches ||
     navigator.hardwareConcurrency <= 2;
-  const model = useRef<Target>({
-    angle: bearing,
-    pure,
-    spin: -0.31,
-    motion: options.motion,
-    parked: false,
-    scan: false,
-    stop: options.stopped,
-    drag: null,
-  });
-  const engine = useRef<ReturnType<typeof illuminate>>(undefined);
+  // A held frame. Only an explicit gesture changes the projection.
+  const [spin, setSpin] = useState(0);
+  const [aimed, setAimed] = useState<number | null>(null);
+  const pointerAngle = useRef<number | null>(null);
+  function pointAt(value: number | null) {
+    pointerAngle.current = value;
+    setAimed(value);
+  }
   const drag = useRef<{ id: number; x: number; origin: number; deck: boolean; moved: boolean }>(null);
   const ignore = useRef(false),
     wheel = useRef(-1000);
@@ -97,7 +96,7 @@ export function Beacon<D extends Unit>({
     const bounds = before.current;
     bounds.clear();
     ignore.current = false;
-    model.current.drag = null;
+    pointAt(null);
     drag.current = null;
     if (!reduced())
       root.current?.querySelectorAll<HTMLElement>(".b-card").forEach((e) => {
@@ -128,29 +127,9 @@ export function Beacon<D extends Unit>({
     });
     before.current.clear();
   }, [grid]);
-  useEffect(() => {
-    if (!el.current || !dial.current) return;
-    const renderer = illuminate(el.current, dial.current, model.current);
-    engine.current = renderer;
-    return () => {
-      renderer?.dispose();
-      engine.current = undefined;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    Object.assign(model.current, {
-      parked: grid,
-      pure,
-      angle: bearing,
-      motion: options.motion,
-      stop: options.stopped,
-      scan: !!options.scanning,
-    });
-    engine.current?.wake();
-  });
   function togglePoints() {
     drag.current = null;
-    model.current.drag = null;
+    pointAt(null);
     ignore.current = false;
     setPure(!pure);
   }
@@ -159,15 +138,13 @@ export function Beacon<D extends Unit>({
     const r = el.current.getBoundingClientRect();
     if (pure) {
       const d = drag.current;
-      if (d) model.current.spin = d.origin + ((e.clientX - d.x) * Math.PI * 2) / Math.min(r.width, 680);
-      engine.current?.wake();
+      if (d) setSpin(d.origin + ((e.clientX - d.x) * Math.PI * 2) / Math.min(r.width, 680));
       return;
     }
     const x = (e.clientX - r.x - r.width / 2) / (r.width * (r.width < 761 ? 0.325 : 0.287)),
       y = (e.clientY - r.y - r.height * 0.526) / (0.313 * r.height);
     if (Math.hypot(x, y) < 0.19) return;
-    model.current.drag = (Math.atan2(x, -y) * 180) / Math.PI;
-    engine.current?.wake();
+    pointAt((Math.atan2(x, -y) * 180) / Math.PI);
   }
   function down(e: PointerEvent<HTMLDivElement>, deck: boolean) {
     if (e.button || !e.isPrimary || (busy && !options.scanning) || grid) return;
@@ -175,7 +152,7 @@ export function Beacon<D extends Unit>({
     drag.current = {
       id: e.pointerId,
       x: e.clientX,
-      origin: pure ? model.current.spin : index,
+      origin: pure ? spin : index,
       deck,
       moved: false,
     };
@@ -203,10 +180,9 @@ export function Beacon<D extends Unit>({
     if (e.type === "lostpointercapture" && e.target !== e.currentTarget) return;
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
-    const a = model.current.drag;
-    model.current.drag = null;
+    const a = pointerAngle.current;
+    pointAt(null);
     drag.current = null;
-    engine.current?.wake();
     if (pure || e.type !== "pointerup" || d.deck || a === null || (busy && !options.scanning)) return;
     const n = nearest(
       a,
@@ -241,8 +217,7 @@ export function Beacon<D extends Unit>({
           e.preventDefault();
           const dir = e.key === "ArrowRight" ? 1 : -1;
           if (pure) {
-            model.current.spin += (dir * Math.PI) / 12;
-            engine.current?.wake();
+            setSpin((angle) => angle + (dir * Math.PI) / 12);
           } else step(dir);
         }
       }}
@@ -331,7 +306,7 @@ export function Beacon<D extends Unit>({
       </header>
       <div ref={el} className="b-sea" inert={grid}>
         <div className="b-transmission">
-          <StationID light={options.day} />
+          <Broadcast light={options.day} phase={pure ? spin : 0} />
         </div>
         <div className="b-graticule" aria-hidden="true">
           <i />
@@ -397,7 +372,9 @@ export function Beacon<D extends Unit>({
           })}
         </div>
         <div className="b-dial" onPointerDown={(e) => down(e, true)} {...gestures}>
-          <output ref={dial} aria-hidden="true" />
+          <output aria-hidden="true">
+            {String(wrap(Math.round(aimed ?? bearing), 360)).padStart(3, "0")}°
+          </output>
           <span>{t("beacon.drag")}</span>
         </div>
       </div>

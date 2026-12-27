@@ -133,7 +133,6 @@
   pointer-events: none;
   width: min(45cqw, 103cqh, 940px);
   isolation: isolate;
-  animation: ident 0.76s cubic-bezier(0.2, 0.72, 0.28, 1) both;
 }
 .ht-station {
   display: block;
@@ -243,8 +242,15 @@
   right: 100%;
 }
 .b-marker[aria-pressed="true"]:after {
-  background: var(--brand);
-  height: 2px;
+  height: 8px;
+  background:
+    linear-gradient(var(--brand), var(--brand)) left center / 100% 2px,
+    linear-gradient(var(--ok), var(--ok)) left top / 65% 1px,
+    linear-gradient(var(--line-strong), var(--line-strong)) left bottom / 42% 1px;
+  background-repeat: no-repeat;
+}
+.b-marker[data-side="east"][aria-pressed="true"]:after {
+  transform: scaleX(-1);
 }
 .b-marker span {
   max-width: 100%;
@@ -294,9 +300,35 @@
 .b-dial:before,
 .b-dial:after {
   content: "";
-  width: 48px;
-  height: 8px;
-  background: repeating-linear-gradient(90deg, var(--line-strong) 0 1px, transparent 1px 5px);
+  width: 68px;
+  height: 16px;
+  opacity: 0.75;
+  background: repeating-linear-gradient(90deg, var(--ok) 0 1.4px, transparent 1.4px 4px);
+  clip-path: polygon(
+    0 45%,
+    16% 42%,
+    24% 23%,
+    32% 43%,
+    41% 36%,
+    51% 2%,
+    64% 42%,
+    76% 26%,
+    86% 43%,
+    100% 45%,
+    100% 55%,
+    86% 57%,
+    76% 74%,
+    64% 58%,
+    51% 98%,
+    41% 64%,
+    32% 57%,
+    24% 77%,
+    16% 58%,
+    0 55%
+  );
+}
+.b-dial:after {
+  transform: scaleX(-1);
 }
 .b-dial:active {
   cursor: grabbing;
@@ -471,31 +503,6 @@
   color: var(--ink-3);
   text-align: center;
 }
-@keyframes ident {
-  0% {
-    transform: scale(0.2, 0.006);
-    filter: brightness(2.5);
-  }
-  15% {
-    transform: scale(1, 0.016);
-    filter: brightness(2.2);
-  }
-  42% {
-    transform: scale(0.997, 1.02);
-    filter: brightness(1.32);
-  }
-  54% {
-    transform: translateX(2px);
-    filter: brightness(0.94);
-  }
-  100% {
-    transform: none;
-    filter: none;
-  }
-}
-.beacon[data-stop="true"] .b-transmission {
-  animation: none;
-}
 @media (max-width: 1050px) {
   .b-tools button {
     min-width: 37px;
@@ -646,11 +653,6 @@
   }
   .b-card .hardware {
     width: 39px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .b-transmission {
-    animation: none;
   }
 }
 

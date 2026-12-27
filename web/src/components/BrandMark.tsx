@@ -1,3 +1,5 @@
+import { satellite } from "../beacon/optics";
+import { Glint, Phosphor } from "./Phosphor";
 import { useId } from "react";
 
 // One set of vector masters for the monitor, the header, the manual
@@ -32,26 +34,68 @@ export function meridian(i: number, phase: number) {
   return "M0 -96 A" + Math.max(0.01, Math.abs(u) * 96).toFixed(2) + " 96 0 0 " + (u > 0 ? 1 : 0) + " 0 96";
 }
 
-function Dial({ light = false }: { light?: boolean }) {
+// The long top rail and the two short feet run into the same vanishing
+// direction. Break the tails into samples as they fade out of register.
+function Wake({ ink }: { ink: string }) {
+  return (
+    <g fill={ink} aria-hidden="true">
+      <path opacity=".34" d="M30 61h62v2H30zM9 80h61v2H9zM41 91h49v3H41zM19 113h64v2H19zM24 146h49v3H24z" />
+      <path
+        opacity=".8"
+        d="M42 67h49l-1 4H52zM20 77h66v2H20zM31 101h55v4H45zM9 120h69l-1 5H36zM36 137h38v4H42zM43 156h29v3H48z"
+      />
+      <path
+        opacity=".58"
+        d="M19 65h5v4h-5zM30 67h7v3h-7zM7 99h5v5H7zM19 101h7v4h-7zM13 135h4v4h-4zM23 137h9v4h-9zM28 155h8v4h-8z"
+      />
+    </g>
+  );
+}
+
+// Shared by standalone, poster and console. Orbit echoes are drawn on
+// both sides of the globe, with the near edge passing in front of HT.
+function Dial({ light = false, phase = 0 }: { light?: boolean; phase?: number }) {
   const id = "ht" + useId().replace(/[^a-zA-Z0-9]/g, "");
-  const phosphor = light ? "#005c35" : "#5aff81";
-  const paper = light ? "#f3f1dc" : "#010402";
-  const grid = light ? "#087342" : "#2fec60";
+  const ink = light ? "#00532c" : "#59ff71";
+  const paper = light ? "#f3f1dc" : "#010703";
+  const grid = light ? "#187648" : "#4bff75";
+  const glow = "url(#" + id + "halation)";
+  const emblem = "#" + id + "letter";
+  const ground = "#" + id + "earth";
+  const orbit = "#" + id + "arc";
   return (
     <g>
+      {!light && <Phosphor id={id} />}
       <defs>
-        <linearGradient id={id + "face"} x1="0" y1="0" x2="0" y2="1">
-          <stop stopColor={light ? "#027341" : "#b1ffc0"} />
-          <stop offset=".46" stopColor={phosphor} />
-          <stop offset="1" stopColor={light ? "#003522" : "#18d449"} />
+        <linearGradient id={id + "face"} x1="0" y1="0" x2=".08" y2="1">
+          {(light
+            ? ["#10824b", "#00662e", "#17452b", "#075328", "#00301f", "#066b3e"]
+            : ["#efffeb", "#a0ff9c", "#4afa68", "#25d950", "#75ff78", "#1ae54d"]
+          ).map((color, i) => (
+            <stop key={i} offset={[0, 0.075, 0.38, 0.6, 0.65, 1][i]} stopColor={color} />
+          ))}
         </linearGradient>
-        <filter id={id + "bloom"} x="-30%" y="-40%" width="160%" height="180%">
-          <feGaussianBlur stdDeviation="3.2" />
-        </filter>
-        <g id={id + "earth"} fill="none" stroke={grid} strokeWidth="1.12">
-          <circle r="96" strokeWidth="2" />
+        <linearGradient id={id + "wall"} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor={light ? "#032011" : "#11a745"} />
+          <stop offset=".48" stopColor="#073321" />
+          <stop offset=".7" stopColor={light ? "#18432e" : "#1a9742"} />
+          <stop offset="1" stopColor="#06311e" />
+        </linearGradient>
+        <radialGradient id={id + "limb"} cx=".46" cy=".45" r=".55">
+          <stop stopColor={paper} />
+          <stop offset=".72" stopColor={paper} />
+          <stop offset="1" stopColor={light ? "#dce9c8" : "#093620"} />
+        </radialGradient>
+        <radialGradient id={id + "amber"} cx=".38" cy=".25" r=".74">
+          <stop stopColor="#ffdb83" />
+          <stop offset=".35" stopColor="#ff942a" />
+          <stop offset=".78" stopColor="#ff5713" />
+          <stop offset="1" stopColor="#f73908" />
+        </radialGradient>
+        <g id={id + "earth"} fill="none" stroke={grid} strokeWidth=".96">
+          <circle r="96" strokeWidth="1.8" />
           {meridians.map((i) => (
-            <path key={i} className="ht-meridian" d={meridian(i, -1.48)} />
+            <path key={i} className="ht-meridian" d={meridian(i, -1.48 + phase)} />
           ))}
           {Array.from({ length: 13 }, (_, i) => {
             const phi = ((i - 6) * Math.PI) / 14,
@@ -59,74 +103,203 @@ function Dial({ light = false }: { light?: boolean }) {
             return <ellipse key={i} cy={94.52 * Math.sin(phi)} rx={r} ry={r * 0.175} />;
           })}
         </g>
-        <path
-          id={id + "orbit"}
-          d="M-155 0A155 36 0 1 1 155 0A155 36 0 1 1-155 0"
-          fill="none"
-          stroke={phosphor}
-          strokeWidth="2.9"
-        />
-        <path id={id + "letter"} d={sigil} transform="translate(90 59) skewX(-14) scale(1.27)" />
+        <path id={id + "letter"} d={sigil} transform="translate(91 57) skewX(-14) scale(1.27)" />
+        <path id={id + "arc"} d="M-155 0A155 36 0 0 0 155 0" fill="none" />
       </defs>
       <g transform="translate(160 110) rotate(-16)">
-        <circle r="96" fill={paper} />
-        {!light && <use href={"#" + id + "earth"} opacity=".47" filter={"url(#" + id + "bloom)"} />}
-        <use href={"#" + id + "earth"} opacity=".86" />
-        <use href={"#" + id + "orbit"} />
+        <g fill="none" stroke={ink}>
+          {[0, 1, 2, 3].map((i) => (
+            <ellipse
+              key={i}
+              rx={155 - i * 7}
+              ry={36 + i * 3.4}
+              strokeWidth={i === 0 ? 2.4 : 1.25}
+              opacity={[0.93, 0.64, 0.41, 0.22][i]}
+            />
+          ))}
+        </g>
+        <circle r="96" fill={"url(#" + id + "limb)"} />
+        {!light && (
+          <>
+            <use href={ground} filter={glow} opacity=".69" />
+            <circle
+              r="97"
+              fill="none"
+              stroke="#55ffc2"
+              strokeWidth=".9"
+              transform="translate(-.8 0)"
+              opacity=".77"
+            />
+          </>
+        )}
+        <use href={ground} opacity={light ? ".73" : ".89"} />
       </g>
-      {!light && (
-        <use href={"#" + id + "letter"} fill={phosphor} opacity=".72" filter={"url(#" + id + "bloom)"} />
-      )}
+      <Wake ink={ink} />
+      {!light && <use href={emblem} filter={glow} fill={ink} opacity=".92" />}
       <use
-        href={"#" + id + "letter"}
+        href={emblem}
         stroke={paper}
-        strokeLinejoin="round"
-        strokeWidth="7"
         fill={paper}
-        transform="translate(-2 2)"
+        strokeWidth="7"
+        strokeLinejoin="round"
+        transform="translate(-5 4)"
       />
-      <use href={"#" + id + "letter"} fill={light ? "#193825" : "#0a802a"} transform="translate(-2.4 2.8)" />
-      <use href={"#" + id + "letter"} fill={"url(#" + id + "face)"} />
+      <use href={emblem} stroke={paper} fill={paper} strokeWidth="5" strokeLinejoin="round" />
+      {Array.from({ length: 7 }, (_, i) => (
+        <use
+          key={i}
+          href={emblem}
+          transform={"translate(" + (i - 7) + " " + (7 - i) + ")"}
+          fill={"url(#" + id + "wall)"}
+        />
+      ))}
+      {!light && (
+        <g>
+          <use href={emblem} fill="#ec4742" transform="translate(1.25 .15)" opacity=".78" />
+          <use href={emblem} fill="#52ffe3" transform="translate(-1.18 0)" opacity=".83" />
+        </g>
+      )}
+      <use href={emblem} fill={"url(#" + id + "face)"} stroke={light ? paper : "#b3ffb6"} strokeWidth=".65" />
+      <path
+        d="M91 57h38l-3 2H93l-16 61zM140 57h119l-4 2H140zM180 82h3l-7 26h-2z"
+        fill={light ? "#badaac" : "#ecffdc"}
+      />
+      {!light && <use href={emblem} fill={"url(#" + id + "raster)"} />}
       <g transform="translate(160 110) rotate(-16)">
-        <path d="M-155 0A155 36 0 0 0 155 0" stroke={paper} strokeWidth="6.5" fill="none" />
-        <path d="M-155 0A155 36 0 0 0 155 0" stroke={phosphor} strokeWidth="3.1" fill="none" />
-        <g className="ht-satellite" transform="translate(144 -13.32)">
-          {!light && <circle r="13" fill="#ff6b18" opacity=".75" filter={"url(#" + id + "bloom)"} />}
-          <circle r="10" fill="#ff681e" stroke={paper} strokeWidth="2.7" />
+        <use href={orbit} stroke={paper} strokeWidth="7.4" />
+        {!light && <use href={orbit} stroke={ink} filter={glow} strokeWidth="4.5" opacity=".83" />}
+        <use href={orbit} stroke={ink} strokeWidth="3.9" />
+        <use
+          href={orbit}
+          stroke={light ? "#357354" : "#e3ffc7"}
+          strokeWidth="1.18"
+          transform="translate(0 -.63)"
+        />
+        <path d="M-145 19C-116 59 87 61 139 23C87 63-120 63-145 19Z" fill={ink} opacity=".77" />
+        <path d="M-132 32C-81 66 68 65 119 36C67 67-87 67-132 32Z" fill={ink} opacity=".47" />
+        <g fill="none" stroke={light ? "#c1410a" : "#ff7720"}>
+          <path d="M86 29.9C134 22 173 5 143.35-13.69" strokeWidth="2.25" />
+          <path d="M108 31Q180 11 149-12" strokeWidth="1.1" opacity=".85" />
+        </g>
+        <g className="ht-satellite" transform={satellite(-0.39)}>
+          {!light && <circle r="10.5" fill="#ff5608" filter={glow} />}
+          <circle
+            r="10.8"
+            fill={"url(#" + id + "amber)"}
+            stroke={light ? "#943200" : "#ff8b28"}
+            strokeWidth="1"
+          />
+          {!light && <circle r="10.8" fill={"url(#" + id + "raster)"} opacity=".74" />}
         </g>
       </g>
+      {!light && <Glint id={id} x={114} y={57} size={0.7} />}
     </g>
   );
 }
 
 function Alloy({ light = false, flat = false }: { light?: boolean; flat?: boolean }) {
   const id = "chrome" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const letters = "#" + id + "letters";
+  const outlines = (
+    <g fillRule="evenodd">
+      {type.map(([x, d]) => (
+        <path key={x} d={d} transform={"translate(" + x + " 0)"} />
+      ))}
+    </g>
+  );
+  if (flat)
+    return (
+      <g transform="translate(17 3) skewX(-13)" fill="currentColor">
+        {outlines}
+      </g>
+    );
+  // Hard horizon, dark underside and a second, narrow reflected strip.
   const bands = light
-    ? ["#37493c", "#21322b", "#586356", "#072617", "#173828", "#061c11", "#3a5144"]
-    : ["#fffef2", "#a5b9b0", "#e3eeee", "#596861", "#f2efe1", "#afbbb5", "#fffcf0"];
+    ? [
+        "#668577",
+        "#132d24",
+        "#1f392d",
+        "#648777",
+        "#294034",
+        "#10281c",
+        "#092a1d",
+        "#36563e",
+        "#091e19",
+        "#395e49",
+      ]
+    : [
+        "#fcfff7",
+        "#b6cbca",
+        "#738493",
+        "#d6e8df",
+        "#fffef0",
+        "#15232d",
+        "#405555",
+        "#c1d3c8",
+        "#fcfff3",
+        "#899f9d",
+      ];
   return (
     <g transform="translate(17 3) skewX(-13)">
+      {!light && <Phosphor id={id} />}
       <defs>
         <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          {[0, 0.27, 0.465, 0.49, 0.55, 0.84, 1].map((p, i) => (
+          {[0, 0.074, 0.26, 0.4, 0.475, 0.49, 0.56, 0.68, 0.86, 1].map((p, i) => (
             <stop key={p} offset={p} stopColor={bands[i]} />
           ))}
         </linearGradient>
-        <g id={id + "letters"} fillRule="evenodd">
-          {type.map(([x, d]) => (
-            <path key={x} d={d} transform={"translate(" + x + " 0)"} />
-          ))}
-        </g>
+        <linearGradient
+          id={id + "shine"}
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          x2="671"
+          y1="0"
+          y2="-19"
+          gradientTransform="skewX(-21)"
+        >
+          {[0, 0.09, 0.131, 0.148, 0.184, 0.45, 0.57, 0.62, 0.643, 0.67, 0.77, 0.782, 0.801, 1].map(
+            (offset, i) => (
+              <stop
+                key={i}
+                offset={offset}
+                stopColor="#f6fff4"
+                stopOpacity={[0, 0, 0.16, 0.63, 0, 0, 0.32, 0, 0.43, 0, 0, 0.71, 0, 0][i]}
+              />
+            ),
+          )}
+        </linearGradient>
+        <g id={id + "letters"}>{outlines}</g>
       </defs>
-      {!flat && (
-        <use href={"#" + id + "letters"} transform="translate(-1 3)" fill={light ? "#99a295" : "#4a6755"} />
+      {!light && <use href={letters} fill="#b8f9e5" opacity=".36" filter={"url(#" + id + "halation)"} />}
+      {[6, 5, 4, 3, 2, 1].map((n) => (
+        <use
+          key={n}
+          href={letters}
+          transform={"translate(" + -n * 0.41 + " " + n + ")"}
+          fill={light ? "#97a78b" : n === 6 ? "#5a7774" : "#213937"}
+        />
+      ))}
+      {!light && (
+        <>
+          <use href={letters} fill="#fd7161" transform="translate(1.55 .4)" opacity=".76" />
+          <use href={letters} fill="#65ffe6" transform="translate(-1.42 -.3)" opacity=".8" />
+        </>
       )}
       <use
-        href={"#" + id + "letters"}
-        fill={flat ? "currentColor" : "url(#" + id + ")"}
-        stroke={flat ? "none" : light ? "#263e31" : "#eff8eb"}
-        strokeWidth="1.05"
+        href={letters}
+        fill={"url(#" + id + ")"}
+        stroke={light ? "#24372d" : "#faffee"}
+        strokeWidth="1.25"
+        strokeLinejoin="round"
       />
+      {!light && (
+        <>
+          <use href={letters} fill={"url(#" + id + "shine)"} />
+          <use href={letters} fill={"url(#" + id + "raster)"} opacity=".65" />
+          <Glint id={id} x={184} y={32} size={0.7} />
+          <Glint id={id} x={587} y={1.5} size={1.26} />
+        </>
+      )}
     </g>
   );
 }
@@ -143,17 +316,18 @@ export function StationID({
   light = false,
   poster = false,
   mark = false,
+  phase = 0,
 }: {
   light?: boolean;
   poster?: boolean;
   mark?: boolean;
+  phase?: number;
 }) {
-  const key = "screen" + useId().replace(/[^a-zA-Z0-9]/g, "");
-  const paper = light ? "#f3f1dc" : "#000";
+  const id = "plate" + useId().replace(/[^a-zA-Z0-9]/g, "");
   if (mark)
     return (
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" role="img" aria-label="HomeTower">
-        <Dial light={light} />
+        <Dial light={light} phase={phase} />
       </svg>
     );
   return (
@@ -164,32 +338,38 @@ export function StationID({
       role="img"
       aria-label="HomeTower — Home Network Systems"
     >
-      <defs>
-        <pattern id={key} patternUnits="userSpaceOnUse" width="4" height="4">
-          <rect y="3" width="4" height="1" fill="#000" opacity={light ? ".05" : ".21"} />
-        </pattern>
-      </defs>
-      {poster && <rect width="800" height="1000" fill={paper} />}
-      <g transform={poster ? "translate(70 252) scale(.916667)" : "translate(0 0)"}>
-        <g transform="translate(96 -4) scale(1.65)">
-          <Dial light={light} />
+      {poster && <rect width="800" height="1000" fill={light ? "#f3f1dc" : "#000"} />}
+      <g transform={poster ? "translate(57 243) scale(.953)" : "translate(0 0)"}>
+        {!light && (
+          <>
+            <defs>
+              <radialGradient id={id + "field"}>
+                <stop stopColor="#094629" stopOpacity=".6" />
+                <stop offset=".64" stopColor="#042611" stopOpacity=".37" />
+                <stop offset="1" stopColor="#021a0b" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <ellipse cx="360" cy="184" rx="344" ry="178" fill={"url(#" + id + "field)"} />
+          </>
+        )}
+        <g transform="translate(91 -3) scale(1.68)">
+          <Dial light={light} phase={phase} />
         </g>
         <g transform="translate(17 383) scale(.99)">
           <Alloy light={light} />
         </g>
         <text
           x="364"
-          y="494"
+          y="495"
           textAnchor="middle"
           fontFamily="Arial,Helvetica,sans-serif"
-          fontSize="18"
+          fontSize="19"
           fontWeight="700"
-          letterSpacing="6.5"
+          letterSpacing="7"
           fill={light ? "#15432b" : "#d4e2d3"}
         >
           HOME NETWORK SYSTEMS
         </text>
-        <rect width="720" height="520" fill={"url(#" + key + ")"} />
       </g>
     </svg>
   );
