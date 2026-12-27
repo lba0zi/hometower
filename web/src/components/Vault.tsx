@@ -440,7 +440,7 @@ export default function Vault({
             {panelMode === "instructions" && instructions !== null && (
               clients.some(c => c.id === panelClient && c.paused)
                 ? <p className="hint">{t("mcp.paused")}</p>
-                : <MCPConfig info={instructions} />
+                : <MCPConfig key={panelClient} info={instructions} />
             )}
             {panelMode === "selfcheck" && selfCheck !== null && (
               <>

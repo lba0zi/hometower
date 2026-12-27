@@ -250,8 +250,9 @@ approval after a previous one is consumed, expired, denied or canceled:
    old connection and copy again. A new identity needs fresh grants.
 
    For a second agent use **Set up another agent manually** to keep permissions
-   separate. Store its one-time token in a file only you can read, then replace
-   the template path with that file’s absolute path. Never paste a token into
+   separate. Store its one-time token in a file only you can read, then enter the absolute
+   file path in MCP instructions or replace the placeholder in the template.
+   The optional field stays in the browser and never reads the file. Never paste a token into
    chat, a config or the command line.
 2. **Grant actions** for that client on one device, under *Per client, per
    device grants*. A device without a grant is invisible to the client.

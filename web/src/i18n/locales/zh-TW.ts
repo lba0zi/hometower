@@ -525,6 +525,8 @@ export const zhTW: Record<MessageKey, string> = {
   "mcp.template": "MCP 設定範本",
   "mcp.copyTemplate": "複製範本",
   "mcp.file": "將權杖儲存至只有你能讀取的檔案，並將範例路徑改為該檔案的絕對路徑。請勿將權杖貼至聊天或設定中。",
+  "mcp.path": "權杖檔案路徑（選填，僅在本頁使用）",
+  "mcp.pathError": "請填寫完整檔案路徑，請勿貼上權杖。",
   "mcp.command": "命令列範例",
   "mcp.paused": "連線已暫停，請先在下方恢復。",
   "mcp.grant": "請在裝置授權中選擇裝置及操作。",

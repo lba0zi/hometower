@@ -1276,4 +1276,23 @@ test("MCP copy is opt-in, copies only JSON, and keeps a manual fallback when cli
   denied=false;
   await act(async()=>document.querySelector(".mcp-config button").click());
   assert.deepEqual(writes,[JSON.stringify(config),JSON.stringify(config)]);
+
+  const tokenFile = "/path/to/hometower-token";
+  const template = {mcpServers:{hometower:{command:"hometower-mcp",args:["--token-file",tokenFile]}}};
+  await act(()=>root.render(zh(createElement(MCPConfig,{info:{...info,
+    tokenFile,defaultConnection:false,configText:JSON.stringify(template)
+  }}))));
+  const pathInput = document.querySelector(".mcp-config input");
+  const input = async (path) => act(async () => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,"value").set.call(pathInput,path);
+    pathInput.dispatchEvent(new dom.window.Event("input",{bubbles:true}));
+  });
+  await input("not-a-file");
+  assert.equal(document.querySelector(".mcp-config button"),null);
+  for (const file of ['/folder with spaces/test"$&', "C:\\local folder\\agent.txt"]) {
+    await input(file);
+    await act(async()=>document.querySelector(".mcp-config button").click());
+    assert.deepEqual(JSON.parse(writes.at(-1)).mcpServers.hometower.args,["--token-file",file]);
+  }
+  assert.equal(request.mock.callCount(),2,"manual paths stay in the browser");
 });

@@ -312,14 +312,14 @@ func clientInstructions(client domain.Client, base string) map[string]any {
 	if managed {
 		tokenFile = ""
 		args = []string{"--mode", "local", "--server", base, "--keyring-client", client.ID}
-		if runtime.GOOS == "windows" {
-			command += ".exe"
-		}
-		if exe, err := os.Executable(); err == nil {
-			path := filepath.Join(filepath.Dir(exe), command)
-			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
-				command = path
-			}
+	}
+	if runtime.GOOS == "windows" {
+		command += ".exe"
+	}
+	if exe, err := os.Executable(); err == nil {
+		path := filepath.Join(filepath.Dir(exe), command)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			command = path
 		}
 	}
 	config := map[string]any{

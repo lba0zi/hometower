@@ -525,6 +525,8 @@ export const ko: Record<MessageKey, string> = {
   "mcp.template": "MCP 설정 템플릿",
   "mcp.copyTemplate": "템플릿 복사",
   "mcp.file": "본인만 읽을 수 있는 파일에 토큰을 저장하고 예시 경로를 절대 경로로 바꾸세요. 채팅이나 설정에 토큰을 붙여넣지 마세요.",
+  "mcp.path": "토큰 파일 경로 (선택, 이 페이지에서만 사용)",
+  "mcp.pathError": "토큰을 붙여넣지 말고 파일의 절대 경로를 입력하세요.",
   "mcp.command": "명령줄 예시",
   "mcp.paused": "일시 중지됨. 아래에서 연결을 재개하세요.",
   "mcp.grant": "기기 권한에서 기기와 작업을 선택하세요.",

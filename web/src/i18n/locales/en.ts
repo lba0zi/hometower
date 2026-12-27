@@ -526,6 +526,8 @@ export const en = {
   "mcp.template": "MCP configuration template",
   "mcp.copyTemplate": "Copy template",
   "mcp.file": "Save the token in a file only you can read. Replace the example path with its absolute path. Never paste the token into chat or config.",
+  "mcp.path": "Token file path (optional, local only)",
+  "mcp.pathError": "Enter an absolute file path, never the token.",
   "mcp.command": "Command-line example",
   "mcp.paused": "This connection is paused. Resume it below first.",
   "mcp.grant": "Choose devices and actions under device grants.",

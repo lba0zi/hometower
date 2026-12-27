@@ -525,6 +525,8 @@ export const de: Record<MessageKey, string> = {
   "mcp.template": "MCP-Vorlage",
   "mcp.copyTemplate": "Vorlage kopieren",
   "mcp.file": "Token in einer nur für dich lesbaren Datei speichern. Beispielpfad durch den absoluten Pfad ersetzen. Token nie in Chat oder Konfiguration einfügen.",
+  "mcp.path": "Pfad zur Token-Datei (optional, nur lokal)",
+  "mcp.pathError": "Gib den absoluten Dateipfad ein. Füge kein Token ein.",
   "mcp.command": "Beispiel für die Befehlszeile",
   "mcp.paused": "Pausiert. Setze die Verbindung unten fort.",
   "mcp.grant": "Wähle Geräte und Aktionen unter Gerätefreigaben.",

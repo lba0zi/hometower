@@ -23,18 +23,35 @@ export function managementError(t: Translate, error: unknown) {
 export function MCPConfig({ info }: { info: ClientInstructions }) {
   const t = useT();
   const automatic = info.defaultConnection === true;
+  // Only the browser needs this path. Do not read the file, persist the field
+  // or send it to the server. Serialize it as a JSON value, not a shell string.
+  const [path, setPath] = useState("");
+  const file = path.trim();
+  const invalid = !automatic && file !== "" && !/^(?:\/|[a-z]:[\\/])[^\r\n]+$/i.test(file);
+  const filled = !automatic && file !== "" && !invalid && !!info.tokenFile;
+  const configText = filled
+    ? info.configText.replace(JSON.stringify(info.tokenFile), () => JSON.stringify(file))
+    : info.configText;
   return (
     <div className="mcp-config">
       <div className="section-head">
-        <strong>{automatic ? t("mcp.config") : t("mcp.template")}</strong>
-        {info.clientState === "active" && (
-          <CopyButton key={info.configText} value={info.configText} label={automatic ? t("mcp.copy") : t("mcp.copyTemplate")} />
+        <strong>{automatic || filled ? t("mcp.config") : t("mcp.template")}</strong>
+        {info.clientState === "active" && !invalid && (
+          <CopyButton key={configText} value={configText} label={automatic || filled ? t("mcp.copy") : t("mcp.copyTemplate")} />
         )}
       </div>
       <p className="hint">{automatic ? t("mcp.storage") : t("mcp.file")}</p>
-      <pre className="code" tabIndex={0} dir="ltr">{info.configText}</pre>
+      {!automatic && (
+        <label className="field">
+          <span>{t("mcp.path")}</span>
+          <input className="input" dir="ltr" spellCheck={false} autoComplete="off" value={path}
+            placeholder={info.tokenFile} aria-invalid={invalid} onChange={event => setPath(event.target.value)} />
+          {invalid && <span role="alert">{t("mcp.pathError")}</span>}
+        </label>
+      )}
+      <pre className="code" tabIndex={0} dir="ltr">{configText}</pre>
       <p>{t("mcp.next")}</p>
-      {!automatic && info.command && (
+      {!automatic && !file && info.command && (
         <details>
           <summary>{t("mcp.command")}</summary>
           <pre className="code" dir="ltr">{info.command}</pre>

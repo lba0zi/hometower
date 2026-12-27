@@ -525,6 +525,8 @@ export const es: Record<MessageKey, string> = {
   "mcp.template": "Plantilla de configuración MCP",
   "mcp.copyTemplate": "Copiar plantilla",
   "mcp.file": "Guarda el token en un archivo que solo tú puedas leer y sustituye la ruta de ejemplo por su ruta absoluta. No pegues el token en el chat ni en la configuración.",
+  "mcp.path": "Ruta del archivo de token (opcional, solo local)",
+  "mcp.pathError": "Introduce una ruta absoluta. No pegues el token.",
   "mcp.command": "Ejemplo de línea de comandos",
   "mcp.paused": "En pausa. Reanuda la conexión abajo.",
   "mcp.grant": "Elige dispositivos y acciones en los permisos.",

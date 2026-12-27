@@ -525,6 +525,8 @@ export const fr: Record<MessageKey, string> = {
   "mcp.template": "Modèle de configuration MCP",
   "mcp.copyTemplate": "Copier le modèle",
   "mcp.file": "Enregistrez le jeton dans un fichier lisible uniquement par vous et remplacez le chemin par son chemin absolu. Ne collez jamais le jeton dans une conversation ou la configuration.",
+  "mcp.path": "Chemin du fichier de jeton (facultatif, local uniquement)",
+  "mcp.pathError": "Indiquez un chemin absolu. Ne collez pas le jeton.",
   "mcp.command": "Exemple en ligne de commande",
   "mcp.paused": "En pause. Réactivez la connexion ci-dessous.",
   "mcp.grant": "Choisissez les appareils et les actions dans les autorisations.",

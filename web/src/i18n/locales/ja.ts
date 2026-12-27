@@ -525,6 +525,8 @@ export const ja: Record<MessageKey, string> = {
   "mcp.template": "MCP 設定テンプレート",
   "mcp.copyTemplate": "テンプレートをコピー",
   "mcp.file": "トークンは自分だけが読めるファイルに保存し、例のパスを絶対パスに置き換えてください。チャットや設定にトークンを貼り付けないでください。",
+  "mcp.path": "トークンファイルのパス（任意、このページのみ）",
+  "mcp.pathError": "トークンを貼り付けず、ファイルの絶対パスを入力してください。",
   "mcp.command": "コマンドラインの例",
   "mcp.paused": "一時停止中です。下で再開してください。",
   "mcp.grant": "デバイス権限で対象と操作を選択してください。",

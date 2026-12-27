@@ -525,6 +525,8 @@ export const ptBR: Record<MessageKey, string> = {
   "mcp.template": "Modelo de configuração MCP",
   "mcp.copyTemplate": "Copiar modelo",
   "mcp.file": "Guarde o token em um arquivo que só você possa ler e substitua o caminho de exemplo pelo caminho absoluto. Nunca cole o token no chat nem na configuração.",
+  "mcp.path": "Caminho do arquivo de token (opcional, apenas local)",
+  "mcp.pathError": "Informe o caminho absoluto. Não cole o token.",
   "mcp.command": "Exemplo de linha de comando",
   "mcp.paused": "Em pausa. Retome a conexão abaixo.",
   "mcp.grant": "Escolha dispositivos e ações nas permissões.",
