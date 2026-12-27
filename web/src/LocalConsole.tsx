@@ -56,7 +56,7 @@ import {
   updateLocalDeviceMetadata,
   verifyLocalDevice,
 } from "./api";
-import ApprovalCards from "./components/ApprovalCards";
+import ApprovalCards, { needsDecision } from "./components/ApprovalCards";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceDetail from "./components/DeviceDetail";
 import Discovery from "./components/Discovery";
@@ -120,7 +120,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [proposals, setProposals] = useState<OnboardingProposal[]>([]);
   const [files, setFiles] = useState<RegisteredFile[]>([]);
-  const [wizard, setWizard] = useState<Wizard | null>(null);
+  const [wizard, updateWizard] = useState<Wizard | null>(null);
+  const wizardIdRef = useRef("");
+  const setWizard = useCallback((guide: Wizard | null) => {
+    wizardIdRef.current = guide?.deviceId ?? "";
+    updateWizard(guide);
+  }, []);
   const [detail, setDetail] = useState<DeviceDetailData | null>(null);
   const wizardRequest = useRef(0);
   const detailIdRef = useRef<string>("");
@@ -241,10 +246,23 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         setFiles(nextFiles);
         setLastSync(formatClock(new Date().toISOString(), lang));
         const id = detailIdRef.current;
+        const guideId = wizardIdRef.current;
+        const request = wizardRequest.current;
+        let guide: Wizard | undefined;
         if (id !== "") {
           const next = await fetchLocalDeviceDetail(id);
           if (seq !== refreshSeq.current) return false;
           if (detailIdRef.current === id) setDetail(next);
+          if (next.wizard?.deviceId === guideId) guide = next.wizard;
+        }
+        // Poll the server's confirmation, including changes from another console.
+        // A late response cannot reopen a dismissed guide or switch devices.
+        if (guideId) {
+          guide ??= await fetchWizard(guideId);
+          if (seq !== refreshSeq.current) return false;
+          if (wizardIdRef.current === guideId && wizardRequest.current === request && guide.deviceId === guideId) {
+            updateWizard(guide);
+          }
         }
         setSyncError("");
         return true;
@@ -494,7 +512,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
   };
-  const awaitingDecision = approvals.filter((item) => item.decision === "pending").length;
+  const awaitingDecision = approvals.filter(needsDecision).length;
   const navigation = { tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
   useEffect(() => {
     if (actionError || stopError)
@@ -512,6 +530,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       await refresh();
     } catch (cause) {
       setStopError(cause instanceof Error ? cause.message : t("app.bootError"));
+      // The backend can engage the stop even when cancellation cleanup fails.
+      await refresh();
     } finally {
       setStopping(false);
     }
@@ -548,7 +568,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           {stopError}
         </div>
       )}
-      {stop && (
+      {stop && tab !== "safety" && (
         <div className="notice stop" role="alert">
           {t("stop.desc.engaged")}
           <button className="btn btn-sm" onClick={() => navigate("safety")}>
@@ -648,6 +668,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   void guard(async () => {
                     await act(async () => {
                       const response = await setLocalEmergencyStop(false);
+                      setStatus((current) => current && { ...current, emergencyStop: response.emergencyStop });
+                      setStopError("");
                       pushReceipt(response.result);
                     });
                   })

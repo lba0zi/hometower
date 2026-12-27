@@ -1,7 +1,7 @@
+import { CodeLabel, Identifiers, labelFor } from "./CodeLabel";
 import { useState } from "react";
 import type { AgentClient, DeviceDetail as DeviceDetailData, OnboardDevice } from "../types";
 import { osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
-import type { MessageKey } from "../i18n";
 import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
 
@@ -22,23 +22,6 @@ interface DeviceDetailProps {
   onDeclareRemoval: (id: string, note: string) => Promise<void>;
   onRevokeGrant: (clientId: string, deviceId: string) => Promise<void>;
   onOpenVault: () => void;
-}
-
-function credentialKey(status: string | undefined): MessageKey {
-  switch (status) {
-    case "stored":
-      return "detail.credential.stored";
-    case "missing":
-      return "detail.credential.missing";
-    case "revoked":
-      return "detail.credential.revoked";
-    case "keyring_locked":
-      return "detail.credential.keyring_locked";
-    case "keyring_unavailable":
-      return "detail.credential.keyring_unavailable";
-    default:
-      return "detail.credential.none";
-  }
 }
 
 function credentialTone(status: string | undefined): string {
@@ -144,10 +127,10 @@ export default function DeviceDetail({
                 : "chip warn"
           }
         >
-          {t(`dev.adoption.${device.adoption}`)}
+          {labelFor(t, "adoption", device.adoption)}
         </span>
         <span className={credentialTone(detail.credentialStatus)}>
-          {t("detail.credential")}: {t(credentialKey(detail.credentialStatus))}
+          {t("detail.credential")}: {labelFor(t, "credential", detail.credentialStatus)}
         </span>
         <span className="chip os">
           {osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
@@ -241,7 +224,7 @@ export default function DeviceDetail({
           <span className="notice-dot" />
           <div className="notice-body">
             <span className="notice-title">
-              {t("detail.failure")} · {device.lastFailure.code}
+              {t("detail.failure")} · <CodeLabel kind="result" raw={device.lastFailure.code} />
             </span>
             <span>{device.lastFailure.message}</span>
             <span className="hint">
@@ -278,7 +261,7 @@ export default function DeviceDetail({
           <p className="block-title">{t("detail.credential")}</p>
           <dl className="kv">
             <dt>{t("detail.credential")}</dt>
-            <dd>{t(credentialKey(detail.credentialStatus))}</dd>
+            <dd>{labelFor(t, "credential", detail.credentialStatus)}</dd>
             {device.hostKeyFingerprint && (
               <>
                 <dt>{t("wiz.hostKey")}</dt>
@@ -402,11 +385,7 @@ export default function DeviceDetail({
         <div className="section-head">
           <div>
             <p className="block-title">{t("detail.authorization")}</p>
-            <p className="hint">
-              {detail.authorizationState === "authorized"
-                ? t("detail.authorization.authorized")
-                : t("detail.authorization.none")}
-            </p>
+            <p className="hint">{labelFor(t, "authorization", detail.authorizationState)}</p>
           </div>
           <button type="button" className="btn btn-sm" onClick={onOpenVault}>
             {t("detail.authorization.manage")}
@@ -417,7 +396,11 @@ export default function DeviceDetail({
             {detail.grants.map((grant) => (
               <li className="detail-list-item" key={grant.clientId}>
                 <span>{clientLabel(grant.clientId)}</span>
-                <span className="mono">{grant.actions.join(", ")}</span>
+                <span className="chip-row">
+                  {grant.actions.map((action) => (
+                    <CodeLabel raw={action} key={action} />
+                  ))}
+                </span>
                 <span className={grant.revoked ? "chip stop" : "chip ok"}>
                   {grant.revoked ? t("vault.revoked") : t("vault.active")}
                 </span>
@@ -449,11 +432,12 @@ export default function DeviceDetail({
             {detail.events.map((event) => (
               <li className="detail-list-item" key={event.id}>
                 <span>{formatStamp(event.time, lang)}</span>
-                <span className="mono">{event.action}</span>
+                <span>{labelFor(t, "action", event.action)}</span>
                 <span className={event.decision === "denied" || event.decision === "blocked" ? "chip stop" : "chip"}>
-                  {event.decision}
+                  {labelFor(t, "decision", event.decision)}
                 </span>
-                <span className="mono">{event.resultCode}</span>
+                <span>{labelFor(t, "result", event.resultCode)}</span>
+                <Identifiers values={[event.action, event.decision, event.resultCode]} />
                 {event.requestId !== undefined && event.requestId !== "" && (
                   <span className="hint mono">{event.requestId}</span>
                 )}

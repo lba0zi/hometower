@@ -797,7 +797,7 @@ export async function adoptLead(id: string, username: string, alias = ""): Promi
 export interface Change {
   requestId: string; fileRef: string; fileLabel: string; kind: string;
   clientCode: string; deviceCode: string; policyVersion: string;
-  createdAt: string; expiresAt: string; status: string; readBackVerified: boolean;
+  createdAt: string; expiresAt: string; status: string; resultCode?: string; readBackVerified: boolean;
   before: string; after: string; baseSha256: string; newSha256: string;
 }
 export const getChanges = () => request<{changes: Change[]}>("/api/local/changes");

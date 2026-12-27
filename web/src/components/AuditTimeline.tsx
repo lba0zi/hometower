@@ -1,3 +1,4 @@
+import { Identifiers, labelFor } from "./CodeLabel";
 import { useMemo, useState } from "react";
 import type { AuditEvent } from "../types";
 import { useLang, useT } from "../i18n";
@@ -5,7 +6,7 @@ import { formatStamp } from "../format";
 
 type Bucket = "all" | "allowed" | "pending" | "denied" | "blocked" | "failed";
 
-function bucketOf(decision: string): Exclude<Bucket, "all"> {
+function bucketOf(decision: string): Exclude<Bucket, "all"> | "other" {
   switch (decision) {
     case "auto_allowed":
     case "approved":
@@ -20,7 +21,7 @@ function bucketOf(decision: string): Exclude<Bucket, "all"> {
     case "failed":
       return "failed";
     default:
-      return "blocked";
+      return "other";
   }
 }
 
@@ -32,6 +33,8 @@ function toneOf(decision: string): string {
       return "tl-dot info";
     case "denied":
       return "tl-dot warn";
+    case "other":
+      return "tl-dot";
     default:
       return "tl-dot stop";
   }
@@ -62,6 +65,9 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
           event.action,
           event.decision,
           event.resultCode,
+          labelFor(t, "action", event.action),
+          labelFor(t, "decision", event.decision),
+          labelFor(t, "result", event.resultCode),
           event.requestId ?? "",
           event.policyVersion,
           event.note ?? "",
@@ -72,7 +78,7 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
       })
       .slice()
       .reverse();
-  }, [list, query, bucket]);
+  }, [list, query, bucket, t]);
 
   return (
     <>
@@ -113,9 +119,13 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
               </span>
               <div className="tl-main">
                 <div className="tl-head">
-                  <span className="tl-action">{event.action}</span>
-                  <span className="tag">{event.decision}</span>
-                  <span className="tag">{event.resultCode}</span>
+                  <span className="tl-action">{labelFor(t, "action", event.action)}</span>
+                  <span className="tag" title={t("ui.decision")}>
+                    {labelFor(t, "decision", event.decision)}
+                  </span>
+                  <span className="tag" title={t("ui.result")}>
+                    {labelFor(t, "result", event.resultCode)}
+                  </span>
                 </div>
                 <div className="tl-meta">
                   <span>
@@ -134,6 +144,7 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
                     </span>
                   )}
                 </div>
+                <Identifiers values={[event.action, event.decision, event.resultCode]} />
                 {event.note !== undefined && event.note !== "" && <p className="tl-note">{event.note}</p>}
               </div>
             </li>

@@ -600,3 +600,108 @@ test("registered-file changes bind reads to both the device and the file", async
     assert.equal(Boolean(panel.querySelector("textarea")),deviceId==="d1");
   }
 });
+test("localized action, audit, and file labels keep exact wire values without interpreting unknown ones", async () => {
+  const { labelFor, CodeLabel } = await vite.ssrLoadModule("/src/components/CodeLabel.tsx");
+  const { SUPPORTED_LANGS, LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  const { default: Audit } = await vite.ssrLoadModule("/src/components/AuditTimeline.tsx");
+  for (const { code } of SUPPORTED_LANGS) {
+    await ensureCatalog(code);
+    const t = (key) => translate(code, key);
+    for (const [kind, value] of [
+      ["change", "pending_approval"],
+      ["decision", "auto_allowed"],
+      ["action", "service_health"],
+      ["result", "ok"],
+      ["result", "denied_device_paused"],
+    ]) {
+      assert.notEqual(labelFor(t, kind, value), value);
+    }
+    for (const raw of ["constructor", "__proto__", "approved", "<i>new</i>"]) {
+      assert.equal(labelFor(t, "result", raw), raw);
+    }
+  }
+  const event = { id: "a", action: "service_health", decision: "auto_allowed", resultCode: "ok", durationMs: 1 };
+  const view = JSDOM.fragment(
+    renderToStaticMarkup(
+      createElement(LangContext.Provider, { value: "zh-CN" }, createElement(Audit, { events: [event] })),
+    ),
+  );
+  assert.equal(view.querySelector(".tl-action").textContent, translate("zh-CN", "code.service_health"));
+  assert.deepEqual(
+    [...view.querySelectorAll(".identifiers code")].map((node) => node.textContent),
+    ["service_health", "auto_allowed", "ok"],
+  );
+  const future = JSDOM.fragment(renderToStaticMarkup(createElement(CodeLabel, { raw: "<i>new</i>" })));
+  assert.equal(future.textContent, "<i>new</i>");
+  assert.equal(future.querySelector("i"), null);
+});
+
+test("approved but unused requests remain readable and do not invite a second decision", async () => {
+  const { default: Approvals, needsDecision } = await vite.ssrLoadModule("/src/components/ApprovalCards.tsx");
+  const request = {
+    requestId: "request-9",
+    action: "service_health",
+    decision: "approved",
+    singleUse: true,
+    normalizedArgs: '{"service":"archive-sync"}',
+  };
+  const approvals = [request, { ...request, requestId: "request-10", decision: "pending" }];
+  assert.equal(approvals.filter(needsDecision).length, 1);
+  const view = JSDOM.fragment(
+    renderToStaticMarkup(createElement(Approvals, { approvals: [request], busy: false, onDecide: assert.fail })),
+  );
+  assert.equal(view.querySelectorAll("button").length, 0);
+  assert.equal(view.querySelector(".code-label code").textContent, request.action);
+  assert.equal(view.querySelector(".args").textContent, request.normalizedArgs);
+  assert.ok(view.textContent.includes(translate("en", "appr.approvedWaiting")));
+});
+
+test("a viewed wizard step never grants access or verifies a connection", async () => {
+  const { default: Guide } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  function render(authorizationState, connectionVerified, status) {
+    const wizard = {
+      currentStep: "connection_verified",
+      authorizationState,
+      connectionVerified,
+      hostKeyFingerprint: "synthetic",
+      steps: [
+        { key: "connection_verified", status },
+        { key: "authorization", status },
+      ],
+    };
+    return JSDOM.fragment(renderToStaticMarkup(createElement(Guide, { wizard, onVerify: assert.fail })));
+  }
+  const granted = render("authorized", true, "pending");
+  assert.equal(granted.querySelectorAll(".step.done").length, 2);
+  assert.equal(granted.querySelector(".step[aria-pressed=true]").classList.contains("done"), true);
+  assert.equal(granted.querySelector("[aria-current]"), null);
+  assert.equal(granted.querySelector(".fold button").textContent, translate("en", "detail.retest"));
+  for (const state of ["none", undefined, "awaiting_review"]) {
+    const pending = render(state, false, "done");
+    assert.equal(pending.querySelectorAll(".step.done").length, 0);
+    assert.ok(pending.querySelector(".fold").textContent.includes(translate("en", "wiz.unverified")));
+    assert.equal(pending.querySelector(".fold button").textContent, translate("en", "ld.verify"));
+    assert.equal(pending.textContent.includes(translate("en", "detail.authorization.authorized")), false);
+  }
+  assert.equal(render("authorized", false, "blocked").querySelectorAll(".step.stop").length, 2);
+});
+
+test("the emergency control exposes only the applicable action", async () => {
+  const { EmergencyCard } = await vite.ssrLoadModule("/src/components/HeroCards.tsx");
+  for (const engaged of [true, false]) {
+    const view = JSDOM.fragment(
+      renderToStaticMarkup(
+        createElement(EmergencyCard, { engaged, busy: false, onEngage: assert.fail, onRelease: assert.fail }),
+      ),
+    );
+    assert.equal(view.querySelectorAll("button").length, 1);
+    assert.equal(
+      view.querySelector("button").textContent.trim(),
+      translate("en", engaged ? "stop.release" : "stop.engage"),
+    );
+    assert.equal(
+      view.querySelector(".stop-title").textContent,
+      translate("en", engaged ? "stop.engaged" : "stop.released"),
+    );
+  }
+});

@@ -1,3 +1,4 @@
+import { CodeLabel } from "./CodeLabel";
 import { Changes } from "./Changes";
 import { useRef, useState } from "react";
 import type {
@@ -448,7 +449,7 @@ export default function Vault({
                       <span className={check.ok ? "chip ok" : "chip stop"}>
                         {check.ok ? t("common.yes") : t("common.no")}
                       </span>
-                      <span className="mono">{check.name}</span>
+                      <CodeLabel kind="check" raw={check.name} />
                       <span className="hint">{check.detail}</span>
                     </li>
                   ))}
@@ -471,7 +472,7 @@ export default function Vault({
                         {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
                         {(device.operations ?? []).map((operation) => (
                           <span className={operation.available ? "chip ok" : "chip stop"} key={operation.action}>
-                            {operation.action}
+                            <CodeLabel raw={operation.action} />
                             {operation.approvalRequired ? " · approval" : ""}
                             {operation.reason !== undefined && operation.reason !== ""
                               ? ` · ${operation.reason}`
@@ -479,7 +480,11 @@ export default function Vault({
                           </span>
                         ))}
                         {(device.actions ?? []).length > 0 && (
-                          <span className="hint">{device.actions.join(", ")}</span>
+                          <span className="hint">
+                            {device.actions.map((action) => (
+                              <CodeLabel key={action} raw={action} />
+                            ))}
+                          </span>
                         )}
                         {(device.files ?? []).map((file) => (
                           <span className="chip" key={file.fileRef}>
@@ -540,7 +545,7 @@ export default function Vault({
                     checked={grantActions.includes(action)}
                     onChange={() => toggleAction(action)}
                   />
-                  {action}
+                  <CodeLabel raw={action} />
                 </label>
               ))}
             </div>
@@ -597,7 +602,7 @@ export default function Vault({
                         ) : (
                           grantActions.map((action) => (
                             <span className="tag" key={action}>
-                              {action}{" "}
+                              <CodeLabel raw={action} />
                             </span>
                           ))
                         )}
@@ -735,7 +740,12 @@ export default function Vault({
                         {file.fileRef}
                       </td>
                       <td data-label={t("files.label")}>
-                        {file.label} {file.allowChange && <span className="chip">config_update</span>}
+                        {file.label}{" "}
+                        {file.allowChange && (
+                          <span className="chip">
+                            <CodeLabel raw="config_update" />
+                          </span>
+                        )}
                       </td>
                       <td data-label={t("files.path")} className="mono">
                         {file.path ?? "-"}

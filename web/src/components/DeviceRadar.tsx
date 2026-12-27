@@ -1,3 +1,4 @@
+import { CodeLabel, labelFor } from "./CodeLabel";
 import type { Device, Grant } from "../types";
 import { useLang, useT } from "../i18n";
 import { formatBytes, formatStamp, isUnset } from "../format";
@@ -81,7 +82,7 @@ export default function DeviceRadar({ devices, busy, onRevoke }: DeviceRadarProp
                     ? t("dev.offline")
                     : t("dev.unknownReach")}
               </span>
-              <span className={adoptionTone(device.adoption)}>{t(`dev.adoption.${device.adoption}`)}</span>
+              <span className={adoptionTone(device.adoption)}>{labelFor(t, "adoption", device.adoption)}</span>
             </div>
 
             {device.remoteCleanupPending && (
@@ -136,7 +137,9 @@ export default function DeviceRadar({ devices, busy, onRevoke }: DeviceRadarProp
                   {services.map((unit) => (
                     <span className={serviceTone(unit.state)} key={unit.name}>
                       <span className="pill-name">{unit.name}</span>
-                      <span className="pill-state">{unit.state}</span>
+                      <span className="pill-state">
+                        <CodeLabel kind="service" raw={unit.state} />
+                      </span>
                       <span className="pill-flag">
                         {unit.enabled ? t("dev.service.enabled") : t("dev.service.disabled")}
                       </span>
@@ -196,7 +199,7 @@ function GrantRow({ grant, deviceId, busy, onRevoke }: GrantRowProps) {
       <span className="grant-name mono">{grant.client}</span>
       {(grant.actions ?? []).map((action) => (
         <span className="tag" key={action}>
-          {action}
+          <CodeLabel raw={action} />
         </span>
       ))}
       {grant.remoteCleanupPending && <span className="chip stop">{t("dev.grant.cleanup")}</span>}

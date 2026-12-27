@@ -1,3 +1,4 @@
+import { CodeLabel, labelFor } from "./CodeLabel";
 import type { Approval } from "../types";
 import { useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
@@ -23,17 +24,19 @@ function decisionTone(decision: Approval["decision"]): string {
   }
 }
 
+export function needsDecision(approval: Approval): boolean {
+  return approval.decision === "pending";
+}
+
 function isOpen(approval: Approval): boolean {
-  return (
-    approval.decision === "pending" || (approval.decision === "approved" && approval.consumedAt === undefined)
-  );
+  return needsDecision(approval) || (approval.decision === "approved" && approval.consumedAt === undefined);
 }
 
 export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: ApprovalCardsProps) {
   const t = useT();
   const lang = useLang();
   const list = approvals ?? [];
-  const open = list.filter(isOpen);
+  const open = list.filter(isOpen).sort((a, b) => Number(needsDecision(b)) - Number(needsDecision(a)));
   const settled = list.filter((approval) => !isOpen(approval));
 
   if (open.length === 0 && settled.length === 0) {
@@ -47,15 +50,20 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
       ) : (
         <div className="approval-grid">
           {open.map((approval) => (
-            <article className="card approval" key={approval.requestId}>
+            <article
+              className={needsDecision(approval) ? "card approval" : "card approval waiting"}
+              key={approval.requestId}
+            >
               <div className="card-head">
                 <div>
                   <p className="eyebrow">{t("appr.request")}</p>
                   <p className="approval-id">{approval.requestId}</p>
                 </div>
                 <div className="card-tools">
-                  <span className={decisionTone(approval.decision)}>
-                    {approval.decision === "approved" ? t("appr.approvedWaiting") : t(`appr.decision.${approval.decision}`)}
+                  <span className={decisionTone(approval.decision)} title={approval.decision}>
+                    {approval.decision === "approved"
+                      ? t("appr.approvedWaiting")
+                      : labelFor(t, "decision", approval.decision)}
                   </span>
                 </div>
               </div>
@@ -71,7 +79,9 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
                 </div>
                 <div className="binding-cell">
                   <span className="binding-key">{t("appr.action")}</span>
-                  <span className="binding-val">{approval.action}</span>
+                  <span className="binding-val">
+                    <CodeLabel raw={approval.action} />
+                  </span>
                 </div>
                 <div className="binding-cell">
                   <span className="binding-key">{t("appr.policy")}</span>
@@ -92,28 +102,31 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
                   {t("appr.expires")} {formatStamp(approval.expiresAt, lang)}
                 </span>
                 <span className="chip">
-                  <ShieldIcon width={12} height={12} /> {approval.singleUse ? t("appr.singleUse") : t("appr.reusable")}
+                  <ShieldIcon width={12} height={12} />{" "}
+                  {approval.singleUse ? t("appr.singleUse") : t("appr.reusable")}
                 </span>
               </div>
 
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy || approval.decision !== "pending" || !(Date.parse(approval.expiresAt) > Date.now())}
-                  onClick={() => onDecide(approval.requestId, true)}
-                >
-                  {t("appr.approve")}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={busy || approval.decision !== "pending"}
-                  onClick={() => onDecide(approval.requestId, false)}
-                >
-                  {t("appr.deny")}
-                </button>
-              </div>
+              {needsDecision(approval) && (
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={busy || !(Date.parse(approval.expiresAt) > Date.now())}
+                    onClick={() => onDecide(approval.requestId, true)}
+                  >
+                    {t("appr.approve")}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    disabled={busy}
+                    onClick={() => onDecide(approval.requestId, false)}
+                  >
+                    {t("appr.deny")}
+                  </button>
+                </div>
+              )}
             </article>
           ))}
         </div>
@@ -125,46 +138,59 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
             <h3 className="section-title">{t("appr.settled")}</h3>
           </div>
           <div className="approval-grid">
-            {settled.slice(-12).reverse().map((approval) => (
-              <article className="card approval settled" key={approval.requestId}>
-                <div className="card-head">
-                  <div>
-                    <p className="eyebrow">{t("appr.request")}</p>
-                    <p className="approval-id">{approval.requestId}</p>
+            {settled
+              .slice(-12)
+              .reverse()
+              .map((approval) => (
+                <article className="card approval settled" key={approval.requestId}>
+                  <div className="card-head">
+                    <div>
+                      <p className="eyebrow">{t("appr.request")}</p>
+                      <p className="approval-id">{approval.requestId}</p>
+                    </div>
+                    <div className="card-tools">
+                      <span className={decisionTone(approval.decision)} title={approval.decision}>
+                        {labelFor(t, "decision", approval.decision)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="card-tools">
-                    <span className={decisionTone(approval.decision)}>{t(`appr.decision.${approval.decision}`)}</span>
+                  <div className="binding">
+                    <div className="binding-cell">
+                      <span className="binding-key">{t("appr.client")}</span>
+                      <span className="binding-val mono">{approval.client}</span>
+                    </div>
+                    <div className="binding-cell">
+                      <span className="binding-key">{t("appr.device")}</span>
+                      <span className="binding-val mono">{approval.deviceId}</span>
+                    </div>
+                    <div className="binding-cell">
+                      <span className="binding-key">{t("appr.action")}</span>
+                      <span className="binding-val">
+                        <CodeLabel raw={approval.action} />
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div className="binding">
-                  <div className="binding-cell">
-                    <span className="binding-key">{t("appr.client")}</span>
-                    <span className="binding-val mono">{approval.client}</span>
+                  <p className="args">{approval.normalizedArgs}</p>
+                  <div className="chip-row">
+                    {approval.decidedAt !== undefined && (
+                      <span className="chip">
+                        {t("appr.decidedAt", { time: formatStamp(approval.decidedAt, lang) })}
+                      </span>
+                    )}
+                    {approval.consumedAt !== undefined && (
+                      <span className="chip ok">
+                        {t("appr.consumedAt", { time: formatStamp(approval.consumedAt, lang) })}
+                      </span>
+                    )}
+                    {approval.canceledAt !== undefined && (
+                      <span className="chip">
+                        {t("appr.canceledAt", { time: formatStamp(approval.canceledAt, lang) })}
+                      </span>
+                    )}
+                    <span className="chip mono">{approval.policyVersion}</span>
                   </div>
-                  <div className="binding-cell">
-                    <span className="binding-key">{t("appr.device")}</span>
-                    <span className="binding-val mono">{approval.deviceId}</span>
-                  </div>
-                  <div className="binding-cell">
-                    <span className="binding-key">{t("appr.action")}</span>
-                    <span className="binding-val">{approval.action}</span>
-                  </div>
-                </div>
-                <p className="args">{approval.normalizedArgs}</p>
-                <div className="chip-row">
-                  {approval.decidedAt !== undefined && (
-                    <span className="chip">{t("appr.decidedAt", { time: formatStamp(approval.decidedAt, lang) })}</span>
-                  )}
-                  {approval.consumedAt !== undefined && (
-                    <span className="chip ok">{t("appr.consumedAt", { time: formatStamp(approval.consumedAt, lang) })}</span>
-                  )}
-                  {approval.canceledAt !== undefined && (
-                    <span className="chip">{t("appr.canceledAt", { time: formatStamp(approval.canceledAt, lang) })}</span>
-                  )}
-                  <span className="chip mono">{approval.policyVersion}</span>
-                </div>
-              </article>
-            ))}
+                </article>
+              ))}
           </div>
         </div>
       )}

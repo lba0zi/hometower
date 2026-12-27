@@ -11,7 +11,7 @@ import {
   revokeGrant,
   setEmergencyStop,
 } from "./api";
-import ApprovalCards from "./components/ApprovalCards";
+import ApprovalCards, { needsDecision } from "./components/ApprovalCards";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceRadar from "./components/DeviceRadar";
 import { AuditCard, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
@@ -116,7 +116,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
     [refresh],
   );
 
-  const pending = useMemo(() => approvals.filter((approval) => approval.decision === "pending"), [approvals]);
+  const pending = useMemo(() => approvals.filter(needsDecision), [approvals]);
 
   const topoClients = useMemo<TopoClient[]>(() => {
     const map = new Map<string, boolean>();
@@ -168,6 +168,8 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
       await refresh();
     } catch (cause) {
       setStopError(cause instanceof Error ? cause.message : t("app.bootError"));
+      // The backend can engage the stop even when cancellation cleanup fails.
+      await refresh();
     } finally {
       setStopping(false);
     }
@@ -197,7 +199,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
           {stopError}
         </div>
       )}
-      {stop && (
+      {stop && tab !== "safety" && (
         <div className="notice stop" role="alert">
           {t("stop.desc.engaged")}
           <button className="btn btn-sm" onClick={() => navigate("safety")}>
@@ -246,7 +248,13 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                 engaged={stop}
                 busy={stopping || (stop && busy) || status === null}
                 onEngage={() => void engage()}
-                onRelease={() => void run(() => setEmergencyStop(false))}
+                onRelease={() =>
+                  void run(async () => {
+                    const engaged = await setEmergencyStop(false);
+                    setStatus((current) => current && { ...current, emergencyStop: engaged });
+                    setStopError("");
+                  })
+                }
               />
 
               <ModeCard
@@ -260,7 +268,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
               <PolicyCard
                 policyVersion={status?.policyVersion ?? ""}
                 deviceCount={status?.deviceCount ?? devices.length}
-                pendingApprovals={status?.pendingApprovals ?? pending.length}
+                pendingApprovals={pending.length}
               />
             </section>
           )}
@@ -278,7 +286,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                   keyringBlocked={keyringBlocked}
                   auditBroken={false}
                   policyVersion={status?.policyVersion ?? ""}
-                  pendingApprovals={status?.pendingApprovals ?? pending.length}
+                  pendingApprovals={pending.length}
                 />
               </Overview>
               <section className="section">

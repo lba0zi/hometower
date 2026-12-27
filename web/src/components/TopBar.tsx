@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SUPPORTED_LANGS, useT } from "../i18n";
 import type { Lang } from "../i18n";
 import BrandMark from "./BrandMark";
-import { MoonIcon, RefreshIcon, SparkIcon, StopIcon, SunIcon } from "./Icons";
+import { MoonIcon, RefreshIcon, SparkIcon, ShieldIcon, StopIcon, SunIcon } from "./Icons";
 
 export type Theme = "dark" | "light";
 
@@ -46,7 +46,7 @@ export default function TopBar({
   const t = useT();
   const [manual, setManual] = useState(false);
 
-  const [updated, setUpdated] = useState(false);
+  const [recentUpdate, setUpdated] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (scanDone) {
@@ -69,6 +69,9 @@ export default function TopBar({
       setManual(false);
     }
   };
+  // A scan may finish while emergency cancellation is in flight.
+  // Never overlap that warning with success particles.
+  const updated = recentUpdate && !stopping && !stop;
   const active = scanning || manual || (!lastSync && !error);
   const label = scanning
     ? t("ui.scan")
@@ -151,16 +154,27 @@ export default function TopBar({
       </div>
       <button
         type="button"
-        className="btn btn-danger panic"
-        title={stop ? t("stop.desc.engaged") : t("stop.desc.released")}
+        className={stop ? "btn panic stopped" : "btn btn-danger panic"}
+        title={stop ? t("ui.safety") : t("stop.desc.released")}
         disabled={stopping}
         onClick={() => {
           if (stop) return safety();
           void onStop();
         }}
       >
-        <StopIcon width={16} height={16} />
-        {stop ? t("stop.engaged") : t("stop.engage")}
+        {stop ? (
+          <>
+            <ShieldIcon width={16} height={16} />
+            {t("topo.stop.engaged")}
+            <span aria-hidden="true">↗</span>
+            <span className="sr">{t("ui.safety")}</span>
+          </>
+        ) : (
+          <>
+            <StopIcon width={16} height={16} />
+            {t("stop.engage")}
+          </>
+        )}
       </button>
     </header>
   );

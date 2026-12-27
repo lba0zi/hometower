@@ -1,5 +1,6 @@
+import { CodeLabel, labelFor } from "./CodeLabel";
 import { useEffect, useState } from "react";
-import type { VerifyResult, Wizard } from "../types";
+import type { VerifyResult, Wizard, WizardStep } from "../types";
 import { osFamilyLabel, protocolLabel, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { CopyButton } from "./CopyButton";
@@ -26,7 +27,7 @@ function stepLabel(key: string): MessageKey {
     case "authorization":
       return "wiz.step.authorization";
     default:
-      return "ld.stage.register";
+      return "common.unknown";
   }
 }
 
@@ -56,6 +57,17 @@ function statusLabelKey(status: string): MessageKey {
   }
 }
 
+// The step cursor describes workflow progress, not permission or connection state.
+// Only a server confirmation can mark the last two steps as successful.
+function displayStep(wizard: Wizard, step: WizardStep): WizardStep {
+  if (step.status === "blocked") return step;
+  if (step.key !== "authorization" && step.key !== "connection_verified") return step;
+  const confirmed =
+    step.key === "authorization" ? wizard.authorizationState === "authorized" : wizard.connectionVerified === true;
+  const status = confirmed ? "done" : step.status === "done" ? "pending" : step.status;
+  return status === step.status ? step : { key: step.key, status };
+}
+
 interface TakeoverWizardProps {
   wizard: Wizard;
   onClose: () => void;
@@ -80,14 +92,15 @@ export default function TakeoverWizard({
   onInstallKey,
 }: TakeoverWizardProps) {
   const t = useT();
-  const steps = wizard.steps?.length
-    ? wizard.steps
-    : FALLBACK_STEPS.map((key) => ({ key, status: "pending", detail: "" }));
-  const [selection, select] = useState(() =>
-    Math.max(
-      0,
-      steps.findIndex((step) => step.status === "current"),
-    ),
+  const steps = (wizard.steps?.length ? wizard.steps : FALLBACK_STEPS.map((key) => ({ key, status: "pending" }))).map(
+    (step) => displayStep(wizard, step),
+  );
+  const [viewing, select] = useState(
+    () => wizard.currentStep || steps.find((step) => step.status === "current")?.key || steps[0]?.key,
+  );
+  const selection = Math.max(
+    0,
+    steps.findIndex((step) => step.key === viewing),
   );
   const [back, setBack] = useState(false);
   const current = steps[selection];
@@ -95,11 +108,13 @@ export default function TakeoverWizard({
     ssh_reachable: wizard.username + "@" + wizard.address + ":" + wizard.port,
     fingerprint_verified: t("wiz.probeHint"),
     account_key: wizard.keyComment || t("wiz.setup"),
-    connection_verified: wizard.verifySteps?.join(" · ") || t("ld.verify"),
-    authorization:
-      wizard.authorizationState === "authorized"
-        ? t("detail.authorization.authorized")
-        : t("detail.authorization.none"),
+    connection_verified:
+      wizard.connectionVerified === true
+        ? t("wiz.verified")
+        : wizard.connectionVerified === false
+          ? t("wiz.unverified")
+          : t("common.unknown"),
+    authorization: labelFor(t, "authorization", wizard.authorizationState),
   };
   const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
   const [mode, setMode] = useState<"manual" | "password">("manual");
@@ -142,8 +157,9 @@ export default function TakeoverWizard({
     setInstalled(false);
     setInstallError("");
     try {
-      await onInstallKey(wizard.deviceId, oneTimePassword);
-      setInstalled(true);
+      const result = await onInstallKey(wizard.deviceId, oneTimePassword);
+      if (result.online === true) setInstalled(true);
+      else setInstallError(result.message || t("ld.verify.offline"));
     } catch (cause) {
       setInstallError(cause instanceof Error && cause.message !== "" ? cause.message : t("wiz.password.error"));
     } finally {
@@ -174,35 +190,51 @@ export default function TakeoverWizard({
               type="button"
               className={statusClass(step.status)}
               aria-pressed={selection === index}
+              aria-current={step.status !== "done" && wizard.currentStep === step.key ? "step" : undefined}
               onClick={() => {
                 setBack(index < selection);
-                select(index);
+                select(step.key);
               }}
             >
               <span className="step-num">{index + 1}</span> {t(stepLabel(step.key))}
-              <span className="step-status">{t(statusLabelKey(step.status))}</span>
-              {step.detail !== undefined && step.detail !== "" && <span className="step-detail">{step.detail}</span>}
+              <span className="step-status">
+                {step.status === "done" && step.key === "authorization"
+                  ? t("wiz.authorizedState")
+                  : t(statusLabelKey(step.status))}
+              </span>
             </button>
           </li>
         ))}
       </ol>
       <section className={back ? "fold back" : "fold"} key={selection} aria-live="polite">
+        <span className="chip brand">
+          {t("wiz.viewing")} · {selection + 1}
+        </span>
         <strong>{t(stepLabel(current?.key ?? ""))}</strong>
-        <span>{info[current?.key as keyof typeof info] ?? current?.detail}</span>
+        <span>
+          {current && Object.hasOwn(info, current.key) ? info[current.key as keyof typeof info] : current?.key}
+        </span>
         {current?.key === "connection_verified" && onVerify && wizard.hostKeyFingerprint && (
           <button type="button" className="btn btn-sm" disabled={busy || installing} onClick={() => void onVerify()}>
-            {t("ld.verify")}
+            {wizard.connectionVerified ? t("detail.retest") : t("ld.verify")}
           </button>
         )}
-        {feedback && (
+        {current?.key === "connection_verified" && feedback && (
           <span role="status">
-            {feedback.online ? t("ld.verify.online") : t("ld.verify.offline")} {feedback.message}
+            {t("wiz.testResult")} · {feedback.online ? t("ld.verify.online") : t("ld.verify.offline")}{" "}
+            {feedback.message}
           </span>
         )}
         {current?.key === "authorization" && (
           <button className="btn btn-sm" onClick={onVault}>
             {t("vault.title")} →
           </button>
+        )}
+        {current?.detail && (
+          <details className="step-info">
+            <summary>{t("wiz.details")}</summary>
+            <p>{current.detail}</p>
+          </details>
         )}
       </section>
 
@@ -213,7 +245,7 @@ export default function TakeoverWizard({
           <span className="notice-dot" />
           <div className="notice-body">
             <span className="notice-title">
-              {t("wiz.failure")} · {wizard.failure.code}
+              {t("wiz.failure")} · <CodeLabel raw={wizard.failure.code} kind="result" />
             </span>
             <span>{wizard.failure.message}</span>
             <span className="hint">
@@ -232,12 +264,12 @@ export default function TakeoverWizard({
             </span>
           ))}
         </dd>
-        <dt>{t("detail.authorization")}</dt>
-        <dd>
-          {wizard.authorizationState === "authorized"
-            ? t("detail.authorization.authorized")
-            : t("detail.authorization.none")}
-        </dd>
+        {current?.key !== "authorization" && (
+          <>
+            <dt>{t("detail.authorization")}</dt>
+            <dd>{info.authorization}</dd>
+          </>
+        )}
       </dl>
 
       <div className="wizard">

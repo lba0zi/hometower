@@ -1,3 +1,4 @@
+import { Identifiers, labelFor } from "./CodeLabel";
 import { useState, useRef } from "react";
 import { getChanges, submitChange, decideChange } from "../api";
 import type { Change } from "../api";
@@ -127,8 +128,21 @@ export function Changes({
         return (
           <section className="wizard-block" key={c.requestId}>
             <p className="block-title">
-              {c.fileLabel} · {c.kind === "restore" ? t("change.restore") : t("change.title")} ·{" "}
-              <span className="chip">{c.status}</span>
+              {c.fileLabel} ·{" "}
+              {c.kind === "restore"
+                ? t("code.config_restore")
+                : c.kind === "update"
+                  ? t("code.config_update")
+                  : c.kind}{" "}
+              ·{" "}
+              <span className={c.status === "pending_approval" ? "chip warn" : "chip"}>
+                {labelFor(t, "change", c.status)}
+              </span>
+              {c.resultCode && (
+                <span className="hint">
+                  {t("ui.result")} · {labelFor(t, "result", c.resultCode)}
+                </span>
+              )}
             </p>
             <p>
               {t("appr.device")} {c.deviceCode} · {t("appr.client")} {c.clientCode} · {c.fileRef}
@@ -137,6 +151,7 @@ export function Changes({
               {c.requestId} · {t("appr.policy")} {c.policyVersion} · {t("appr.expires")}{" "}
               {formatStamp(c.expiresAt, lang)}
             </p>
+            <Identifiers values={[c.kind, c.status, c.resultCode]} />
             {c.status === "pending_approval" && (
               <>
                 <pre className="code">{diff(c.before, c.after)}</pre>

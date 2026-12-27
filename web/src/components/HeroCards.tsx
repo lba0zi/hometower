@@ -187,7 +187,7 @@ export function EmergencyCard({ engaged, busy, onEngage, onRelease }: EmergencyC
   const t = useT();
   return (
     <article className={engaged ? "card span-4 stop-on" : "card span-4"}>
-      <div className="stop-state">
+      <div className="stop-state" role={engaged ? "alert" : undefined}>
         <span className="stop-glyph">{engaged ? <StopIcon /> : <PlayIcon />}</span>
         <div>
           <p className="stop-title">{engaged ? t("stop.engaged") : t("stop.released")}</p>
@@ -196,17 +196,15 @@ export function EmergencyCard({ engaged, busy, onEngage, onRelease }: EmergencyC
       </div>
 
       <div className="btn-row">
-        <button
-          type="button"
-          className="btn btn-danger solid btn-block"
-          disabled={busy || engaged}
-          onClick={onEngage}
-        >
-          <StopIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.engage")}
-        </button>
-        <button type="button" className="btn btn-ok btn-block" disabled={busy || !engaged} onClick={onRelease}>
-          <PlayIcon width={15} height={15} /> {t("stop.release")}
-        </button>
+        {!engaged ? (
+          <button type="button" className="btn btn-danger solid btn-block" disabled={busy} onClick={onEngage}>
+            <StopIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.engage")}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-ok btn-block" disabled={busy} onClick={onRelease}>
+            <PlayIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.release")}
+          </button>
+        )}
       </div>
     </article>
   );

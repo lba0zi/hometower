@@ -1,3 +1,4 @@
+import { CodeLabel, labelFor } from "./CodeLabel";
 import { useState } from "react";
 import type { OnboardDevice, ProbeResult } from "../types";
 import { deviceSourceLabel, osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
@@ -128,7 +129,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
               ? t("dev.offline")
               : t("dev.unknownReach")}
         </span>
-        <span className={adoptionTone(device.adoption)}>{t(`dev.adoption.${device.adoption}`)}</span>
+        <span className={adoptionTone(device.adoption)}>{labelFor(t, "adoption", device.adoption)}</span>
         <span className={device.protocol === "adb-tcp" ? "chip warn os" : "chip os"}>
           {osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
         </span>
@@ -180,10 +181,14 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
           <span className="notice-dot" />
           <div className="notice-body">
             <span className="notice-title">
-              {device.cleanupVerification === "remote_verified" ? "remote_verified" : "operator_declared"}
+              <CodeLabel kind="cleanup" raw={device.cleanupVerification} />
             </span>
             <span>
-              {device.cleanupVerification === "remote_verified" ? t("ld.cleanupVerified") : t("ld.cleanupDeclared")}
+              {device.cleanupVerification === "remote_verified"
+                ? t("ld.cleanupVerified")
+                : device.cleanupVerification === "operator_declared"
+                  ? t("ld.cleanupDeclared")
+                  : null}
             </span>
           </div>
         </div>
