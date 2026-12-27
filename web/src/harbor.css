@@ -128,6 +128,11 @@ html[data-day] body {
 .topbar-tools {
   gap: 7px;
 }
+/* Sticky controls are already visible. A content offset here would scroll
+   the file diff when focus lands on the theme or emergency button. */
+.topbar :is(button, select) {
+  scroll-margin: 0;
+}
 .topbar .panic {
   transition: none;
 }
