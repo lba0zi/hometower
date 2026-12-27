@@ -201,7 +201,14 @@ export function EmergencyCard({ engaged, busy, onEngage, onRelease }: EmergencyC
             <StopIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.engage")}
           </button>
         ) : (
-          <button type="button" className="btn btn-ok btn-block" disabled={busy} onClick={onRelease}>
+          <button
+            type="button"
+            className="btn btn-ok btn-block"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(t("stop.desc.engaged") + "\n" + t("stop.release") + "?")) onRelease();
+            }}
+          >
             <PlayIcon width={15} height={15} /> {busy ? t("stop.busy") : t("stop.release")}
           </button>
         )}
@@ -210,13 +217,7 @@ export function EmergencyCard({ engaged, busy, onEngage, onRelease }: EmergencyC
   );
 }
 
-export function Receipts({
-  receipts,
-  onDismissReceipts,
-}: {
-  receipts: ActionResult[];
-  onDismissReceipts: () => void;
-}) {
+export function Receipts({ receipts, onDismissReceipts }: { receipts: ActionResult[]; onDismissReceipts: () => void }) {
   const t = useT();
   return (
     <>

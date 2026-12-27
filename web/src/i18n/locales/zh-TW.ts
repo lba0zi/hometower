@@ -6,6 +6,7 @@ export const zhTW: Record<MessageKey, string> = {
   "app.title.local": "HomeTower 本機控制台",
   "app.sub.demo": "目前為示範資料，不會連線任何真實裝置",
   "app.sub.local": "僅限本機存取 · 請當面核對裝置指紋後再確認",
+  "ui.pin": "本次置頂",
   "ui.home": "裝置概覽",
   "ui.discovery": "探索裝置",
   "ui.safety": "安全中心",

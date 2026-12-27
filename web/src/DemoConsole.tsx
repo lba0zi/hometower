@@ -1,3 +1,4 @@
+import { Fleet } from "./components/Fleet";
 import { Navigation, Overview, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -48,6 +49,9 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
 
+  const [pins, setPins] = useState<string[]>([]);
+  const [selected, setSelected] = useState("");
+  const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
   const [client, setClient] = useState<string>("client-a");
   const [deviceId, setDeviceId] = useState<string>("");
@@ -273,7 +277,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
             </section>
           )}
           {tab === "devices" && (
-            <div className="stack">
+            <div className="stack workspace">
               <Overview
                 {...navigation}
                 total={devices.length}
@@ -289,22 +293,29 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                   pendingApprovals={pending.length}
                 />
               </Overview>
-              <section className="section">
-                <div className="section-head">
-                  <div>
-                    <h2 className="section-title">{t("dev.title")}</h2>
-                    <p className="section-sub">{t("dev.sub")}</p>
-                  </div>
-                  <div className="section-tools">
-                    <span className="chip">{devices.length}</span>
-                  </div>
-                </div>
-                <DeviceRadar
-                  devices={devices}
-                  busy={busy}
-                  onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
-                />
-              </section>
+              <Fleet
+                pins={pins}
+                pin={setPins}
+                query={query}
+                search={setQuery}
+                selected={selected}
+                choose={setSelected}
+                busy={busy}
+                devices={devices.filter((d) =>
+                  [d.code, d.hostname, d.platform, d.address].some((v) =>
+                    v?.toLowerCase().includes(query.trim().toLowerCase()),
+                  ),
+                )}
+                empty={devices.length ? t("common.empty") : t("dev.empty")}
+                kind={(d) => d.platform}
+                render={(device) => (
+                  <DeviceRadar
+                    devices={[device]}
+                    busy={busy}
+                    onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
+                  />
+                )}
+              />
             </div>
           )}
           {tab === "approvals" && (

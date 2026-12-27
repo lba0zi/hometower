@@ -6,6 +6,7 @@ export const ja: Record<MessageKey, string> = {
   "app.title.local": "HomeTower ローカルコンソール",
   "app.sub.demo": "合成デバイスのみ · 実機には一切触れません",
   "app.sub.local": "ループバックのみ · ホスト鍵は帯域外で確認します",
+  "ui.pin": "このセッションで固定",
   "ui.home": "概要",
   "ui.discovery": "検出",
   "ui.safety": "安全管理",

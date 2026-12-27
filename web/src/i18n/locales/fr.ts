@@ -6,6 +6,7 @@ export const fr: Record<MessageKey, string> = {
   "app.title.local": "HomeTower console locale",
   "app.sub.demo": "Appareils synthétiques uniquement, aucun hôte réel n'est touché",
   "app.sub.local": "Boucle locale uniquement, clés d'hôte confirmées hors canal",
+  "ui.pin": "Épingler pour cette session",
   "ui.home": "Vue d’ensemble",
   "ui.discovery": "Découverte",
   "ui.safety": "Sécurité",

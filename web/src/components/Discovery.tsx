@@ -1,3 +1,4 @@
+import { Hardware } from "./Hardware";
 import { useMemo, useState } from "react";
 import type { DiscoveryLead, OSFamily } from "../types";
 import { osFamilyLabel, useLang, useT } from "../i18n";
@@ -88,9 +89,7 @@ function isConnectableLead(lead: DiscoveryLead): boolean {
   if (protocol === "ssh" || protocol === "adb-tls" || protocol === "adb-tcp") {
     return true;
   }
-  return leadServices(lead).some(
-    (service) => /\b(ssh|adb)\b/i.test(service) || service.toUpperCase().includes("ADB"),
-  );
+  return leadServices(lead).some((service) => /\b(ssh|adb)\b/i.test(service) || service.toUpperCase().includes("ADB"));
 }
 
 function isIdentifiedLead(lead: DiscoveryLead): boolean {
@@ -312,7 +311,7 @@ export default function Discovery({
   const statusTone = scanning ? "chip warn" : discoveryEnabled ? "chip ok" : "chip";
 
   return (
-    <article className="card discovery">
+    <article className="card discovery" data-scanning={scanning}>
       <div className="card-head">
         <div>
           <p className="eyebrow">
@@ -441,8 +440,7 @@ export default function Discovery({
                   const displayName = (lead.alias ?? "").trim() || observedName;
                   const hostname = (lead.hostname ?? "").trim();
                   const services = leadServices(lead);
-                  const sources =
-                    lead.sources !== undefined && lead.sources.length > 0 ? lead.sources : [lead.source];
+                  const sources = lead.sources !== undefined && lead.sources.length > 0 ? lead.sources : [lead.source];
                   const adb = isADBLead(lead);
                   const username = users[lead.id] ?? "";
                   const aliasDraft = aliases[lead.id] ?? ((lead.alias ?? "").trim() || observedName);
@@ -455,6 +453,7 @@ export default function Discovery({
                   return (
                     <article className="card discovery-card" key={lead.id}>
                       <div className="discovery-head">
+                        <Hardware kind={effectiveKind} />
                         <div>
                           <p className="device-name">{displayName}</p>
                           {(lead.alias ?? "").trim() !== "" && observedName !== displayName && (
@@ -468,9 +467,7 @@ export default function Discovery({
                             {lead.port > 0 ? `:${lead.port}` : ""}
                           </p>
                         </div>
-                        <span className={lead.state === "adopted" ? "chip ok" : "chip"}>
-                          {t(stateKey(lead.state))}
-                        </span>
+                        <span className={lead.state === "adopted" ? "chip ok" : "chip"}>{t(stateKey(lead.state))}</span>
                       </div>
 
                       <div className="chip-row">
@@ -481,9 +478,7 @@ export default function Discovery({
                             {t("disc.group")}: {lead.group}
                           </span>
                         )}
-                        {lead.vendor !== undefined && lead.vendor !== "" && (
-                          <span className="chip">{lead.vendor}</span>
-                        )}
+                        {lead.vendor !== undefined && lead.vendor !== "" && <span className="chip">{lead.vendor}</span>}
                         {randomized ? (
                           <span className="chip warn" title={t("disc.randomMacHint")}>
                             {t("disc.randomMac")}
@@ -665,9 +660,7 @@ export default function Discovery({
                             type="button"
                             className="btn btn-sm"
                             disabled={busy || scanning}
-                            onClick={() =>
-                              void guard(() => onUnsupported(lead.id, t("disc.unsupportedReasonDefault")))
-                            }
+                            onClick={() => void guard(() => onUnsupported(lead.id, t("disc.unsupportedReasonDefault")))}
                           >
                             {t("disc.unsupported")}
                           </button>

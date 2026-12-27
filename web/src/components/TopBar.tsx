@@ -71,7 +71,7 @@ export default function TopBar({
   };
   // A scan may finish while emergency cancellation is in flight.
   // Never overlap that warning with success particles.
-  const updated = recentUpdate && !stopping && !stop;
+  const updated = recentUpdate && !stopping && !stop && !error;
   const active = scanning || manual || (!lastSync && !error);
   const label = scanning
     ? t("ui.scan")
@@ -97,7 +97,7 @@ export default function TopBar({
           type="button"
           className={`island ${active ? "lit" : error ? "fault" : updated ? "success" : ""}`}
           title={error || t("topbar.refresh")}
-          disabled={manual}
+          disabled={manual || scanning}
           aria-label={error ? t("ui.retry") : t("topbar.refresh")}
           onClick={() => void refresh()}
         >

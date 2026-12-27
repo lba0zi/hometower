@@ -130,8 +130,8 @@ function Node({ x, y, w, h, tone, title, sub }: NodeProps) {
   const shownSub = sub === undefined ? undefined : clip(sub, subMax);
   return (
     <g className={`node ${tone}`}>
-      <rect className="node-halo" x={x - 4} y={y - 4} width={w + 8} height={h + 8} rx={17} />
-      <rect className="node-box" x={x} y={y} width={w} height={h} rx={13} />
+      <rect className="node-halo" x={x - 4} y={y - 4} width={w + 8} height={h + 8} rx={8} />
+      <rect className="node-box" x={x} y={y} width={w} height={h} rx={5} />
       <circle className="node-dot" cx={x + 17} cy={cy} r={4} />
       {shownSub === undefined ? (
         <text className="node-title" x={x + 30} y={cy + 4}>

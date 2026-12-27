@@ -558,7 +558,7 @@ test("the overview exposes only real mode destinations and reports the queue", a
   for (const local of [true,false]) {
     const props = {tab:"devices",navigate:assert.fail,pending:3,local};
     const nav = JSDOM.fragment(renderToStaticMarkup(createElement(Navigation, props)));
-    assert.equal(nav.querySelectorAll("button").length, local ? 6 : 4);
+    assert.equal(nav.querySelectorAll("button").length, local ? 7 : 5);
     assert.equal(nav.querySelectorAll("[aria-current=page]").length, 1);
     assert.equal(nav.querySelector(".tab-count").textContent,"3");
     const stats = JSDOM.fragment(renderToStaticMarkup(createElement(Overview,{...props,total:7,online:4})));
@@ -704,4 +704,31 @@ test("the emergency control exposes only the applicable action", async () => {
       translate("en", engaged ? "stop.engaged" : "stop.released"),
     );
   }
+});
+
+test("pinning changes roster order without switching the inspected device", async () => {
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const devices = ["a", "b"].map(id => ({
+    id, alias: "phone " + id, adoption: "managed", reachability: "online", code: id, address: "example",
+  }));
+  const props = {
+    devices, query: "", search: assert.fail, render: d => createElement("output", null, d.id),
+    kind: () => undefined, busy: false, selected: "a", choose: assert.fail, pins: ["b"], pin: assert.fail,
+  };
+  const view = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, props)));
+  assert.equal(view.querySelector(".unit b").textContent, "★ phone b");
+  assert.equal(view.querySelector(".unit[aria-pressed=true] b").textContent, "phone a");
+  assert.equal(view.querySelector("output").textContent, "a");
+  assert.equal(view.querySelectorAll(".inspect").length, 1);
+  const empty = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, { ...props, devices: [], empty: "No match" })));
+  assert.equal(empty.querySelector(".empty").textContent, "No match");
+  assert.equal(empty.querySelector("output"), null);
+});
+
+test("the network switch starts on the list and does not mount the network diagram", async () => {
+  const { Overview } = await vite.ssrLoadModule("/src/components/Workspace.tsx");
+  const props = { local: true, pending: 0, online: 0, total: 0, navigate: assert.fail };
+  const view = JSDOM.fragment(renderToStaticMarkup(createElement(Overview, props, createElement("svg"))));
+  assert.equal(view.querySelector(".map-switch").getAttribute("aria-pressed"), "false");
+  assert.equal(view.querySelector(".chart"), null);
 });

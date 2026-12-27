@@ -6,6 +6,7 @@ export const zhCN: Record<MessageKey, string> = {
   "app.title.local": "HomeTower 本地控制台",
   "app.sub.demo": "当前为演示数据，不会连接任何真实设备",
   "app.sub.local": "仅限本机访问 · 请当面核对设备指纹后再确认",
+  "ui.pin": "本次置顶",
   "ui.home": "设备概览",
   "ui.discovery": "发现设备",
   "ui.safety": "安全中心",

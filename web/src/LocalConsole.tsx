@@ -1,3 +1,4 @@
+import { Fleet } from "./components/Fleet";
 import { Navigation, Overview, Surface, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -141,6 +142,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [stopError, setStopError] = useState("");
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
+  const [pins, setPins] = useState<string[]>([]);
+  const [selected, setSelected] = useState("");
+  const [working, setWorking] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
 
   const [query, setQuery] = useState("");
@@ -339,6 +343,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         throw cause;
       } finally {
         setBusy(false);
+        setWorking("");
       }
     },
     [refresh],
@@ -347,6 +352,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const deviceActions = useMemo<DeviceActions>(
     () => ({
       probe: async (id) => {
+        setWorking(id);
         await act(async () => {
           setProbe(await probeLocalDevice(id));
         });
@@ -367,12 +373,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         });
       },
       verify: async (id) => {
+        setWorking(id);
         await act(async () => {
           const result = await verifyLocalDevice(id);
           setVerifyNote({ deviceId: id, online: result.online, message: result.message });
         });
       },
       reconnect: async (id) => {
+        setWorking(id);
         await act(async () => {
           const result = await reconnectLocalDevice(id);
           setVerifyNote({ deviceId: id, online: result.online, message: result.message });
@@ -446,6 +454,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         await act(async () => {
           setQuery("");
           navigate("devices");
+          setSelected(deviceId);
+          setWorking(deviceId);
           setProbe(await probeLocalDevice(deviceId));
         });
       } catch {
@@ -722,7 +732,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
           {tab === "discovery" && (
             <div className="stack">
-              <details className="card registration" open={window.matchMedia("(min-width: 761px)").matches}>
+              <details className="card registration">
                 <summary>＋ {t("reg.title")}</summary>
                 <div className="card-head">
                   <div>
@@ -758,11 +768,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   {!isAndroid && (
                     <label className="field">
                       <span>{t("reg.user")}</span>
-                      <input
-                        className="input"
-                        value={username}
-                        onChange={(event) => setUsername(event.target.value)}
-                      />
+                      <input className="input" value={username} onChange={(event) => setUsername(event.target.value)} />
                     </label>
                   )}
                   <label className="field">
@@ -873,7 +879,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
             </div>
           )}
           {tab === "devices" && (
-            <div className="stack">
+            <div className="stack workspace" data-working={!!working}>
               <Overview
                 {...navigation}
                 total={devices.length}
@@ -937,6 +943,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     }
                     onRetest={(id) =>
                       act(async () => {
+                        setWorking(id);
                         const result = await reconnectLocalDevice(id);
                         setVerifyNote({ deviceId: id, online: result.online, message: result.message });
                       })
@@ -980,42 +987,33 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 </Surface>
               )}
 
-              <div className="section-head">
-                <div>
-                  <h2 className="section-title">{t("ld.title")}</h2>
-                  <p className="section-sub">{t("ld.sub")}</p>
-                </div>
-                <div className="section-tools">
-                  <input
-                    type="search"
-                    className="input"
-                    aria-label={t("ui.search")}
-                    placeholder={t("ui.search")}
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
+              <Fleet
+                pins={pins}
+                pin={setPins}
+                query={query}
+                search={setQuery}
+                selected={selected}
+                choose={setSelected}
+                busy={busy}
+                devices={visible}
+                working={working}
+                reveal={working || probe?.device.id}
+                empty={devices.length ? t("common.empty") : t("ld.empty")}
+                kind={(d) =>
+                  proposals.find((p) => p.deviceId === d.id && p.status === "approved")?.deviceKind ||
+                  (d.osFamily === "android" ? "android" : d.platform)
+                }
+                render={(device) => (
+                  <LocalDeviceCard
+                    key={device.id}
+                    device={device}
+                    busy={busy}
+                    probe={probe}
+                    verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
+                    actions={deviceActions}
                   />
-                  <span className="chip">{visible.length}</span>
-                </div>
-              </div>
-
-              {devices.length > 0 && !visible.length ? (
-                <p className="empty">{t("common.empty")}</p>
-              ) : devices.length === 0 ? (
-                <p className="empty">{t("ld.empty")}</p>
-              ) : (
-                <div className="device-grid">
-                  {visible.map((device) => (
-                    <LocalDeviceCard
-                      key={device.id}
-                      device={device}
-                      busy={busy}
-                      probe={probe}
-                      verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
-                      actions={deviceActions}
-                    />
-                  ))}
-                </div>
-              )}
+                )}
+              />
             </div>
           )}
 

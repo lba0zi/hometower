@@ -6,6 +6,7 @@ export const ptBR: Record<MessageKey, string> = {
   "app.title.local": "HomeTower console local",
   "app.sub.demo": "Apenas dispositivos sintéticos, nenhum host real é tocado",
   "app.sub.local": "Somente loopback, as chaves de host são confirmadas fora de banda",
+  "ui.pin": "Fixar nesta sessão",
   "ui.home": "Visão geral",
   "ui.discovery": "Descobrir",
   "ui.safety": "Segurança",

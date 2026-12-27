@@ -6,6 +6,7 @@ export const ko: Record<MessageKey, string> = {
   "app.title.local": "HomeTower 로컬 콘솔",
   "app.sub.demo": "합성 장치만 · 실제 호스트는 건드리지 않습니다",
   "app.sub.local": "루프백 전용 · 호스트 키는 대역 외에서 확인합니다",
+  "ui.pin": "이 세션에 고정",
   "ui.home": "개요",
   "ui.discovery": "검색",
   "ui.safety": "보안",

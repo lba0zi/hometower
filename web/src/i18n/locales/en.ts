@@ -7,6 +7,7 @@ export const en = {
   "app.title.local": "HomeTower local tower",
   "app.sub.demo": "Synthetic devices only, no real host is touched",
   "app.sub.local": "Loopback only, host keys are confirmed out of band",
+  "ui.pin": "Pin for this session",
   "ui.home": "Overview",
   "ui.discovery": "Discover",
   "ui.safety": "Safety",

@@ -65,7 +65,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
   const fingerprint = (
     <div className="device-block">
       <p className="block-title">
-        <KeyIcon width={13} height={13} /> {t("ld.bound")}
+        <KeyIcon width={13} height={13} /> {device.hostKeyFingerprint ? t("ld.bound") : t("wiz.hostKey")}
       </p>
       {device.hostKeyFingerprint !== undefined && device.hostKeyFingerprint !== "" ? (
         <div className="fingerprint">
@@ -73,9 +73,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
             {device.hostKeyAlgorithm} {device.hostKeyFingerprint}
           </span>
           {device.hostKeyConfirmedAt !== undefined && (
-            <span className="hint">
-              {t("ld.confirmedAt", { time: formatStamp(device.hostKeyConfirmedAt, lang) })}
-            </span>
+            <span className="hint">{t("ld.confirmedAt", { time: formatStamp(device.hostKeyConfirmedAt, lang) })}</span>
           )}
         </div>
       ) : (
@@ -340,8 +338,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
                 }
                 onClick={() =>
                   void guard(async () => {
-                    const fallbackPort =
-                      device.protocol === "adb-tcp" ? 5555 : device.protocol === "adb-tls" ? 0 : 22;
+                    const fallbackPort = device.protocol === "adb-tcp" ? 5555 : device.protocol === "adb-tls" ? 0 : 22;
                     await actions.updateAddress(device.id, address.trim(), Number(port) || fallbackPort);
                     setEditing(false);
                   })

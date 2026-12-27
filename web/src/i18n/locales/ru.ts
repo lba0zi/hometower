@@ -6,6 +6,7 @@ export const ru: Record<MessageKey, string> = {
   "app.title.local": "HomeTower локальная консоль",
   "app.sub.demo": "Только синтетические устройства, реальные хосты не затрагиваются",
   "app.sub.local": "Только loopback, ключи хостов подтверждаются вне канала",
+  "ui.pin": "Закрепить на этот сеанс",
   "ui.home": "Обзор",
   "ui.discovery": "Поиск",
   "ui.safety": "Безопасность",

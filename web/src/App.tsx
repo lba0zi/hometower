@@ -1,4 +1,4 @@
-import Beacon from "./components/Beacon";
+import BrandMark from "./components/BrandMark";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { loadSession } from "./api";
 import type { Theme } from "./components/TopBar";
@@ -101,7 +101,14 @@ export default function App() {
   const entry = (
     <main className="boot">
       <section className="landing">
-        <Beacon />
+        <BrandMark />
+        {!error && (
+          <div className="fusion" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
         <h1>HomeTower</h1>
         {error ? (
           <div role="alert">
@@ -128,7 +135,19 @@ export default function App() {
   return (
     <LangContext.Provider value={lang}>
       <div className={`app theme-${theme}`} data-still={!motion || hidden || navigator.hardwareConcurrency <= 2}>
-        {flip && <div className="mirror" aria-hidden="true" key={theme} onAnimationEnd={() => setFlip(false)} />}
+        {flip && (
+          <div
+            className="mirror"
+            aria-hidden="true"
+            key={theme}
+            onAnimationEnd={(e) => {
+              if (e.animationName === "axis") setFlip(false);
+            }}
+          >
+            <i />
+            <i />
+          </div>
+        )}
         <Suspense fallback={entry}>{mode ? <Console {...props} /> : entry}</Suspense>
       </div>
     </LangContext.Provider>

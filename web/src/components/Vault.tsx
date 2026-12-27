@@ -179,7 +179,7 @@ export default function Vault({
           </div>
           <div className="card-tools">
             <span className="chip">
-              {clients.filter((client) => !client.revoked).length} {t("vault.active")}
+              {clients.filter((client) => !client.revoked && !client.paused).length} {t("vault.active")}
             </span>
           </div>
         </div>

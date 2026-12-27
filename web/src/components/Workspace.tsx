@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { ClockIcon, KeyIcon, RadarIcon, ServerIcon, ShieldIcon, CheckIcon } from "./Icons";
-import Beacon from "./Beacon";
 
 export type Tab = "devices" | "discovery" | "vault" | "approvals" | "audit" | "safety";
 interface Navigation {
@@ -12,6 +11,26 @@ interface Navigation {
 }
 export function Navigation({ tab, navigate, local, pending }: Navigation) {
   const t = useT();
+  const [more, setMore] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!more) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.isComposing) {
+        setMore(false);
+        toggle.current?.focus();
+      }
+    };
+    const outside = (event: Event) => {
+      if (event.target instanceof Element && !event.target.closest(".topbar-tools,.tabs")) setMore(false);
+    };
+    document.addEventListener("keydown", escape);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [more]);
   const links = [
     ["devices", ServerIcon, t("ui.home")],
     ["discovery", RadarIcon, t("ui.discovery")],
@@ -21,15 +40,20 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
     ["safety", ShieldIcon, t("ui.safety")],
   ] as const;
   return (
-    <nav className="tabs" aria-label="HomeTower">
+    <nav className="tabs" data-more={more} data-local={local} aria-label="HomeTower">
       {links.map(([key, Icon, label]) =>
         !local && (key === "discovery" || key === "vault") ? null : (
           <button
             key={key}
+            data-tab={key}
             type="button"
             className={tab === key ? "tab on" : "tab"}
             aria-current={tab === key ? "page" : undefined}
-            onClick={() => navigate(key)}
+            onClick={() => {
+              setMore(false);
+              navigate(key);
+              if (["vault", "audit", "safety"].includes(key)) toggle.current?.focus();
+            }}
           >
             <Icon width={17} height={17} />
             {label}
@@ -37,6 +61,16 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
           </button>
         ),
       )}
+      <button
+        type="button"
+        ref={toggle}
+        className={"tab more" + (["vault", "audit", "safety"].includes(tab) ? " active" : "")}
+        aria-expanded={more}
+        onClick={() => setMore(!more)}
+      >
+        <span aria-hidden="true">•••</span>
+        {t("ui.more")}
+      </button>
     </nav>
   );
 }
@@ -57,40 +91,44 @@ export function Overview({
   const [mapOpen, setMapOpen] = useState(false);
   return (
     <section className="overview">
-      <article className="cover">
-        <Beacon />
-        <div className="summary">
-          <div className="metrics">
-            <div>
-              <span>{t("stat.policy.devices")}</span>
-              <strong>{total}</strong>
-            </div>
-            <div>
-              <span>{t("dev.online")}</span>
-              <strong>{online}</strong>
-            </div>
-            <button type="button" onClick={() => navigate("approvals")}>
-              <span>{t("tab.pending")} ↗</span>
-              <strong>{pending}</strong>
-            </button>
+      <div className="headline">
+        <h2>{t("ui.home")}</h2>
+        <button className="btn start" onClick={() => navigate(local ? "discovery" : "approvals")}>
+          ＋ {local ? t("reg.title") : t("appr.create.title")}
+        </button>
+      </div>
+      <div className="switchline">
+        <div className="metrics">
+          <div>
+            <span>{t("stat.policy.devices")}</span>
+            <strong>{total}</strong>
           </div>
-          <button className="btn start" onClick={() => navigate(local ? "discovery" : "approvals")}>
-            {local ? "+ " + t("reg.title") : t("appr.create.title")} →
+          <div>
+            <span>{t("dev.online")}</span>
+            <strong>{online}</strong>
+          </div>
+          <button type="button" onClick={() => navigate("approvals")}>
+            <span>{t("tab.pending")} ↗</span>
+            <strong>{pending}</strong>
           </button>
         </div>
-      </article>
-      <article className="card chart" data-open={mapOpen}>
-        <div className="section-head">
-          <h2 className="card-title">{t("topo.title")}</h2>
-          <button className="btn btn-sm map-switch" aria-expanded={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
-            {t("topo.title")} {mapOpen ? "−" : "+"}
+        <div className="segments" data-map={mapOpen}>
+          <button type="button" aria-pressed={!mapOpen} onClick={() => setMapOpen(false)}>
+            {t("dev.title")}
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate("safety")}>
+          <button type="button" className="map-switch" aria-pressed={mapOpen} onClick={() => setMapOpen(true)}>
+            {t("topo.title")}
+          </button>
+        </div>
+      </div>
+      {mapOpen && (
+        <article className="card chart">
+          {children}
+          <button type="button" className="btn" onClick={() => navigate("safety")}>
             {t("ui.safety")} ↗
           </button>
-        </div>
-        {children}
-      </article>
+        </article>
+      )}
     </section>
   );
 }
@@ -113,20 +151,34 @@ export function Surface({
     panel?.focus({ preventScroll: true });
     panel?.scrollIntoView({ block: "start" });
     return () => {
-      if (opener instanceof HTMLElement && opener.isConnected && panel?.contains(document.activeElement)) {
-        opener.focus();
+      if (
+        opener instanceof HTMLElement &&
+        opener.isConnected &&
+        (panel?.contains(document.activeElement) || document.activeElement === document.body)
+      ) {
+        requestAnimationFrame(() => opener.focus());
       }
     };
   }, [trigger]);
+  useLayoutEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        document.querySelector('.tabs[data-more="true"]')
+      )
+        return;
+      if (document.querySelector(".surface") === ref.current) {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [close]);
   return (
-    <div
-      ref={ref}
-      className="surface"
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !e.nativeEvent.isComposing) close();
-      }}
-    >
+    <div ref={ref} className="surface" tabIndex={-1}>
       {children}
     </div>
   );
