@@ -2,13 +2,20 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
+	"github.com/lba0zi/hometower/internal/agentclient"
 	"github.com/lba0zi/hometower/internal/control"
 	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/keyring"
 )
 
 // ClientTokenHeader is the header an agent client may present its credential
@@ -126,6 +133,7 @@ func (s *Server) agentManagementRoutes() {
 	s.mux.HandleFunc("GET /api/local/clients", s.localClients)
 	s.mux.HandleFunc("GET /api/local/agents", s.localClients)
 	s.mux.HandleFunc("POST /api/local/clients", s.localClientCreate)
+	s.mux.HandleFunc("POST /api/local/clients/default", s.localClientDefault)
 	s.mux.HandleFunc("POST /api/local/agents", s.localClientCreate)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/revoke", s.localClientRevoke)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/pause", s.localClientPause)
@@ -154,7 +162,45 @@ func (s *Server) localClients(w http.ResponseWriter, _ *http.Request) {
 		s.writeLocalError(w, err, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"clients": clients})
+	type entry struct {
+		domain.Client
+		DefaultConnection bool `json:"defaultConnection,omitempty"`
+	}
+	out := make([]entry, 0, len(clients))
+	for _, c := range clients {
+		out = append(out, entry{c, agentclient.IsDefault(c.ID)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clients": out})
+}
+
+// Generate the default config for the actual local listener, independent of
+// the browser's Host spelling (localhost vs. a numeric loopback address).
+func localMCPBase(r *http.Request) string {
+	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok {
+		return "http://" + addr.String()
+	}
+	return "http://" + r.Host
+}
+
+func (s *Server) localClientDefault(w http.ResponseWriter, r *http.Request) {
+	var empty struct{}
+	if err := decodeBody(w, r, &empty); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "expected an empty object")
+		return
+	}
+	client, err := s.cfg.Control.PrepareDefaultClient(r.Context(), localMCPBase(r))
+	if err != nil {
+		status, code := localStatus(err)
+		switch {
+		case errors.Is(err, agentclient.ErrCredentialMismatch), errors.Is(err, keyring.ErrSecretNotFound):
+			status, code = http.StatusConflict, "mcp_credential_missing"
+		case errors.Is(err, control.ErrClientPaused):
+			code = "denied_client_paused"
+		}
+		writeError(w, status, code, "could not prepare the default local MCP connection")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"client": client, "instructions": clientInstructions(client, localMCPBase(r))})
 }
 
 type createClientRequest struct {
@@ -252,19 +298,43 @@ func (s *Server) localClientInstructions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	base := "http://" + strings.TrimSpace(r.Host)
+	if agentclient.IsDefault(client.ID) {
+		base = localMCPBase(r)
+	}
+	writeJSON(w, http.StatusOK, clientInstructions(client, base))
+}
+
+func clientInstructions(client domain.Client, base string) map[string]any {
 	tokenFile := "/path/to/hometower-token"
+	command := "hometower-mcp"
 	args := []string{"--mode", "local", "--server", base, "--token-file", tokenFile}
+	managed := agentclient.IsDefault(client.ID)
+	if managed {
+		tokenFile = ""
+		args = []string{"--mode", "local", "--server", base, "--keyring-client", client.ID}
+		if runtime.GOOS == "windows" {
+			command += ".exe"
+		}
+		if exe, err := os.Executable(); err == nil {
+			path := filepath.Join(filepath.Dir(exe), command)
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				command = path
+			}
+		}
+	}
 	config := map[string]any{
 		"mcpServers": map[string]any{
 			"hometower": map[string]any{
-				"command": "hometower-mcp",
+				"command": command,
 				"args":    args,
 			},
 		},
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"clientCode":  client.Code,
-		"displayName": client.DisplayName,
+	text, _ := json.MarshalIndent(config, "", "  ")
+	result := map[string]any{
+		"defaultConnection": managed,
+		"clientCode":        client.Code,
+		"displayName":       client.DisplayName,
 		"clientState": func() string {
 			if client.Revoked {
 				return "revoked"
@@ -279,7 +349,7 @@ func (s *Server) localClientInstructions(w http.ResponseWriter, r *http.Request)
 		"tokenNote":  "The client token is shown only once when the client is created. Store it in a file only you can read and pass its path with --token-file; never put the token in chat, shell history, command-line flags, this config or an agent prompt.",
 		"command":    "hometower-mcp --mode local --server " + base + " --token-file " + tokenFile,
 		"config":     config,
-		"configText": "{\n  \"mcpServers\": {\n    \"hometower\": {\n      \"command\": \"hometower-mcp\",\n      \"args\": [\"--mode\", \"local\", \"--server\", \"" + base + "\", \"--token-file\", \"" + tokenFile + "\"]\n    }\n  }\n}",
+		"configText": string(text),
 		"steps": []string{
 			"Save the one-time client token in a local file readable only by you.",
 			"Add this server configuration to your MCP client, replacing the token-file placeholder with that path; never put the token itself in the config.",
@@ -303,7 +373,13 @@ func (s *Server) localClientInstructions(w http.ResponseWriter, r *http.Request)
 			sort.Strings(names)
 			return names
 		}(),
-	})
+	}
+	if managed {
+		result["tokenNote"] = "The local adapter reads this connection's token from your system keyring."
+		result["steps"] = []string{"Add the configuration to the MCP host running under the same local user.", "Call connection_check, then grant only the required device actions in the console."}
+		delete(result, "command") // use structured argv, never an unquoted filesystem path
+	}
+	return result
 }
 
 func (s *Server) localGrants(w http.ResponseWriter, _ *http.Request) {

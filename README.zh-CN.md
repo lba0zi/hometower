@@ -26,7 +26,7 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，合计 12 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
 
-4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；每个 Agent 客户端只保存高熵令牌的 SHA-256 哈希；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），绝不触碰个人 `~/.ssh`；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
+4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；数据库仅保存 Agent 令牌的 SHA-256 哈希，默认连接的令牌由系统密钥环保管；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），绝不触碰个人 `~/.ssh`；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
 
 5. **10 语种离线 Aurora Bento 控制台**：深浅双主题、零外链、零外部字体，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`ru` 十种界面语言，自动检测浏览器语言并支持顶栏切换或 `?lang=<code>`；提供「演示模式（Demo）」与「本地模式（Local）」两种严格隔离的运行模式。
 
@@ -60,7 +60,8 @@ make build
 # MCP stdio 冒烟测试：应只看到 4 个固定只读工具
 echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mode demo
 
-# 本地模式下把 MCP 适配器接到主控服务（令牌保存在仅自己可读的文件里）
+# 推荐在控制台的「Agent 接入」中点「复制配置给 Agent」，粘贴到本机 Agent 的 MCP 设置后调用 connection_check。
+# 如需为其他 Agent 单独配置，可使用下方命令。令牌文件应仅自己可读。
 ./bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
 ```
 

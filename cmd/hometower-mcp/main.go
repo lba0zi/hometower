@@ -24,11 +24,13 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/lba0zi/hometower/internal/agentclient"
 	"github.com/lba0zi/hometower/internal/buildinfo"
 	"github.com/lba0zi/hometower/internal/demo"
 	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/keyring"
 	"github.com/lba0zi/hometower/internal/mcp"
 )
 
@@ -51,6 +53,7 @@ func run(argv []string) error {
 	client := flags.String("client", envOr("HOMETOWER_MCP_CLIENT", string(domain.ClientA)), "demo client identity: client-a or client-b")
 	server := flags.String("server", envOr("HOMETOWER_SERVER", DefaultServer), "loopback console address used in local mode")
 	tokenFile := flags.String("token-file", "", "file holding the client token used in local mode; the HOMETOWER_CLIENT_TOKEN environment variable is the alternative")
+	keyringClient := flags.String("keyring-client", "", "local connection ID from the HomeTower console (uses this user's system keyring)")
 	showVersion := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(argv); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -65,6 +68,15 @@ func run(argv []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	useKeyring := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "keyring-client" {
+			useKeyring = true
+		}
+	})
+	if useKeyring && (*mode != "local" || !agentclient.IsDefault(*keyringClient) || *tokenFile != "") {
+		return errors.New("a keyring connection needs local mode, a valid connection ID and no token file")
+	}
 
 	switch *mode {
 	case "demo":
@@ -78,7 +90,13 @@ func run(argv []string) error {
 		}
 		return mcp.New(engine, identity).Serve(ctx, os.Stdin, os.Stdout)
 	case "local":
-		token, err := resolveToken(*tokenFile)
+		var token string
+		var err error
+		if useKeyring {
+			token, err = keyringToken(ctx, *keyringClient, *server)
+		} else {
+			token, err = resolveToken(*tokenFile)
+		}
 		if err != nil {
 			return err
 		}
@@ -92,6 +110,23 @@ func run(argv []string) error {
 	default:
 		return fmt.Errorf("unknown mode %q: use --mode demo or --mode local", *mode)
 	}
+}
+
+func keyringToken(ctx context.Context, id, server string) (string, error) {
+	if _, err := agentclient.ValidateServerURL(server); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	keys, err := keyring.NewDefaultStore(ctx)
+	if err != nil {
+		return "", errors.New("unlock the system keyring for the same user running HomeTower")
+	}
+	token, err := agentclient.ReadCredential(ctx, keys, id, server)
+	if err != nil {
+		return "", errors.New("could not load the MCP connection; unlock the keyring and check the local HomeTower configuration")
+	}
+	return token, nil
 }
 
 // resolveToken reads the client token from a file or from the environment.

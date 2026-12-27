@@ -228,8 +228,8 @@ adds three opt-in onboarding/discovery tools (`discovered_devices`,
 each client, plus `connection_check`, `file_read`, `file_download`, `config_update` and `change_status`, for twelve
 local tools in total. `connection_check` reports the authenticated client,
 self-check results and a shared preview of visible devices and allowed
-operations. The console client list can generate MCP instructions/config
-examples (only a token-file placeholder, never the token), run self-checks and
+operations. The console client list can copy MCP configuration without
+including any token, run local self-checks and
 previews, and pause or revoke each client independently. File actions are
 available only for small ordinary UTF-8 text files registered by the owner for
 Linux SSH devices, using an opaque path-free `file_ref`; `file_read` and
@@ -239,15 +239,27 @@ agent-safe projections; `service_health` approvals are single-use, a consumed
 explicit request id stays rejected, and a fresh inspection opens a new
 approval after a previous one is consumed, expired, denied or canceled:
 
-1. **Create a client** in the console, under *MCP clients*. The token is shown
-   once and cannot be recovered; store it in a file only you can read.
+1. In **MCP clients**, select **Copy config for agent**. Paste the JSON into
+   your local agent’s MCP settings, merging the `hometower` server with any
+   existing entries. Reconnect and call `connection_check` from the agent.
+   Use the same OS account as HomeTower and unlock the system keyring.
+   The first copy saves the default credential in the keyring. Later copies
+   use that same connection and permissions. Keep the adapter next to
+   `hometowerd` or on PATH. The configuration can include a local path.
+   If the console address changes, use the original address or revoke the
+   old connection and copy again. A new identity needs fresh grants.
+
+   For a second agent use **Set up another agent manually** to keep permissions
+   separate. Store its one-time token in a file only you can read, then replace
+   the template path with that file’s absolute path. Never paste a token into
+   chat, a config or the command line.
 2. **Grant actions** for that client on one device, under *Per client, per
    device grants*. A device without a grant is invisible to the client.
 3. **Set the preset whitelist** of the device, under *Preset inspection
    whitelists*: the mount points and the service identifiers that may ever be
    queried. Anything else is refused before an approval is opened and before
    any connection is made.
-4. **Start the adapter** in local mode:
+4. **Manual alternative only.** Start the adapter in local mode.
 
        bin/hometower-mcp --mode local --server http://127.0.0.1:8080 --token-file /path/to/token
 

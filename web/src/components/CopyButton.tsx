@@ -7,31 +7,40 @@ interface CopyButtonProps {
   label?: string;
 }
 
-/** CopyButton copies a command with the clipboard API and falls back to a
- *  hidden buffer, so the console never needs an inline style. */
+export async function copyText(value: string): Promise<boolean> {
+  if (!value) return false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch {
+    // Keep the JSON selectable when the browser denies clipboard access.
+    return false;
+  }
+  const buffer = document.createElement("textarea");
+  const previous = document.activeElement;
+  buffer.className = "copy-buffer";
+  buffer.value = value;
+  buffer.readOnly = true;
+  try {
+    document.body.appendChild(buffer);
+    buffer.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    buffer.remove();
+    if (previous instanceof window.HTMLElement) previous.focus({ preventScroll: true });
+  }
+}
+
 export function CopyButton({ value, label }: CopyButtonProps) {
   const t = useT();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
   const copy = useCallback(async () => {
-    try {
-      if (navigator.clipboard !== undefined) {
-        await navigator.clipboard.writeText(value);
-        setState("copied");
-        return;
-      }
-      const buffer = document.createElement("textarea");
-      buffer.className = "copy-buffer";
-      buffer.value = value;
-      buffer.setAttribute("readonly", "readonly");
-      document.body.appendChild(buffer);
-      buffer.select();
-      const ok = document.execCommand("copy");
-      document.body.removeChild(buffer);
-      setState(ok ? "copied" : "failed");
-    } catch {
-      setState("failed");
-    }
+    setState((await copyText(value)) ? "copied" : "failed");
   }, [value]);
 
   return (

@@ -176,8 +176,9 @@ own: it forwards each call to `POST /api/agent/call` on the loopback console
 and presents a client credential.
 
 - **Identity is the token hash.** `internal/store` keeps only the SHA-256 hash
-  of a high entropy token. The plaintext token exists once, in the response
-  that created the client, and is never stored, logged or audited. A display
+  of a high entropy token. Manual issuance shows the token once. Default
+  connections keep it under a separate OS keyring reference bound to the
+  local server address. Neither mode logs or audits the token. A display
   name never takes part in authentication.
 - **The two channels are separated by construction.** The agent endpoint
   requires the client credential and never accepts the management session
@@ -211,7 +212,7 @@ and presents a client credential.
   `connection_check`, `devices_list`, file reads and the console preview all
   read the same client, grant, device, pause and policy state. The console can
   create clients, generate MCP instructions/config examples that reference
-  only a token-file placeholder (never the token), run self-checks, preview
+  a keyring ID or a token-file placeholder, without the token, run self-checks, preview
   visible devices and allowed operations, and pause or revoke a client. Client
   pause cancels that client's open approvals and proposals and bumps the policy
   version; resume keeps grants but never revives voided approvals. A client
@@ -414,7 +415,7 @@ as the trust boundary and do not run untrusted code on the machine.
 | Reading the user SSH keys | No code path reads them; the demo path has no file access at all | Implemented by construction |
 | Accidental LAN scanning | Discovery is on by default only in local mode, can be paused in the console or started paused with `-discovery=false`, is never reachable in demo mode, stays strictly on private local-LAN addresses and never pairs or authenticates | Implemented and tested |
 | A client credential calling a management endpoint | `/api/local` refuses any request that carries a client credential; the agent endpoint never accepts the management session token | Implemented and tested |
-| A stolen or reused client token | Only the SHA-256 hash is stored; a revoked credential is refused with 403; the plaintext token is never written anywhere | Implemented and tested |
+| A stolen or reused client token | The ledger holds only hashes. Default tokens use the OS keyring. Revocation denies access even when keyring cleanup fails. | Implemented and tested |
 | A client reading a device it was not granted | Grants are per client and per device; an ungranted device is invisible and every call against it is refused before any connection | Implemented and tested |
 | A client querying an arbitrary path or unit | The preset whitelist is checked before an approval is opened and before any connection; the service identifier must also pass a strict character whitelist | Implemented and tested |
 | A huge or hostile remote answer | The output of one command is bounded, parsed strictly and sanitized; an address glued to other text is redacted too | Implemented and tested |

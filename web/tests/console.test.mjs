@@ -1220,3 +1220,60 @@ test("home, device list and inspection distinguish setup from a successful netwo
     assert.equal(list.querySelector(".plate").dataset.link, state);
   }
 });
+
+test("MCP copy is opt-in, copies only JSON, and keeps a manual fallback when clipboard access is denied", async (t) => {
+  const { MCPSetup, MCPConfig } = await vite.ssrLoadModule("/src/components/MCPSetup.tsx");
+  const { ensureCatalog, LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  await ensureCatalog("zh-CN");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, {window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true});
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.querySelector("main"));
+  const old = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const writes = [];
+  let denied = false;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: {clipboard: {
+    writeText: async (text) => { if (denied) throw Error("denied"); writes.push(text); }
+  }}});
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    if (old) Object.defineProperty(globalThis, "navigator", old);
+    else Reflect.deleteProperty(globalThis, "navigator");
+    for (const key of ["window","document","IS_REACT_ACT_ENVIRONMENT"]) Reflect.deleteProperty(globalThis, key);
+  });
+  const config = {mcpServers: {hometower: {command: "hometower-mcp", args: ["--mode", "local", "--keyring-client", "synthetic"]}}};
+  const info = {clientState:"active", defaultConnection:true, configText:JSON.stringify(config), steps:["Untranslated text"], tokenNote:"Private note"};
+  const client = {id:"synthetic",code:"agent-fixture",defaultConnection:true};
+  const request = t.mock.method(globalThis, "fetch", async (path, init) => {
+    assert.equal(path, "/api/local/clients/default");
+    assert.equal(init.method, "POST");
+    assert.deepEqual(JSON.parse(init.body), {});
+    return Response.json({client, instructions:info});
+  });
+  const zh = (element) => createElement(LangContext.Provider, {value:"zh-CN"}, element);
+  const render = (current) => act(() => root.render(zh(createElement(MCPSetup, {current,refresh:async()=>true}))));
+  await render(undefined);
+  const primary = () => document.querySelector(".mcp-quick button");
+  assert.equal(request.mock.callCount(), 0);
+  assert.equal(primary().textContent, "复制配置给 Agent");
+  await act(async()=>primary().click());
+  assert.equal(request.mock.callCount(),1);
+  assert.deepEqual(writes,[JSON.stringify(config)]);
+  assert.match(document.body.textContent,/已复制/);
+  await render(client);
+  denied=true;
+  await act(async()=>primary().click());
+  assert.ok(document.querySelector(".mcp-result details").open);
+  assert.equal(document.querySelector(".mcp-result pre").textContent, JSON.stringify(config));
+  assert.match(document.body.textContent,/复制失败/);
+  await render({...client,paused:true});
+  assert.ok(primary().disabled);
+  assert.equal(document.querySelector(".mcp-result"),null);
+  await act(()=>root.render(zh(createElement(MCPConfig,{info:{...info,defaultConnection:false}}))));
+  assert.match(document.body.textContent,/复制配置模板/);
+  assert.doesNotMatch(document.body.textContent,/Untranslated text|Private note/);
+  denied=false;
+  await act(async()=>document.querySelector(".mcp-config button").click());
+  assert.deepEqual(writes,[JSON.stringify(config),JSON.stringify(config)]);
+});

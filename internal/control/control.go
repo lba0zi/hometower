@@ -84,12 +84,13 @@ type Config struct {
 // ActionResult reports what an operator action did, including whether the
 // audit record could be written.
 type ActionResult struct {
-	PolicyVersion     string `json:"policyVersion"`
-	VoidedApprovals   int    `json:"voidedApprovals"`
-	CutCalls          int    `json:"cutCalls"`
-	CanceledProposals int    `json:"canceledProposals,omitempty"`
-	AuditWritten      bool   `json:"auditWritten"`
-	AuditError        string `json:"auditError,omitempty"`
+	CredentialCleanupPending bool   `json:"credentialCleanupPending,omitempty"`
+	PolicyVersion            string `json:"policyVersion"`
+	VoidedApprovals          int    `json:"voidedApprovals"`
+	CutCalls                 int    `json:"cutCalls"`
+	CanceledProposals        int    `json:"canceledProposals,omitempty"`
+	AuditWritten             bool   `json:"auditWritten"`
+	AuditError               string `json:"auditError,omitempty"`
 }
 
 type activeExec struct {
@@ -100,6 +101,7 @@ type activeExec struct {
 
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
+	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
 	mu             sync.Mutex
 	store          *store.Store
 	keyring        keyring.Store
@@ -417,6 +419,15 @@ func (m *Manager) Client(id string) (domain.Client, error) {
 // It stays available while the emergency stop is engaged and while the audit
 // sink is broken; the audit failure is reported in the result.
 func (m *Manager) RevokeClient(id string) (domain.Client, ActionResult, error) {
+	client, result, err := m.revokeClient(id)
+	if err == nil {
+		// Deny access durably first. The system keyring may be locked or slow.
+		result.CredentialCleanupPending = m.deleteMCPSecret(client.ID) != nil
+	}
+	return client, result, err
+}
+
+func (m *Manager) revokeClient(id string) (domain.Client, ActionResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

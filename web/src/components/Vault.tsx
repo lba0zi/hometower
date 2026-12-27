@@ -1,4 +1,5 @@
-import { CodeLabel } from "./CodeLabel";
+import { MCPSetup, MCPConfig, managementError } from "./MCPSetup";
+import { CodeLabel, labelFor } from "./CodeLabel";
 import { Changes } from "./Changes";
 import { useRef, useState } from "react";
 import type {
@@ -27,6 +28,7 @@ const ALL_ACTIONS: Action[] = [
 ];
 
 interface VaultProps {
+  refresh: () => Promise<boolean>;
   clients: AgentClient[];
   grants: AgentGrant[];
   policies: DevicePolicy[];
@@ -36,7 +38,7 @@ interface VaultProps {
   created: { code: string; token: string } | null;
   onStored: () => void;
   onCreateClient: (name: string, allowDiscoveryRead: boolean, allowOnboardingRequest: boolean) => Promise<void>;
-  onRevokeClient: (id: string) => Promise<void>;
+  onRevokeClient: (id: string) => Promise<boolean>;
   onPauseClient: (id: string) => Promise<void>;
   onResumeClient: (id: string) => Promise<void>;
   onFetchInstructions: (id: string) => Promise<ClientInstructions>;
@@ -63,6 +65,7 @@ function splitList(value: string): string[] {
 }
 
 export default function Vault({
+  refresh,
   clients,
   grants,
   policies,
@@ -89,6 +92,8 @@ export default function Vault({
 }: VaultProps) {
   const t = useT();
   const lang = useLang();
+  const current = clients.find((c) => c.defaultConnection && !c.revoked);
+  const [cleanup, setCleanup] = useState<string[]>([]);
   const [clientName, setClientName] = useState<string>("");
   const [newDiscoveryRead, setNewDiscoveryRead] = useState<boolean>(false);
   const [newOnboardingRequest, setNewOnboardingRequest] = useState<boolean>(false);
@@ -155,7 +160,7 @@ export default function Vault({
       }
     } catch (cause) {
       if (seq === panelSeq.current)
-        setPanelError(cause instanceof Error && cause.message !== "" ? cause.message : t("vault.panel.error"));
+        setPanelError(managementError(t, cause));
     }
   };
 
@@ -177,64 +182,75 @@ export default function Vault({
             <h3 className="card-title">{t("vault.title")}</h3>
             <p className="card-sub">{t("vault.sub")}</p>
           </div>
-          <div className="card-tools">
-            <span className="chip">
-              {clients.filter((client) => !client.revoked && !client.paused).length} {t("vault.active")}
-            </span>
+        </div>
+
+        <MCPSetup
+          key={clients.filter(c => c.defaultConnection && c.revoked).length}
+          current={current}
+          busy={busy}
+          refresh={refresh}
+          grant={(id) => {
+            setGrantClient(id);
+            setGrantActions([]);
+            setGrantDevice("");
+          }}
+        />
+        <details className="mcp-manual">
+          <summary>{t("mcp.manual")}</summary>
+          <p className="hint">{t("mcp.separate")}</p>
+          <div className="form-grid">
+            <label className="field">
+              <span>{t("vault.name")}</span>
+              <input
+                className="input"
+                value={clientName}
+                placeholder={t("vault.name")}
+                onChange={(event) => setClientName(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || created !== null || clientName.trim() === ""}
+              onClick={() =>
+                void guard(async () => {
+                  await onCreateClient(clientName.trim(), newDiscoveryRead, newOnboardingRequest);
+                  setClientName("");
+                  setNewDiscoveryRead(false);
+                  setNewOnboardingRequest(false);
+                })
+              }
+            >
+              {t("vault.create")}
+            </button>
           </div>
-        </div>
 
-        <div className="form-grid">
-          <label className="field">
-            <span>{t("vault.name")}</span>
-            <input
-              className="input"
-              value={clientName}
-              placeholder={t("vault.name")}
-              onChange={(event) => setClientName(event.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || clientName.trim() === ""}
-            onClick={() =>
-              void guard(async () => {
-                await onCreateClient(clientName.trim(), newDiscoveryRead, newOnboardingRequest);
-                setClientName("");
-                setNewDiscoveryRead(false);
-                setNewOnboardingRequest(false);
-              })
-            }
-          >
-            {t("vault.create")}
-          </button>
-        </div>
+          <div className="form-grid">
+            <label className="check field">
+              <input
+                type="checkbox"
+                checked={newDiscoveryRead}
+                onChange={(event) => setNewDiscoveryRead(event.target.checked)}
+              />
+              <span>
+                {t("vault.discovery")} <span className="chip">{t("vault.capabilities.defaultOff")}</span>
+              </span>
+              <span className="hint">{t("vault.discovery.hint")}</span>
+            </label>
+            <label className="check field">
+              <input
+                type="checkbox"
+                checked={newOnboardingRequest}
+                onChange={(event) => setNewOnboardingRequest(event.target.checked)}
+              />
+              <span>
+                {t("vault.onboarding")} <span className="chip">{t("vault.capabilities.defaultOff")}</span>
+              </span>
+              <span className="hint">{t("vault.onboarding.hint")}</span>
+            </label>
+          </div>
 
-        <div className="form-grid">
-          <label className="check field">
-            <input
-              type="checkbox"
-              checked={newDiscoveryRead}
-              onChange={(event) => setNewDiscoveryRead(event.target.checked)}
-            />
-            <span>
-              {t("vault.discovery")} <span className="chip">{t("vault.capabilities.defaultOff")}</span>
-            </span>
-            <span className="hint">{t("vault.discovery.hint")}</span>
-          </label>
-          <label className="check field">
-            <input
-              type="checkbox"
-              checked={newOnboardingRequest}
-              onChange={(event) => setNewOnboardingRequest(event.target.checked)}
-            />
-            <span>
-              {t("vault.onboarding")} <span className="chip">{t("vault.capabilities.defaultOff")}</span>
-            </span>
-            <span className="hint">{t("vault.onboarding.hint")}</span>
-          </label>
-        </div>
+        </details>
 
         {created !== null && (
           <div className="notice warn">
@@ -252,9 +268,7 @@ export default function Vault({
           </div>
         )}
 
-        {clients.length === 0 ? (
-          <p className="empty">{t("vault.empty")}</p>
-        ) : (
+        {clients.length > 0 && (
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -273,7 +287,7 @@ export default function Vault({
                     <td data-label={t("vault.code")} className="mono">
                       {client.code}
                     </td>
-                    <td data-label={t("vault.name")}>{client.displayName}</td>
+                    <td data-label={t("vault.name")}>{client.defaultConnection ? t("mcp.default") : client.displayName}</td>
                     <td data-label={t("vault.capabilities")}>
                       <div className="inline-list">
                         <label className="check" title={t("vault.discovery.hint")}>
@@ -303,7 +317,6 @@ export default function Vault({
                           {t("vault.onboarding")}
                         </label>
                       </div>
-                      <span className="hint">{t("vault.capabilities.defaultOff")}</span>
                     </td>
                     <td data-label={t("common.state")}>
                       <span className={client.revoked || client.paused ? "chip stop" : "chip ok"}>
@@ -372,11 +385,16 @@ export default function Vault({
                         <button
                           type="button"
                           className="btn btn-sm btn-danger"
-                          disabled={busy || client.revoked}
-                          onClick={() => void guard(() => onRevokeClient(client.id))}
+                          disabled={busy || (client.revoked && !cleanup.includes(client.id))}
+                          onClick={() => void guard(async () => {
+                            const pending = await onRevokeClient(client.id);
+                            setCleanup((prev) => [...prev.filter(id => id !== client.id), ...(pending ? [client.id] : [])]);
+                            if (grantClient === client.id) setGrantClient("");
+                          })}
                         >
-                          {t("common.revoke")}
+                          {cleanup.includes(client.id) ? t("ui.retry") : t("common.revoke")}
                         </button>
+                        {cleanup.includes(client.id) && <span role="alert">{t("mcp.cleanup")}</span>}
                       </div>
                     </td>
                   </tr>
@@ -386,7 +404,7 @@ export default function Vault({
           </div>
         )}
 
-        {panelClient !== "" && panelMode !== "" && (
+        {panelMode !== "" && clients.some(c => c.id === panelClient && !c.revoked) && (
           <section className="wizard-block client-panel" tabIndex={-1}>
             <div className="section-head">
               <div>
@@ -420,20 +438,9 @@ export default function Vault({
               </div>
             )}
             {panelMode === "instructions" && instructions !== null && (
-              <>
-                <p className="hint">{instructions.tokenNote}</p>
-                <pre className="code">{instructions.configText}</pre>
-                <pre className="code">{instructions.command}</pre>
-                <ol className="check-list">
-                  {instructions.steps.map((step) => (
-                    <li className="check-item" key={step}>
-                      <span className="fact-mark">→</span>
-                      <span>{step}</span>
-                    </li>
-                  ))}
-                </ol>
-                <p className="hint">{instructions.notice}</p>
-              </>
+              clients.some(c => c.id === panelClient && c.paused)
+                ? <p className="hint">{t("mcp.paused")}</p>
+                : <MCPConfig info={instructions} />
             )}
             {panelMode === "selfcheck" && selfCheck !== null && (
               <>
@@ -441,7 +448,7 @@ export default function Vault({
                   <span className={selfCheck.ok ? "chip ok" : "chip stop"}>
                     {selfCheck.ok ? t("vault.selfCheckOk") : t("vault.selfCheckFail")}
                   </span>{" "}
-                  {selfCheck.nextStep !== undefined && selfCheck.nextStep !== "" ? selfCheck.nextStep : ""}
+                  {!selfCheck.ok ? t("mcp.fix") : selfCheck.visibleDevices === 0 ? t("mcp.grant") : t("mcp.verify")}
                 </p>
                 <ul className="detail-list">
                   {selfCheck.checks.map((check) => (
@@ -449,8 +456,13 @@ export default function Vault({
                       <span className={check.ok ? "chip ok" : "chip stop"}>
                         {check.ok ? t("common.yes") : t("common.no")}
                       </span>
-                      <CodeLabel kind="check" raw={check.name} />
-                      <span className="hint">{check.detail}</span>
+                      <span>{labelFor(t, "check", check.name)}</span>
+                      <span className="hint">
+                        {check.name === "client_identity" && selfCheck.clientCode}
+                        {check.name === "policy_version" && selfCheck.policyVersion}
+                        {check.name === "secure_keyring" && !check.ok &&
+                          t(check.reason === "locked" ? "detail.credential.keyring_locked" : "detail.credential.keyring_unavailable")}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -458,9 +470,9 @@ export default function Vault({
             )}
             {panelMode === "preview" && preview !== null && (
               <>
-                <p className="hint">
-                  {preview.nextStep !== undefined && preview.nextStep !== "" ? preview.nextStep : ""}
-                </p>
+                {preview.devices.length === 0 && <p className="hint">
+                  {preview.clientState === "paused" ? t("mcp.paused") : t("mcp.grant")}
+                </p>}
                 {preview.devices.length === 0 ? (
                   <p className="empty">{t("vault.previewEmpty")}</p>
                 ) : (
@@ -468,18 +480,21 @@ export default function Vault({
                     {preview.devices.map((device) => (
                       <li className="detail-list-item" key={device.deviceId}>
                         <span className="mono">{device.code}</span>
-                        <span>{device.platform || t("common.unknown")}</span>
+                        <span>{device.alias || device.label} · {device.platform || t("common.unknown")}</span>
                         {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
                         {(device.operations ?? []).map((operation) => (
                           <span className={operation.available ? "chip ok" : "chip stop"} key={operation.action}>
                             <CodeLabel raw={operation.action} />
-                            {operation.approvalRequired ? " · approval" : ""}
-                            {operation.reason !== undefined && operation.reason !== ""
-                              ? ` · ${operation.reason}`
-                              : ""}
+                            {operation.approvalRequired && <> · {t("mcp.approval")}</>}
+                            {!operation.available && <> · {
+                              operation.reason === "device_paused" ? t("detail.paused")
+                              : operation.reason === "no_registered_files" ? t("mcp.noFiles")
+                              : operation.reason === "file_unsupported" ? t("code.denied_file_unsupported")
+                              : t("audit.filter.blocked")
+                            }</>}
                           </span>
                         ))}
-                        {(device.actions ?? []).length > 0 && (
+                        {!device.operations?.length && (device.actions ?? []).length > 0 && (
                           <span className="hint">
                             {device.actions.map((action) => (
                               <CodeLabel key={action} raw={action} />
@@ -517,9 +532,9 @@ export default function Vault({
             <span>{t("grant.client")}</span>
             <select className="select" value={grantClient} onChange={(event) => setGrantClient(event.target.value)}>
               <option value="">{t("grant.choose")}</option>
-              {clients.map((client) => (
+              {clients.filter(c => !c.revoked).map((client) => (
                 <option key={client.id} value={client.id}>
-                  {client.code}
+                  {client.defaultConnection ? t("mcp.default") : client.displayName} · {client.code}
                 </option>
               ))}
             </select>
@@ -554,7 +569,7 @@ export default function Vault({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || grantClient === "" || grantDevice === "" || grantActions.length === 0}
+            disabled={busy || !clients.some(c => c.id === grantClient && !c.revoked) || grantDevice === "" || grantActions.length === 0}
             onClick={() =>
               void guard(async () => {
                 if (grantActions.length === 0) {
@@ -695,7 +710,7 @@ export default function Vault({
                   setFilePath("");
                   setFileLabel("");
                 } catch (cause) {
-                  setFileError(cause instanceof Error ? cause.message : t("files.error"));
+                  setFileError(managementError(t, cause));
                   throw cause;
                 }
               })
@@ -764,7 +779,7 @@ export default function Vault({
                                   setReadResult(null);
                                   setReadResult({ ...(await onReadFile(deviceId, file.fileRef)), deviceId });
                                 } catch (cause) {
-                                  setFileError(cause instanceof Error ? cause.message : t("files.error"));
+                                  setFileError(managementError(t, cause));
                                 } finally {
                                   setReading(false);
                                 }
@@ -797,7 +812,7 @@ export default function Vault({
                                     setReadResult(null);
                                   }
                                 } catch (cause) {
-                                  setFileError(cause instanceof Error ? cause.message : t("files.error"));
+                                  setFileError(managementError(t, cause));
                                   throw cause;
                                 }
                               })

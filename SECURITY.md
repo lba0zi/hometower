@@ -71,8 +71,11 @@ Security Advisories once a fix is available.
 - MCP method isolation keeps agent clients away from management endpoints, but
   it does not replace OS account separation; multi-user accounts are not
   implemented in v0.1.0.
-- A client credential is stored only as a SHA-256 hash; the plaintext token is
-  shown once. MCP tool answers are projected through strict agent-safe shapes
+- The ledger stores only client token hashes. A manual token is shown once.
+  The default connection stores its token in the OS keyring for the same
+  local account. Use a separate identity for each additional agent. Copying
+  the same configuration shares the same grants. The command can include a
+  local installation path. MCP tool answers are projected through strict agent-safe shapes
   and redacted free text before they leave the adapter.
 - Device private keys never leave the local operating system keyring. The
   local installer sends passwords only over pinned SSH and clears temporary

@@ -286,6 +286,7 @@ export interface RevokeResult {
 /* ------------------------------------------------------------------ */
 
 export interface AgentClient {
+  defaultConnection?: boolean;
   id: string;
   code: string;
   displayName: string;
@@ -319,6 +320,7 @@ export interface FileReadResult {
 }
 
 export interface ClientCheck {
+  reason?: string;
   name: string;
   ok: boolean;
   detail: string;
@@ -372,13 +374,14 @@ export interface ClientSelfCheck {
 }
 
 export interface ClientInstructions {
+  defaultConnection?: boolean;
   clientCode: string;
   displayName: string;
   clientState: string;
   server: string;
   tokenFile: string;
   tokenNote: string;
-  command: string;
+  command?: string;
   config: Record<string, unknown>;
   configText: string;
   steps: string[];
@@ -431,6 +434,7 @@ export interface DevicePolicy {
 
 /** What an operator action did, including whether the audit record was written. */
 export interface ActionResult {
+  credentialCleanupPending?: boolean;
   policyVersion: string;
   voidedApprovals: number;
   cutCalls: number;

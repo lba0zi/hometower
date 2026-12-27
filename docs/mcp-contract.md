@@ -131,8 +131,18 @@ plus `paused`, granted `actions`, precomputed `operations` with `available`,
 fingerprint. Console endpoints expose the same shared preview and self-check
 rules for one client: `GET /api/local/clients/{id}/preview`,
 `GET /api/local/clients/{id}/self-check`, and
-`GET /api/local/clients/{id}/instructions` for a safe MCP config example that
-only references a token file placeholder and never includes the token.
+`GET /api/local/clients/{id}/instructions` for MCP configuration. It includes a
+keyring client ID and possibly the local adapter path for default connections
+or a token file placeholder for manual connections. It never includes a token.
+
+The console sends an empty JSON object to `POST /api/local/clients/default`
+only when the user requests the default configuration. The response contains
+`client` and `instructions`. A first request issues one identity with no
+grants, discovery or onboarding access. Repeating the request reuses that
+identity and its grants. A pause or missing credential blocks reuse. After
+revocation, copying again starts a fresh identity. Revocation invalidates
+the credential before deleting it. If `credentialCleanupPending` is true,
+unlock the system keyring and repeat the revoke request.
 
 ### file_read and file_download (local mode)
 
@@ -286,7 +296,10 @@ multi-user OS account isolation.
 
 - `--server` defaults to `HOMETOWER_SERVER` or `http://127.0.0.1:8080` and must
   be a loopback address; anything else is refused before a request is sent.
-- The token comes from `--token-file` or from `HOMETOWER_CLIENT_TOKEN`. There is
+- The default adapter uses `--keyring-client` with the console-issued ID and
+  matching loopback server. It refuses a simultaneous token file, and will
+  never use an environment token as a fallback.
+- Manual tokens come from `--token-file` or `HOMETOWER_CLIENT_TOKEN`. There is
   deliberately no `--token` flag: a token on the command line would be visible
   in the process list.
 - The four original tools, their schemas and the refusal of every management
@@ -538,6 +551,7 @@ carries a client credential with `403`, so a client can never approve, revoke,
 stop or read the ledger.
 
 The credential is identified only by the SHA-256 hash of a high entropy token.
-The plaintext token is returned once, when the client is created, and is never
-stored, never logged and never audited. A name a client reports about itself
+Manual tokens are shown once. A default token is stored in the system keyring
+and never sent to the browser. Neither is logged or audited.
+A name a client reports about itself
 never takes part in authentication.

@@ -619,6 +619,10 @@ export async function fetchLocalClients(): Promise<AgentClient[]> {
   return asArray(payload.clients).map(normalizeClient);
 }
 
+export async function prepareDefaultClient() {
+  return post<{client: AgentClient; instructions: ClientInstructions}>("/api/local/clients/default", {});
+}
+
 export async function createLocalClient(
   displayName: string,
   allowDiscoveryRead = false,

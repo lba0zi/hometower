@@ -346,6 +346,9 @@ func (m *Manager) selfChecksLocked(client domain.Client) []map[string]any {
 		add("policy_version", true, "policy "+m.policyVersion()+" is in force"),
 		add("secure_keyring", keyringOK, keyringDetail),
 	}
+	if status.Locked {
+		checks[5]["reason"] = "locked"
+	}
 	if !m.store.AuditWritable() {
 		checks[2]["detail"] = "the audit sink is not writable"
 	}

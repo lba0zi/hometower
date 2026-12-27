@@ -1,3 +1,4 @@
+import { managementError } from "./components/MCPSetup";
 import { isConnected } from "./components/DeviceStatus";
 import { RouterGuide, routerHint } from "./components/RouterGuide";
 import { Fleet } from "./components/Fleet";
@@ -346,9 +347,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           if (diff !== undefined && typeof diff === "object") {
             setMismatch(diff as HostKeyDiff);
           }
-          setActionError(sshActionError((key, vars) => translate(lang, key, vars), cause, cause.message));
+          const tr: typeof t = (key, vars) => translate(lang, key, vars);
+          setActionError(tab === "vault" ? managementError(tr, cause) : sshActionError(tr, cause, cause.message));
         } else {
-          setActionError(cause instanceof Error ? cause.message : "the request failed");
+          setActionError(tab === "vault" ? translate(lang, "vault.panel.error") : cause instanceof Error ? cause.message : "the request failed");
         }
         throw cause;
       } finally {
@@ -356,7 +358,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         setWorking("");
       }
     },
-    [refresh, lang],
+    [refresh, lang, tab],
   );
 
   const deviceActions = useMemo<DeviceActions>(
@@ -1080,6 +1082,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
           {tab === "vault" && (
             <Vault
+              refresh={refresh}
               clients={clients}
               grants={grants}
               policies={policies}
@@ -1095,11 +1098,15 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   pushReceipt(response.result);
                 })
               }
-              onRevokeClient={(id) =>
-                act(async () => {
+              onRevokeClient={async (id) => {
+                let pending = false;
+                await act(async () => {
                   const response = await revokeLocalClient(id);
+                  pending = !!response.result.credentialCleanupPending;
                   pushReceipt(response.result);
-                })
+                });
+                return pending;
+              }
               }
               onPauseClient={(id) =>
                 act(async () => {

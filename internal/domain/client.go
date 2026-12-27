@@ -8,8 +8,8 @@ import (
 // Client is a local agent credential of the M2 inspection mode.
 //
 // A client is identified only by the SHA-256 hash of a high entropy local
-// token. The plaintext token exists exactly once, in the response that created
-// the client: it is never stored, never logged and never audited. Code is the
+// token. Manual credentials are shown once. Default MCP credentials stay
+// in the OS keyring. Neither is stored in the ledger or logs. Code is the
 // pseudonymous label used in the audit trail and in the console.
 //
 // The display name is free text for the operator. It never takes part in
