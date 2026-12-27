@@ -771,3 +771,32 @@ test("the chart selects by id, bounds each sector, and never starts scanning und
   assert.equal(empty.querySelector(".empty").textContent,"No match");
   assert.equal(empty.querySelector("canvas"),null);
 });
+
+test("the isolated lighthouse retains a separated 3D lattice without halo, pedestal or sea", async () => {
+  const { lattice, project } = await vite.ssrLoadModule("/src/beacon/prism.ts");
+  const frame = { time: 0, yaw: -0.31, boot: 1, pulse: 1, pure: true, live: true };
+  for (const pitch of [6.25, 9, 12]) {
+    const points = lattice(pitch);
+    const draw = (overrides) => {
+      const dots = [];
+      project(points, { ...frame, ...overrides }, (x, y, hue, power) => {
+        assert.ok(Math.abs(x) < 290 && y > 0 && y < 1000);
+        assert.ok(Number.isInteger(hue) && hue >= 0 && hue < 4);
+        assert.ok(power > 0 && power < 3);
+        dots.push([x, y]);
+      });
+      return dots;
+    };
+    const isolated = draw({});
+    assert.ok(isolated.length > 1500);
+    assert.ok(isolated.every(([x]) => Math.abs(x) < 175));
+    for (const [lo, hi] of [[12, 90], [110, 180], [210, 250], [300, 350], [470, 600], [830, 912]]) {
+      assert.ok(isolated.some(([, y]) => y >= lo && y <= hi));
+    }
+    assert.ok(draw({ pure: false }).some(([x]) => Math.abs(x) > 220));
+    assert.deepEqual(draw({ pure: false, live: false }), isolated);
+    assert.deepEqual(draw({}), isolated);
+    assert.notDeepEqual(draw({ yaw: 0.43 }), isolated);
+    for (const boot of [0, 0.3, 0.76, 1]) draw({ pure: false, time: 2.7, pulse: 0.4, boot });
+  }
+});

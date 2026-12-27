@@ -356,7 +356,7 @@ body:not(:has(.theme-light)) {
 }
 .b-sea:after {
   background:
-    linear-gradient(180deg, var(--navy) 0%, transparent 22%, transparent 76%, var(--navy) 100%),
+    linear-gradient(180deg, var(--navy) 0%, transparent 10%, transparent 87%, var(--navy) 100%),
     linear-gradient(
       90deg,
       color-mix(in srgb, var(--shade), transparent 51%),
@@ -866,8 +866,8 @@ body:not(:has(.theme-light)) {
     top: var(--my) !important;
   }
   .b-marker span {
-    width: 94px;
-    max-width: 94px;
+    width: min(23vw, 94px);
+    max-width: 23vw;
   }
   .b-marker strong {
     font-size: 12px;
@@ -1115,4 +1115,63 @@ body:not(:has(.theme-light)) {
   word-break: break-word;
   line-height: 1.3;
   max-height: 2.6em;
+}
+
+.b-tools .b-focus {
+  color: var(--brand);
+  padding: 0;
+  width: 40px;
+}
+.b-tools .b-focus[aria-pressed="true"] {
+  border-color: var(--brand);
+}
+.beacon[data-pure="true"]
+  :is(.b-tide, .b-points, .b-dial, .b-bottom, .b-numbers, .b-tools button:not(.b-focus)),
+.beacon[data-pure="true"] .b-sea::before,
+.beacon[data-pure="true"] .b-sea::after {
+  display: none;
+}
+.beacon[data-pure="true"] .b-sea {
+  height: var(--vh);
+  background: #020513;
+}
+.theme-light .beacon[data-pure="true"] .b-sea {
+  background: #f2f8ff;
+}
+.beacon[data-pure="true"] .b-steer {
+  cursor: grab;
+}
+.beacon[data-pure="true"] .b-steer:active {
+  cursor: grabbing;
+}
+.beacon[data-pure="true"] .b-steer:focus-visible {
+  outline-offset: -5px;
+}
+.b-instruction {
+  position: absolute;
+  bottom: 2.3%;
+  inset-inline: var(--side);
+  text-align: center;
+  font-size: 13px;
+  color: var(--soft);
+  pointer-events: none;
+}
+@media (max-width: 760px) {
+  .b-tools .b-focus {
+    width: 37px;
+  }
+  .b-instruction {
+    font-size: 12px;
+  }
+}
+@media (max-width: 375px) {
+  .b-head {
+    gap: 3px;
+  }
+  .b-tools {
+    gap: 3px;
+  }
+  .b-head .b-tools button {
+    width: 33px;
+  }
 }

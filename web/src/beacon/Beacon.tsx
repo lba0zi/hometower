@@ -59,6 +59,9 @@ export function Beacon<D extends Unit>({
 }) {
   const t = useT();
   const [grid, setGrid] = useState(false);
+  const [pure, setPure] = useState(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("points") === "1",
+  );
   const root = useRef<HTMLElement>(null),
     el = useRef<HTMLDivElement>(null),
     dial = useRef<HTMLOutputElement>(null);
@@ -75,6 +78,8 @@ export function Beacon<D extends Unit>({
     navigator.hardwareConcurrency <= 2;
   const model = useRef<Target>({
     angle: bearing,
+    pure,
+    spin: -0.31,
     day: options.day,
     motion: options.motion,
     parked: false,
@@ -137,6 +142,7 @@ export function Beacon<D extends Unit>({
   useLayoutEffect(() => {
     Object.assign(model.current, {
       parked: grid,
+      pure,
       angle: bearing,
       day: options.day,
       motion: options.motion,
@@ -145,9 +151,21 @@ export function Beacon<D extends Unit>({
     });
     engine.current?.wake();
   });
+  function togglePoints() {
+    drag.current = null;
+    model.current.drag = null;
+    ignore.current = false;
+    setPure(!pure);
+  }
   function aim(e: PointerEvent<HTMLDivElement>) {
     if (!el.current) return;
     const r = el.current.getBoundingClientRect();
+    if (pure) {
+      const d = drag.current;
+      if (d) model.current.spin = d.origin + ((e.clientX - d.x) * Math.PI * 2) / Math.min(r.width, 680);
+      engine.current?.wake();
+      return;
+    }
     const x = (e.clientX - r.x - r.width / 2) / (r.width * (r.width < 620 ? 0.372 : 0.341)),
       y = (e.clientY - r.y - r.height * 0.526) / (0.347 * r.height);
     if (Math.hypot(x, y) < 0.19) return;
@@ -157,7 +175,13 @@ export function Beacon<D extends Unit>({
   function down(e: PointerEvent<HTMLDivElement>, deck: boolean) {
     if (e.button || !e.isPrimary || (busy && !options.scanning) || grid) return;
     ignore.current = false;
-    drag.current = { id: e.pointerId, x: e.clientX, origin: index, deck, moved: false };
+    drag.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      origin: pure ? model.current.spin : index,
+      deck,
+      moved: false,
+    };
     if (!deck || e.currentTarget.classList.contains("b-dial")) e.currentTarget.setPointerCapture(e.pointerId);
     if (!deck) aim(e);
   }
@@ -186,7 +210,7 @@ export function Beacon<D extends Unit>({
     model.current.drag = null;
     drag.current = null;
     engine.current?.wake();
-    if (e.type !== "pointerup" || d.deck || a === null || (busy && !options.scanning)) return;
+    if (pure || e.type !== "pointerup" || d.deck || a === null || (busy && !options.scanning)) return;
     const n = nearest(
       a,
       group.map((_, i) => slot(i, group.length)),
@@ -204,21 +228,31 @@ export function Beacon<D extends Unit>({
       ref={root}
       className="beacon"
       data-grid={grid}
+      data-pure={pure}
       data-stop={options.stopped}
       onKeyDown={(e) => {
+        if (e.key === "Escape" && pure) {
+          togglePoints();
+          root.current?.querySelector<HTMLButtonElement>(".b-focus")?.focus();
+          return;
+        }
         if (e.key === "Escape" && grid) {
           expand(false);
           root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
         }
         if (!grid && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
           e.preventDefault();
-          step(e.key === "ArrowRight" ? 1 : -1);
+          const dir = e.key === "ArrowRight" ? 1 : -1;
+          if (pure) {
+            model.current.spin += (dir * Math.PI) / 12;
+            engine.current?.wake();
+          } else step(dir);
         }
       }}
     >
       <header className="b-head">
         <div className="b-heading">
-          <h2>{t("beacon.title")}</h2>
+          <h2>{t(pure ? "beacon.points" : "beacon.title")}</h2>
           <div className="b-numbers">
             <b>{String(count).padStart(2, "0")}</b> {t("stat.policy.devices")} <i />{" "}
             <b>{String(devices.filter((d) => d.reachability === "online").length).padStart(2, "0")}</b>{" "}
@@ -226,6 +260,33 @@ export function Beacon<D extends Unit>({
           </div>
         </div>
         <div className="b-tools">
+          {!grid && (
+            <button
+              type="button"
+              className="b-focus"
+              aria-pressed={pure}
+              title={t(pure ? "beacon.back" : "beacon.points")}
+              aria-label={t(pure ? "beacon.back" : "beacon.points")}
+              onClick={togglePoints}
+            >
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                {pure ? (
+                  <path d="M5 5l14 14M5 19 19 5" stroke="currentColor" strokeWidth="1.7" />
+                ) : (
+                  <g fill="currentColor">
+                    {Array.from({ length: 9 }, (_, i) => (
+                      <circle
+                        key={i}
+                        cx={5 + (i % 3) * 7}
+                        cy={5 + Math.floor(i / 3) * 7}
+                        r={i === 4 ? 2.4 : 1.55}
+                      />
+                    ))}
+                  </g>
+                )}
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="b-grid"
@@ -271,7 +332,15 @@ export function Beacon<D extends Unit>({
       <div ref={el} className="b-sea" inert={grid}>
         <canvas ref={tide} className="b-tide" aria-hidden="true" />
         <canvas className="b-optics" ref={rays} aria-hidden="true" />
-        <div className="b-steer" onPointerDown={(e) => down(e, false)} {...gestures} />
+        {pure && <div className="b-instruction">{t("beacon.rotate")}</div>}
+        <div
+          className="b-steer"
+          tabIndex={pure ? 0 : undefined}
+          role={pure ? "group" : undefined}
+          aria-label={pure ? t("beacon.rotate") : undefined}
+          onPointerDown={(e) => down(e, false)}
+          {...gestures}
+        />
         <div className="b-points">
           {group.map((d, i) => {
             const alpha = slot(i, group.length);
