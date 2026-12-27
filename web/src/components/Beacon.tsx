@@ -15,7 +15,7 @@ export default function Beacon() {
           <stop offset=".25" stopColor="#ffd26a" stopOpacity=".62" />
           <stop offset="1" stopColor="#ffb339" stopOpacity="0" />
         </radialGradient>
-        <filter id={id + "melt"} x="-90%" y="-150%" width="280%" height="400%">
+        <filter id={id + "melt"} filterUnits="userSpaceOnUse" x="110" y="33" width="152" height="50">
           <feGaussianBlur stdDeviation="2.5" />
           <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" />
         </filter>

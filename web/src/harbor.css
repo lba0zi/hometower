@@ -251,7 +251,7 @@ html[data-day] body {
 }
 .tab.on svg,
 .filter-pill.on {
-  animation: jelly var(--tap) var(--spring);
+  animation: jelly 220ms var(--spring);
 }
 .tool:active {
   transform: scale(0.83, 1.13);
@@ -865,7 +865,7 @@ section.fold {
   z-index: 10;
   inset: 0;
   pointer-events: none;
-  perspective: 1200px;
+  perspective: max(1200px, 95vw);
   animation: exchange var(--turn) both;
 }
 .theme-light .mirror {
@@ -892,15 +892,14 @@ section.fold {
     var(--glow)
   );
   background-size: 220% 100%;
-  animation: reflect var(--turn) var(--settle) both;
+  animation: reflect var(--turn) cubic-bezier(.25,.52,.35,1) both;
 }
 .theme-dark .mirror::before,
 .theme-dark .mirror::after {
   --turn-angle: -94deg;
 }
 .mirror::after {
-  transform-origin: left;
-  inset: 0 0 0 50%;
+  /* Reflect the left face around its right edge, the viewport center. */
   --reflection: -1;
 }
 .sweep {
@@ -908,13 +907,14 @@ section.fold {
   animation: sweep 1.8s var(--settle);
 }
 .drop {
-  animation: melt var(--turn) var(--settle);
+  transform-origin: 186px 58px;
+  animation: melt var(--turn) cubic-bezier(.42,0,.35,1);
 }
 .west {
-  --offset: -48px;
+  --offset: -60px;
 }
 .east {
-  --offset: 48px;
+  --offset: 60px;
 }
 .particles {
   position: absolute;
@@ -925,12 +925,12 @@ section.fold {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--ok);
   opacity: 0;
-  animation: scatter var(--move) ease-out 0.94s;
+  animation: scatter var(--turn) ease-out 0.85s;
 }
 .particles i:nth-child(2) {
   --x: -56px;
@@ -987,7 +987,10 @@ section.fold {
 }
 @keyframes melt {
   from {
-    transform: translateX(var(--offset));
+    transform: translateX(var(--offset)) scale(1);
+  }
+  55% {
+    transform: translateX(calc(var(--offset) * .32)) scale(1.28, .94);
   }
   to {
     transform: translateX(0);
