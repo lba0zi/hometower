@@ -69,6 +69,7 @@ import { sshActionError } from "./components/RouterGuide";
 import Discovery from "./components/Discovery";
 import { AuditCard, Receipts, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
+import { useCardInspections } from "./components/QuickInspection";
 import type { DeviceActions } from "./components/LocalDeviceCard";
 import PendingProposals from "./components/PendingProposals";
 import TakeoverWizard from "./components/TakeoverWizard";
@@ -522,6 +523,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     ),
   );
   const auditBroken = status !== null && status.auditWritable === false;
+  const cardChecks = useCardInspections(refresh,
+    busy || stop || stopping || keyringBlocked || auditBroken || !!syncError);
 
   const closeDetail = () => {
     wizardRequest.current++;
@@ -1046,6 +1049,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                         day: theme === "light",
                         motion,
                         stopped: stop || stopping,
+                        cardChecks,
                         list: () => {
                           setChart(false);
                           window.scrollTo(0, 0);
@@ -1075,6 +1079,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   <LocalDeviceCard
                     key={device.id}
                     stopped={stop || stopping}
+                    cardChecks={cardChecks}
                     device={device}
                     busy={busy}
                     probe={probe}

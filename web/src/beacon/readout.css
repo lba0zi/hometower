@@ -121,7 +121,7 @@
   width: 100%;
 }
 .beacon[data-grid="true"] .b-readout,
-.device .b-readout {
+.device-readings {
   grid-column: 1 / -1;
   border-block-start: 1px solid var(--line-strong);
   padding-block-start: 11px;
@@ -156,8 +156,8 @@
 }
 @media (max-width: 960px) {
   .beacon[data-grid="false"]:has(.b-card[data-pos="0"] .b-readout) {
-    --bank: 182px;
-    --view: max(535px, calc(100dvh - var(--hnav) - var(--foot)));
+    --bank: 229px;
+    --view: max(510px, calc(100dvh - var(--hnav) - var(--foot)));
   }
   .beacon[data-grid="false"] .b-bottom:has(.b-card[data-pos="0"] .b-readout) {
     position: relative;
@@ -166,6 +166,7 @@
   .beacon[data-grid="false"] .b-card[data-pos="0"]:has(.b-readout) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
+    min-height: calc(var(--bank) - 49px);
     gap: 8px;
     padding-block: 9px 12px;
   }
@@ -191,4 +192,97 @@
 }
 @media (max-width: 460px) {
   .beacon[data-grid="false"] .b-card:has(.b-readout) .b-enter { margin-inline-end: 83px; }
+}
+
+/* Separate controls keep opening a card and starting a check independent. */
+.b-quick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid currentColor;
+  color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 7%, var(--panel));
+  font: 650 13px/1.2 var(--font-mono);
+  letter-spacing: .025em;
+  transition: background-color .18s, color .18s;
+}
+.b-quick svg {
+  width: 18px;
+  height: 18px;
+}
+.b-quick:enabled:is(:hover, :focus-visible) {
+  color: var(--paper);
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.b-quick[data-phase="running"] {
+  color: var(--warn);
+  opacity: 1;
+  cursor: progress;
+}
+.b-quick[data-phase="running"] svg {
+  animation: quick-sweep 1s linear infinite;
+}
+@keyframes quick-sweep {
+  to { transform: rotate(360deg); }
+}
+.b-quick[data-phase="updated"] {
+  color: var(--paper);
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.b-quick[data-phase="error"] {
+  color: var(--stop);
+}
+.device-readings {
+  display: grid;
+  gap: 12px;
+}
+.beacon[data-grid="true"] .b-quick {
+  margin: 0 16px 16px;
+}
+@media (min-width: 961px) {
+  .beacon[data-grid="false"] .b-slot:has(.b-quick) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(112px, 9vw, 148px);
+    align-items: center;
+    gap: 1.1vw;
+  }
+  .beacon[data-grid="false"] .b-slot:has(.b-quick) .b-card {
+    gap: 1vw;
+  }
+  .beacon[data-grid="false"] .b-slot:has(.b-quick) .b-readout {
+    min-width: min(32vw, 385px);
+  }
+}
+@media (min-width: 961px) and (max-width: 1220px) {
+  .b-bottom:has(.b-quick) .b-pager span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .b-bottom:has(.b-quick) .b-pager { gap: 7px; }
+}
+@media (min-width: 961px) and (max-width: 1540px) {
+  .beacon[data-grid="false"] .b-quick {
+    padding-inline: 6px;
+    font-size: 12px;
+    letter-spacing: 0;
+    gap: 5px;
+  }
+  .b-slot:has(.b-quick) .b-enter span { display: none; }
+  .beacon[data-grid="false"] .b-slot:has(.b-quick) .hardware { width: 58px; }
+  .beacon[data-grid="false"] .b-slot:has(.b-quick) .b-info { column-gap: 6px; }
+}
+@media (max-width: 960px) {
+  .beacon[data-grid="false"] .b-quick {
+    width: 100%;
+    min-height: 40px;
+    margin-bottom: 8px;
+  }
 }

@@ -1,6 +1,7 @@
 import { DeviceStatus, deviceStatus, isConnected, needsSetup } from "../components/DeviceStatus";
 import { memo, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { InspectionReadout } from "./InspectionReadout";
+import { QuickInspection, type CardInspections } from "../components/QuickInspection";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { StationID } from "../components/BrandMark";
@@ -16,6 +17,7 @@ export interface BeaconOptions {
   day: boolean;
   motion: boolean;
   stopped: boolean;
+  cardChecks?: CardInspections;
   scanning?: boolean;
   discover?: () => void;
   scan?: () => void;
@@ -129,13 +131,13 @@ export function Beacon<D extends Unit>({
     pointAt(null);
     drag.current = null;
     if (!reduced())
-      root.current?.querySelectorAll<HTMLElement>(".b-card").forEach((e) => {
+      root.current?.querySelectorAll<HTMLElement>(".b-slot").forEach((e) => {
         if (e.dataset.pos !== "out" && e.offsetWidth) bounds.set(e.dataset.slot!, e.getBoundingClientRect());
       });
     setGrid(open);
   }
   useLayoutEffect(() => {
-    const list = root.current?.querySelectorAll<HTMLElement>(".b-card");
+    const list = root.current?.querySelectorAll<HTMLElement>(".b-slot");
     if (!list || !before.current.size) return;
     list.forEach((item, i) => {
       const first = before.current.get(item.dataset.slot!);
@@ -424,54 +426,59 @@ export function Beacon<D extends Unit>({
             const card = "alias" in d && d.adoption === "managed" && d.protocol === "ssh" ? d.inspectionCard : undefined;
             const description = card ? readoutId + "-" + i : undefined;
             return (
-              <button
-                type="button"
-                key={d.id}
-                className="b-card"
-                data-slot={d.id}
-                data-pos={out ? "out" : pos}
-                data-link={status.state}
-                aria-label={name(d) + " · " + status.text + (focused && !grid ? " · " + t("beacon.open") : "")}
-                aria-pressed={focused}
-                aria-describedby={description}
-                disabled={busy && !options.scanning}
-                tabIndex={focused || grid ? 0 : -1}
-                onClick={(e) => {
-                  if (ignore.current && e.detail) {
-                    ignore.current = false;
-                    return;
-                  }
-                  if (grid) {
-                    select(d.id);
-                    expand(false);
-                    root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
-                  } else if (!focused) select(d.id);
-                  else if (!busy) inspect();
-                }}
-              >
-                <Hardware kind={kind(d)} online={status.state === "online"} />
-                <span className="b-info">
-                  <DeviceStatus status={status} />
-                  <b>{label(d)}</b>
-                  <span className="b-address">{d.address}</span>
-                </span>
-                {card && (
-                  <InspectionReadout
-                    id={description}
-                    card={card}
-                    stopped={options.stopped || status.state === "paused"}
-                    offline={status.state === "offline"}
-                  />
-                )}
-                <span className="b-serial" aria-hidden="true">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                {focused && !grid && (
-                  <span className="b-enter" aria-label={t("beacon.open")}>
-                    <span>{t("beacon.open")}</span> ↗
+              <div className="b-slot" key={d.id} data-slot={d.id} data-link={status.state} data-pos={out ? "out" : pos}>
+                <button
+                  type="button"
+                  className="b-card"
+                  data-slot={d.id}
+                  data-pos={out ? "out" : pos}
+                  data-link={status.state}
+                  aria-label={name(d) + " · " + status.text + (focused && !grid ? " · " + t("beacon.open") : "")}
+                  aria-pressed={focused}
+                  aria-describedby={description}
+                  disabled={busy && !options.scanning}
+                  tabIndex={focused || grid ? 0 : -1}
+                  onClick={(e) => {
+                    if (ignore.current && e.detail) {
+                      ignore.current = false;
+                      return;
+                    }
+                    if (grid) {
+                      select(d.id);
+                      expand(false);
+                      root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
+                    } else if (!focused) select(d.id);
+                    else if (!busy) inspect();
+                  }}
+                >
+                  <Hardware kind={kind(d)} online={status.state === "online"} />
+                  <span className="b-info">
+                    <DeviceStatus status={status} />
+                    <b>{label(d)}</b>
+                    <span className="b-address">{d.address}</span>
                   </span>
+                  {card && (
+                    <InspectionReadout
+                      id={description}
+                      card={card}
+                      stopped={options.stopped || status.state === "paused"}
+                      offline={status.state === "offline"}
+                    />
+                  )}
+                  <span className="b-serial" aria-hidden="true">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  {focused && !grid && (
+                    <span className="b-enter" aria-label={t("beacon.open")}>
+                      <span>{t("beacon.open")}</span> ↗
+                    </span>
+                  )}
+                </button>
+                {card && options.cardChecks && (focused || grid) && (
+                  <QuickInspection id={d.id} name={name(d)} card={card} checks={options.cardChecks}
+                    stopped={options.stopped || status.state === "paused"} />
                 )}
-              </button>
+              </div>
             );
           })}
         </div>

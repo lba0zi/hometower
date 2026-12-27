@@ -1474,6 +1474,87 @@ test("read access scopes services, preserves deadlines and discards stale edits"
   assert.match(html, /Deny/);
 });
 
+test("quick inspection is a sibling action on the focused local SSH card and respects stop", async () => {
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const { LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  await ensureCatalog("zh-CN");
+  const ssh = { id: "one", alias: "Gateway", protocol: "ssh", adoption: "managed", reachability: "online",
+    inspectionCard: { version: "r1", mode: "manual" } };
+  const draw = (device, stopped = false) => JSDOM.fragment(renderToStaticMarkup(
+    createElement(LangContext.Provider, { value: "zh-CN" }, createElement(Fleet, {
+      devices: [device, { ...ssh, id: "two" }], selected: "one", pins: [], kind: () => "router",
+      beacon: { day: false, motion: false, stopped, cardChecks: { phases: {}, blocked: false, run: assert.fail } },
+    })),
+  ));
+  const page = draw(ssh);
+  assert.equal(page.querySelectorAll(".b-quick").length, 1);
+  const button = page.querySelector(".b-slot[data-slot=one] .b-card + button.b-quick");
+  assert.equal(button.textContent, "立即巡检");
+  assert.equal(button.getAttribute("aria-label"), "立即巡检 · Gateway");
+  assert.equal(button.disabled, false);
+  assert.equal(draw(ssh, true).querySelector(".b-quick").disabled, true);
+  assert.equal(draw({ ...ssh, paused: true }).querySelector(".b-quick").disabled, true);
+  for (const overrides of [{ protocol: "adb-tls" }, { adoption: "pending_verify" }, { adoption: "revoked" }]) {
+    assert.equal(draw({ ...ssh, ...overrides }).querySelector(".b-quick"), null);
+  }
+});
+
+test("quick checks lock per device, refresh the inventory and never replay a failed request", async t => {
+  const { QuickInspection, useCardInspections } = await vite.ssrLoadModule("/src/components/QuickInspection.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const requests = [];
+  const refresh = t.mock.fn(async () => true);
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise(resolve => {
+    requests.push({ url, method: init.method, body: JSON.parse(init.body), resolve });
+  }));
+  function Pair({ blocked, second }) {
+    const checks = useCardInspections(refresh, blocked);
+    return ["a/b", "c"].map(id => createElement(QuickInspection, {
+      key: id, id, name: id, checks, card: { version: id, mode: "eco", ...(id === "c" && second) },
+    }));
+  }
+  const render = (second = {}, blocked = false) => act(() => root.render(createElement(Pair, { second, blocked })));
+  await render();
+  const [one, two] = main.querySelectorAll(".b-quick");
+  assert.equal(requests.length, 0);
+  await act(() => { one.click(); one.click(); });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].url, "/api/local/devices/a%2Fb/inspection/refresh");
+  assert.deepEqual(requests[0].body, { version: "a/b" });
+  assert.equal(one.disabled, true);
+  assert.equal(two.disabled, false);
+  await act(() => two.click());
+  assert.equal(requests[1].url, "/api/local/devices/c/inspection/refresh");
+  await act(() => requests[1].resolve(Response.json({}, { status: 409 })));
+  assert.equal(two.dataset.phase, "error");
+  assert.equal(one.dataset.phase, "running");
+  await act(() => requests[0].resolve(Response.json({ observations: [{ resultCode: "ok", cached: false }] })));
+  assert.equal(one.dataset.phase, "updated");
+  assert.equal(two.disabled, false);
+  await act(() => two.click());
+  await act(() => requests[2].resolve(Response.json({ lastError: "offline", observations: [{ resultCode: "ok" }] })));
+  assert.equal(two.dataset.phase, "error");
+  assert.equal(refresh.mock.callCount(), 3);
+  for (const options of [{ stopped: true }, { running: true }, { version: undefined }]) {
+    await render(options);
+    assert.equal(two.disabled, true);
+    await act(() => two.click());
+  }
+  await render({}, true);
+  assert.ok(one.disabled && two.disabled);
+  assert.equal(requests.length, 3);
+});
+
 test("inspection mode edits are explicit, bounded and isolated from grants and manual refresh", async (t) => {
   const { default: Panel } = await vite.ssrLoadModule("/src/components/InspectionPanel.tsx");
   const dom = new JSDOM("<main></main>", { url: "http://console.example" });

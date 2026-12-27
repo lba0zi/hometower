@@ -1,5 +1,6 @@
 import { DeviceStatus, deviceStatus } from "./DeviceStatus";
 import { InspectionReadout } from "../beacon/InspectionReadout";
+import { QuickInspection, type CardInspections } from "./QuickInspection";
 import { CodeLabel } from "./CodeLabel";
 import { useState } from "react";
 import type { OnboardDevice, ProbeResult } from "../types";
@@ -24,6 +25,7 @@ export interface DeviceActions {
 
 interface LocalDeviceCardProps {
   stopped?: boolean;
+  cardChecks?: CardInspections;
   device: OnboardDevice;
   busy: boolean;
   probe: ProbeResult | null;
@@ -31,7 +33,7 @@ interface LocalDeviceCardProps {
   actions: DeviceActions;
 }
 
-export default function LocalDeviceCard({ device, busy, probe, verifyNote, actions, stopped }: LocalDeviceCardProps) {
+export default function LocalDeviceCard({ device, busy, probe, verifyNote, actions, stopped, cardChecks }: LocalDeviceCardProps) {
   const t = useT();
   const lang = useLang();
   const [reason, setReason] = useState<string>("");
@@ -115,7 +117,11 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
       </div>
 
       {device.inspectionCard && device.adoption === "managed" && device.protocol === "ssh" && (
-        <InspectionReadout card={device.inspectionCard} stopped={stopped || device.paused} offline={device.reachability === "offline"} />
+        <div className="device-readings">
+          <InspectionReadout card={device.inspectionCard} stopped={stopped || device.paused} offline={device.reachability === "offline"} />
+          {cardChecks && <QuickInspection id={device.id} name={device.alias || device.code}
+            card={device.inspectionCard} checks={cardChecks} stopped={stopped || device.paused} />}
+        </div>
       )}
 
       {device.sshProfile === "openwrt" && active && !device.hostKeyFingerprint && (

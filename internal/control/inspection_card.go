@@ -11,7 +11,9 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
-	Mode         string            `json:"mode"`
+	Mode string `json:"mode"`
+	// Only the local owner receives the version for an actionable scope.
+	Version      string            `json:"version,omitempty"`
 	NextAt       time.Time         `json:"nextAt,omitzero"`
 	Running      bool              `json:"running,omitempty"`
 	Stopped      bool              `json:"stopped,omitempty"`
@@ -49,8 +51,8 @@ type cardService struct {
 	State string `json:"state"`
 }
 
-// InspectionCards reads all scopes in one query. In particular it never
-// opens a device's setup wizard or schedules work when the page is opened.
+// InspectionCards reads all scopes together. Opening the page never opens
+// a device's setup wizard, schedules work or queries policy per device.
 func (m *Manager) InspectionCards(devices []domain.OnboardDevice) (map[string]InspectionCard, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -62,6 +64,7 @@ func (m *Manager) InspectionCards(devices []domain.OnboardDevice) (map[string]In
 	for _, s := range schedules {
 		byID[s.DeviceID] = s
 	}
+	policyVersion := m.policyVersion()
 	cards := make(map[string]InspectionCard)
 	for _, d := range devices {
 		if !supportsInspection(d) {
@@ -71,7 +74,12 @@ func (m *Manager) InspectionCards(devices []domain.OnboardDevice) (map[string]In
 		if !ok {
 			s.Settings.Mode = "manual"
 		}
-		cards[d.ID] = projectInspectionCard(m.inspectionViewLocked(d, s))
+		card := projectInspectionCard(m.inspectionViewLocked(d, s))
+		if !card.Stopped && (healthCapable(d) || s.Settings.Disk || len(s.Settings.Services) > 0) {
+			// Bind a click to the scope displayed, just like the detail panel.
+			card.Version = s.Revision + ":" + policyVersion
+		}
+		cards[d.ID] = card
 	}
 	return cards, nil
 }

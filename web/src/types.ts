@@ -274,6 +274,7 @@ export interface CardSample {
 
 export interface InspectionCard {
   mode: InspectionMode;
+  version?: string;
   nextAt?: string;
   stopped?: boolean;
   running?: boolean;

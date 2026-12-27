@@ -119,11 +119,13 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 		return c.mustGet("/api/local/devices", 200)["inspections"].(map[string]any)[d].(map[string]any)
 	}
 	start := target.server.ExecCount()
-	if v := card(); v["mode"] != "manual" || v["system"] != nil || v["disk"] != nil || v["services"] != nil {
+	initial := card()
+	if initial["mode"] != "manual" || initial["system"] != nil || initial["disk"] != nil || initial["services"] != nil {
 		t.Fatal("default card invented a reading")
 	}
 	view := state()
-	if view["nextAt"] != nil || view["settings"].(map[string]any)["mode"] != "manual" || target.server.ExecCount() != start {
+	if initial["version"] == nil || initial["version"] != view["version"] || view["nextAt"] != nil ||
+		view["settings"].(map[string]any)["mode"] != "manual" || target.server.ExecCount() != start {
 		t.Fatal("default policy opened SSH", view)
 	}
 	policy := map[string]any{"mode": "custom", "services": []string{"unknown"}, "disk": true, "systemSeconds": 60, "diskSeconds": 300, "serviceSeconds": 60}
@@ -142,10 +144,14 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 	cmd := executor.SystemHealthCommand(false)
 	target.server.SetOutput(cmd, healthReply)
 	logins := target.server.Logins()
-	refresh := func(want int) map[string]any {
-		return c.mustPost(url+"/inspection/refresh", map[string]any{"version": view["version"]}, want)
+	refresh := func(version any, want int) map[string]any {
+		return c.mustPost(url+"/inspection/refresh", map[string]any{"version": version}, want)
 	}
-	view = refresh(200)
+	refresh(initial["version"], 409)
+	if target.server.ExecCount() != start || target.server.Logins() != logins {
+		t.Fatal("stale card contacted the device")
+	}
+	view = refresh(card()["version"], 200)
 	if view["lastError"] != nil || len(view["observations"].([]any)) != 4 || target.server.ExecCount() != start+4 || target.server.Logins() != logins+1 {
 		t.Fatalf("expected 4 commands, one SSH login: %+v", view)
 	}
@@ -155,14 +161,14 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 		h := entry["system"].(map[string]any)
 		if entry["mode"] != "custom" || h["cpuBusyPercent"] != float64(30) || h["memoryUsedPercent"] != float64(50) ||
 			h["sampledAtUnixMs"] == nil || h["interfaces"] != nil || entry["disk"].(map[string]any)["mount"] != "/" ||
-			len(entry["services"].([]any)) != 2 || entry["serviceCount"] != float64(2) || entry["version"] != nil {
+			len(entry["services"].([]any)) != 2 || entry["serviceCount"] != float64(2) || entry["version"] != view["version"] {
 			t.Fatal("wrong home readout", entry)
 		}
 	}
 	if target.server.ExecCount() != start+4 || target.server.Logins() != logins+1 {
 		t.Fatal("inventory refresh opened SSH or ran commands")
 	}
-	view = refresh(200)
+	view = refresh(view["version"], 200)
 	if target.server.ExecCount() != start+8 {
 		t.Fatal("manual refresh served from cache")
 	}
@@ -195,10 +201,10 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 	if view["stopped"] != true || view["nextAt"] != nil {
 		t.Fatal("paused device due")
 	}
-	if v := card(); v["stopped"] != true || v["mode"] != "custom" || v["nextAt"] != nil {
+	if v := card(); v["stopped"] != true || v["mode"] != "custom" || v["nextAt"] != nil || v["version"] != nil {
 		t.Fatal("paused home readout")
 	}
-	refresh(409)
+	refresh(view["version"], 409)
 	c.mustPost(url+"/resume", map[string]any{}, 200)
 	c.whitelist(d, []string{"/"}, []string{"demo-agent"})
 	c.whitelist(d, []string{"/"}, []string{"demo-agent", "backup.timer"})
