@@ -969,6 +969,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 <Surface trigger={trigger} key={"detail-" + detail.device.id} close={closeDetail}>
                   <DeviceDetail
                     detail={detail}
+                    onInspect={act}
                     policy={policies.find((p) => p.deviceId === detail.device.id)}
                     onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === detail.device.id ? verifyNote : undefined}

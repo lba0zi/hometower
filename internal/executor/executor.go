@@ -210,6 +210,7 @@ type Target struct {
 
 // Hooks lets a caller observe a running call.
 type Hooks struct {
+	Inspections *InspectionPool
 	// OnConn is called once the authenticated connection exists and before
 	// the command runs. A caller that has to be able to cut a running call
 	// off stores the closer here. It works for both SSH and ADB.
@@ -279,34 +280,7 @@ func (e *Executor) run(ctx context.Context, target Target, command string, hooks
 		return e.runADB(callCtx, ctx, target, protocol, command, hooks)
 	}
 
-	expected := target.Expected
-	conn, err := e.dial(callCtx, sshclient.Config{
-		Address:  target.Address,
-		Port:     target.Port,
-		Username: target.Username,
-		Signer:   target.Signer,
-		Expected: &expected,
-		Timeout:  e.timeout,
-	})
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	if hooks.OnConn != nil {
-		hooks.OnConn(conn)
-	}
-
-	if target.SSHProfile == domain.SSHProfileOpenWrt && !conn.IsDropbear() {
-		return nil, sshclient.ErrNotDropbear
-	}
-	out, err := conn.RunLimited(callCtx, command, nil, e.maxOutput)
-	if err != nil {
-		if callCtx.Err() != nil || ctx.Err() != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInterrupted, err)
-		}
-		return nil, err
-	}
-	return out, nil
+	return e.runSSH(callCtx, target, command, hooks)
 }
 
 func (e *Executor) runADB(callCtx, parent context.Context, target Target, protocol domain.DeviceProtocol, command string, hooks Hooks) ([]byte, error) {

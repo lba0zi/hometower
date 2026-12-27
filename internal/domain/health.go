@@ -4,6 +4,8 @@ package domain
 // strings, interface names, addresses or arbitrary result keys. Optional
 // observations are absent if unavailable, distinct from a measured zero.
 type SystemHealth struct {
+	OnBattery          *bool        `json:"onBattery,omitempty"`
+	BatteryPercent     *int64       `json:"batteryPercent,omitempty"`
 	SampledAtUnixMS    int64        `json:"sampledAtUnixMs"`
 	UptimeSeconds      float64      `json:"uptimeSeconds"`
 	SampleSeconds      float64      `json:"sampleSeconds"`

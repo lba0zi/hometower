@@ -39,6 +39,10 @@ func projectCallResultPayload(action domain.Action, res domain.CallResult) map[s
 		"resultCode": string(projected.ResultCode),
 		"decision":   string(projected.Decision),
 	}
+	if action.Inspection() && projected.OK && projected.SampledAtUnixMS > 0 {
+		payload["cached"] = projected.Cached
+		payload["sampledAtUnixMs"] = projected.SampledAtUnixMS
+	}
 	if projected.Outcome != "" {
 		payload["outcome"] = string(projected.Outcome)
 	}

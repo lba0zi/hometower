@@ -294,6 +294,13 @@ func (s *Store) SaveDevicePolicy(devicePolicy domain.DevicePolicy) error {
 		return err
 	}
 	defer tx.Rollback()
+	// A changed whitelist needs a new explicit selection. Removing and
+	// later re-adding a service must never revive a background job.
+	if _, err := tx.Exec(`DELETE FROM inspections WHERE device_id=? AND NOT EXISTS
+		(SELECT 1 FROM device_policies WHERE device_id=? AND allowed_mounts=? AND allowed_services=?)`,
+		devicePolicy.DeviceID, devicePolicy.DeviceID, string(mounts), string(services)); err != nil {
+		return err
+	}
 	if err := pruneServiceRules(tx, devicePolicy, version); err != nil {
 		return err
 	}

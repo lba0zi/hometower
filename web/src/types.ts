@@ -264,7 +264,46 @@ export interface VerifyResult {
   failure?: OperationFailure;
 }
 
+export type InspectionMode = "manual" | "eco" | "balanced" | "realtime" | "custom";
+
+export interface InspectionSettings {
+  mode: InspectionMode;
+  systemSeconds: number;
+  diskSeconds: number;
+  serviceSeconds: number;
+  disk: boolean;
+  services: string[];
+}
+
+export interface Observation {
+  action: "system_health" | "disk_usage" | "service_health";
+  service?: string;
+  resultCode: string;
+  sampledAtUnixMs?: number;
+  cached: boolean;
+  data?: {
+    health?: { cpuBusyPercent: number; memoryAvailableKiB?: number; memoryTotalKiB: number; batteryPercent?: number; onBattery?: boolean };
+    volumes?: { mount: string; usedPercent: number }[];
+    service?: { state: string; enabled: boolean };
+  };
+}
+
+export interface InspectionView {
+  settings: InspectionSettings;
+  version: string;
+  nextAt?: string;
+  lastAttempt?: string;
+  lastError?: string;
+  observations: Observation[];
+  running: boolean;
+  stopped: boolean;
+  lowBattery: boolean;
+  onBattery: boolean;
+  backingOff: boolean;
+}
+
 export interface DeviceDetail {
+  inspection?: InspectionView;
   device: OnboardDevice;
   wizard: Wizard;
   grants: AgentGrant[];

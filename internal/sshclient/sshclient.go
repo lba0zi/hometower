@@ -215,6 +215,8 @@ var (
 	// ErrNoExpectedHostKey means a real connection was asked for without a
 	// confirmed host key binding.
 	ErrNoExpectedHostKey = errors.New("sshclient: refusing to connect without a confirmed host key binding")
+	// ErrSessionOpen is only returned before any exec request has been sent.
+	ErrSessionOpen = errors.New("sshclient: open session")
 	// A password-only handshake can be refused before the client ever gets
 	// to submit a password. Never infer a bad secret from that case.
 	ErrPasswordUnavailable = errors.New("sshclient: no supported SSH password login was offered")
@@ -639,7 +641,7 @@ func (c *Conn) runSession(ctx context.Context, command string, stdin []byte, max
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, fmt.Errorf("sshclient: open session: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrSessionOpen, err)
 	}
 	defer session.Close()
 

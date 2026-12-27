@@ -20,6 +20,23 @@ sample() {
 sample 0
 sleep 1 || exit 1
 sample 1
+# Optional system batteries only. Never return device names or serial numbers.
+for supply in /sys/class/power_supply/*; do
+    [ -r "$supply/type" ] && read -r kind < "$supply/type" && [ "$kind" = Battery ] || continue
+    if [ -r "$supply/scope" ]; then
+        read -r scope < "$supply/scope" && [ "$scope" = Device ] && continue
+    fi
+    [ -r "$supply/status" ] && read -r status < "$supply/status" || continue
+    case "$status" in
+        Discharging) discharging=1;;
+        Charging|Full) discharging=0;;
+        *) continue;;
+    esac
+    capacity=unknown
+    if [ -r "$supply/capacity" ]; then read -r capacity < "$supply/capacity" || capacity=unknown; fi
+    case "$capacity" in ''|*[!0-9]*) capacity=unknown;; esac
+    printf 'battery %s %s\n' "$discharging" "$capacity"
+done
 awk 'NR==1 {print "load",$1,$2,$3}' /proc/loadavg
 awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ && $3=="kB" { print $1,$2 }' /proc/meminfo
 for zone in /sys/class/thermal/thermal_zone*; do

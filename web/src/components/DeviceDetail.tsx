@@ -7,11 +7,13 @@ import type { AgentClient, DevicePolicy, DeviceDetail as DeviceDetailData, Onboa
 import { osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
+import InspectionPanel from "./InspectionPanel";
 
 import { RootPasswordStatus } from "./RootPasswordStatus";
 
 interface DeviceDetailProps {
   onPlatform?: ChangePlatform;
+  onInspect: (run: () => Promise<unknown>) => Promise<void>;
   onForgetPassword: (id: string) => Promise<void>;
   detail: DeviceDetailData;
   policy?: DevicePolicy;
@@ -64,6 +66,7 @@ export default function DeviceDetail({
   onWizard,
   onForgetPassword,
   onPlatform,
+  onInspect,
   onUpdateMetadata,
   onPause,
   onResume,
@@ -244,6 +247,9 @@ export default function DeviceDetail({
           </div>
         </div>
       )}
+
+      {detail.inspection && <InspectionPanel key={device.id + detail.inspection.version} device={device}
+        view={detail.inspection} policy={policy} busy={busy} act={onInspect} />}
 
       <div className="detail-grid">
         <section className="wizard-block">

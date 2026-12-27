@@ -122,6 +122,8 @@ func (s *Server) routes() {
 		if s.cfg.Control != nil {
 			s.agentRoutes()
 			s.agentManagementRoutes()
+			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection", s.localSetInspection)
+			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection/refresh", s.localRefreshInspection)
 		}
 	} else {
 		s.demoRoutes()
@@ -172,6 +174,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 		return ErrNonLoopbackAddr
 	}
 
+	if s.isLocal() && s.cfg.Control != nil {
+		run, stop := context.WithCancel(ctx)
+		exited := make(chan struct{})
+		go func() { defer close(exited); s.cfg.Control.RunInspections(run) }()
+		defer func() { stop(); <-exited }()
+	}
 	httpServer := &http.Server{
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,

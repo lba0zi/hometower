@@ -269,6 +269,18 @@ func (s *Server) localDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		s.writeLocalError(w, err, nil)
 		return
 	}
+	if s.cfg.Control != nil {
+		view, err := s.cfg.Control.Inspection(detail.Device.ID)
+		if err != nil && !errors.Is(err, control.ErrDeviceNotFound) {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+		writeJSON(w, http.StatusOK, struct {
+			onboarding.DeviceDetail
+			Inspection *control.InspectionView `json:"inspection,omitempty"`
+		}{detail, view})
+		return
+	}
 	writeJSON(w, http.StatusOK, detail)
 }
 

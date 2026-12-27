@@ -325,6 +325,24 @@ var migrations = []migration{
 			`ALTER TABLE grants ADD COLUMN access_rules TEXT NOT NULL DEFAULT '[]'`,
 		},
 	},
+	{
+		Version: 14,
+		Statements: []string{
+			`CREATE TABLE inspections (
+				device_id TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+				revision TEXT NOT NULL, schedule TEXT NOT NULL
+			)`,
+			// A new endpoint, pin or credential never inherits an opt-in.
+			`CREATE TRIGGER reset_inspection AFTER UPDATE ON devices WHEN
+				NEW.adoption != 'managed' OR OLD.address != NEW.address OR OLD.port != NEW.port OR
+				OLD.username != NEW.username OR OLD.key_ref != NEW.key_ref OR OLD.public_key != NEW.public_key OR
+				OLD.host_key_fingerprint != NEW.host_key_fingerprint OR OLD.host_key_algorithm != NEW.host_key_algorithm OR
+				OLD.os_family != NEW.os_family OR OLD.protocol != NEW.protocol OR OLD.ssh_profile != NEW.ssh_profile
+				BEGIN DELETE FROM inspections WHERE device_id=OLD.id; END`,
+			`CREATE TRIGGER delete_inspection AFTER DELETE ON devices
+				BEGIN DELETE FROM inspections WHERE device_id=OLD.id; END`,
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

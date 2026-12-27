@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Per-device SSH inspection schedules default to on demand. Linux power readings can slow or pause automatic checks. Failed checks back off.
+- Consecutive inspections can reuse a pinned SSH connection. Agents can request a fresh reading and see when each SSH result was sampled.
+
 ## [0.2.0] - Local release candidate
 
 ### Added

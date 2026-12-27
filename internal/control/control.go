@@ -95,9 +95,10 @@ type ActionResult struct {
 }
 
 type activeExec struct {
-	id     string
-	cancel context.CancelFunc
-	conn   io.Closer
+	id        string
+	cancel    context.CancelFunc
+	conn      io.Closer
+	inspectID string
 }
 
 // Manager is the inspection gate. It is safe for concurrent use.
@@ -117,6 +118,8 @@ type Manager struct {
 	active         map[string]*activeExec
 	operations     map[string]context.CancelFunc
 	leadRefs       map[string]leadRefRecord
+	inspections    map[string]*inspectionLane
+	rounds         map[string]bool
 }
 
 // New builds a manager and performs the restart recovery: every approval
@@ -149,16 +152,18 @@ func New(cfg Config) (*Manager, error) {
 		proposalTTL = domain.ProposalTTL
 	}
 	m := &Manager{
-		store:      cfg.Store,
-		keyring:    cfg.Keyring,
-		exec:       cfg.Executor,
-		now:        now,
-		newID:      newID,
-		ttl:        ttl,
-		propTTL:    proposalTTL,
-		active:     map[string]*activeExec{},
-		operations: map[string]context.CancelFunc{},
-		leadRefs:   map[string]leadRefRecord{},
+		store:       cfg.Store,
+		keyring:     cfg.Keyring,
+		exec:        cfg.Executor,
+		now:         now,
+		newID:       newID,
+		ttl:         ttl,
+		propTTL:     proposalTTL,
+		active:      map[string]*activeExec{},
+		operations:  map[string]context.CancelFunc{},
+		leadRefs:    map[string]leadRefRecord{},
+		inspections: make(map[string]*inspectionLane),
+		rounds:      make(map[string]bool),
 	}
 	voided, canceledList, err := m.store.CancelOpenApprovalsAndProposals("", "", m.clock())
 	if err != nil {
@@ -605,6 +610,7 @@ func (m *Manager) SetDevicePolicy(deviceID string, mounts, services []string) (d
 	if err := m.store.SaveDevicePolicy(devicePolicy); err != nil {
 		return domain.DevicePolicy{}, ActionResult{}, err
 	}
+	m.dropInspectionsLocked(deviceID)
 	voided, err := m.store.CancelOpenApprovals(deviceID, "", now)
 	if err != nil {
 		return devicePolicy, ActionResult{}, err
@@ -659,6 +665,7 @@ func (m *Manager) DevicePolicy(deviceID string) (domain.DevicePolicy, error) {
 func (m *Manager) NoteDeviceChange(deviceID string) (ActionResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.dropInspectionsLocked(deviceID)
 	now := m.clock()
 	version, err := m.store.BumpPolicyVersion()
 	if err != nil {
@@ -809,6 +816,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	}
 	m.stop = true
 	m.stopFlag.Store(true)
+	m.clearInspectionsLocked()
 	_ = m.cancelPendingChanges()
 	now := m.clock()
 	cut := 0
@@ -924,15 +932,20 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
-	content, policy string
-	client          domain.Client
-	device          domain.OnboardDevice
-	devicePolicy    domain.DevicePolicy
-	action          domain.Action
-	mount           string
-	includeRoot     bool
-	service         string
-	file            domain.RegisteredFile
+	content, policy         string
+	owner, fresh, scheduled bool
+	revision                string
+	cacheLimit              time.Duration
+	lane                    *inspectionLane
+	signerID                string
+	client                  domain.Client
+	device                  domain.OnboardDevice
+	devicePolicy            domain.DevicePolicy
+	action                  domain.Action
+	mount                   string
+	includeRoot             bool
+	service                 string
+	file                    domain.RegisteredFile
 
 	running *activeExec
 	ctx     context.Context
@@ -945,14 +958,20 @@ func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.
 	m.mu.Lock()
 	now := m.clock()
 	res, deviceCode, next := m.gateLocked(ctx, client, action, args, now)
+	return m.dispatchLocked(res, deviceCode, next, started, now)
+}
+
+// dispatchLocked takes ownership of m.mu. Both owner and Agent inspections
+// require a durable start event, including requests served from memory.
+func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next *plan, started, now time.Time) domain.CallResult {
 	startID := ""
 	if next != nil {
 		// Write a durable start record directly into audit_events before the
 		// remote command is dispatched. A failure here fails closed: the tool
 		// is never executed.
-		clientCode := ""
-		if fresh, err := m.store.Client(string(res.Client)); err == nil {
-			clientCode = fresh.Code
+		clientCode := next.client.Code
+		if next.owner {
+			clientCode = "operator"
 		}
 		start := domain.AuditEvent{
 			ID:            "aud-" + m.newID(),
@@ -965,6 +984,9 @@ func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.
 			RequestID:     res.RequestID,
 			PolicyVersion: m.policyVersion(),
 			Note:          "call started: the gate allowed the fixed read-only command to run",
+		}
+		if next.scheduled {
+			start.Note = "scheduled inspection started"
 		}
 		if err := m.record(start); err != nil {
 			delete(m.active, next.running.id)
@@ -984,6 +1006,10 @@ func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.
 	m.mu.Unlock()
 
 	if next != nil {
+		defer m.finish(next)
+		if next.lane != nil {
+			return m.runInspection(next, res, startID, started)
+		}
 		res = m.execute(next, res)
 		if res.OK && res.Approval != nil {
 			res.Decision = domain.AuditDecisionApproved
@@ -1096,6 +1122,16 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		args = maps.Clone(args)
 		delete(args, "approval_request_id")
 	}
+	force := false
+	if raw, present := args["fresh"]; present && action.Inspection() {
+		var ok bool
+		force, ok = raw.(bool)
+		if !ok {
+			return deny(domain.ResultInvalidArgs, domain.AuditDecisionDenied, "fresh must be a boolean")
+		}
+		args = maps.Clone(args)
+		delete(args, "fresh")
+	}
 	normalized, err := domain.NormalizeArgs(action, args)
 	if err != nil {
 		return deny(domain.ResultInvalidArgs, domain.AuditDecisionDenied, err.Error())
@@ -1192,7 +1228,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultError, domain.AuditDecisionFailed, "the preset whitelist could not be read")
 	}
 
-	next := &plan{client: fresh, device: device, devicePolicy: devicePolicy, action: action}
+	next := &plan{client: fresh, device: device, devicePolicy: devicePolicy, action: action, fresh: force}
 	switch action {
 	case domain.ActionDeviceProfile:
 		// A ledger-only read still observes the configured approval mode.
@@ -1331,6 +1367,11 @@ func (m *Manager) devicePolicyLocked(deviceID string) (domain.DevicePolicy, erro
 // emergency stop can always find and cut it.
 func (m *Manager) startLocked(ctx context.Context, next *plan) *plan {
 	running := &activeExec{id: "run-" + m.newID()}
+	if next.action.Inspection() && deviceProtocol(next.device) == domain.ProtocolSSH {
+		running.inspectID = next.device.ID
+		next.policy = m.policyVersion()
+		next.lane = m.laneLocked(next.device)
+	}
 	next.ctx, running.cancel = context.WithCancel(ctx)
 	next.running = running
 	m.active[running.id] = running
@@ -1706,8 +1747,6 @@ func (m *Manager) newApprovalLocked(client domain.Client, device domain.OnboardD
 }
 
 func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
-	defer m.finish(next)
-
 	protocol := deviceProtocol(next.device)
 	target := executor.Target{
 		Address:    next.device.Address,
@@ -1738,6 +1777,26 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		target.Signer = signer
 	}
 	hooks := executor.Hooks{OnConn: func(conn io.Closer) { m.attach(next.running, conn) }}
+	if next.lane != nil {
+		next.signerID = sshclient.Fingerprint(target.Signer.PublicKey())
+		m.mu.Lock()
+		if !m.currentLocked(next, res.Approval != nil) {
+			m.mu.Unlock()
+			return inspectionRefused(res)
+		}
+		if res.Approval == nil {
+			hooks.Inspections = &next.lane.pool
+			if !next.fresh {
+				if hit, ok := next.cached(m.clock()); ok {
+					m.mu.Unlock()
+					res.OK, res.ResultCode, res.Decision = true, domain.ResultOK, domain.AuditDecisionAutoAllowed
+					res.Data, res.SampledAtUnixMS, res.Cached = hit.data, hit.at.UnixMilli(), true
+					return res
+				}
+			}
+		}
+		m.mu.Unlock()
+	}
 
 	switch next.action {
 	case domain.ActionSystemHealth:
@@ -1745,7 +1804,6 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		if err != nil {
 			return m.failExec(res, err, "the fixed system health probe failed or returned incomplete data")
 		}
-		health.SampledAtUnixMS = m.clock().UnixMilli()
 		res.OK = true
 		res.ResultCode = domain.ResultOK
 		res.Decision = domain.AuditDecisionAutoAllowed

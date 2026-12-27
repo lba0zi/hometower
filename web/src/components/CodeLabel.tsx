@@ -6,6 +6,7 @@ const labels = {
   action: {
     service_health: "code.service_health",
     system_health: "code.system_health",
+    inspection_settings: "inspect.title",
     disk_usage: "code.disk_usage",
     devices_list: "code.devices_list",
     device_profile: "code.device_profile",

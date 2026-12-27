@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"strings"
 
 	"github.com/lba0zi/hometower/internal/buildinfo"
@@ -286,6 +287,14 @@ func localToolDefinitions() []Tool {
 			continue
 		}
 		props := t.InputSchema["properties"].(map[string]any)
+		if domain.Action(t.Name).Inspection() {
+			// device_id is shared by several tool definitions. Never extend
+			// another tool's schema when adding inspection-only options.
+			props = maps.Clone(props)
+			t.InputSchema["properties"] = props
+			props["fresh"] = map[string]any{"type": "boolean", "description": "Bypass recent readings and request a new sample. Does not bypass approval."}
+			t.Description += " SSH results may be cached (30s for health or service, 120s for disk). Check sampledAtUnixMs and cached. Single-use reads always run live."
+		}
 		props["approval_request_id"] = map[string]any{"type": "string", "description": "Optional one-time approval ID for this exact read. Invalid or consumed IDs are refused."}
 		t.Description = strings.NewReplacer(", no approval required", "", ", but requires a one-time operator approval", "").Replace(t.Description) + " The local policy may require a one-time approval."
 	}

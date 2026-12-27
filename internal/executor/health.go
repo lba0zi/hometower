@@ -85,6 +85,22 @@ func parseHealth(out []byte, root bool) (domain.SystemHealth, error) {
 		}
 		k, values := f[0], f[1:]
 		switch k {
+		case "battery":
+			if len(values) != 2 || (values[0] != "1" && values[0] != "0") {
+				continue
+			}
+			// Prefer discharging packs. A missing reading is not a zero.
+			discharging := values[0] == "1"
+			if h.OnBattery != nil && *h.OnBattery && !discharging {
+				continue
+			}
+			if h.OnBattery == nil || *h.OnBattery != discharging {
+				h.BatteryPercent = nil
+			}
+			h.OnBattery = &discharging
+			if v, ok := counters(values[1:], 1); ok && v[0] <= 100 && (h.BatteryPercent == nil || v[0] < *h.BatteryPercent) {
+				h.BatteryPercent = &v[0]
+			}
 		case "cpuTemp", "thermal":
 			if len(values) != 1 {
 				continue

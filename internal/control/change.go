@@ -302,6 +302,7 @@ func (m *Manager) DecideChange(ctx context.Context, id, decision string) (domain
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.dropInspectionsLocked(d.ID)
 	if err = m.saveChange(&c, status, code, verdict); err != nil {
 		// Keep the consumed state even when audit finalization fails. Any
 		// later lookup must report uncertainty instead of suggesting a retry.

@@ -192,6 +192,7 @@ type Server struct {
 	stalePresent bool
 	staleRead    bool
 	execTotal    int
+	logins       int
 	execByCmd    map[string]int
 	outputs      map[string]string
 	delays       map[string]time.Duration
@@ -635,6 +636,13 @@ func (s *Server) acceptLoop(listener net.Listener) {
 	}
 }
 
+// Logins counts successful SSH handshakes, independent of session count.
+func (s *Server) Logins() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.logins
+}
+
 func (s *Server) serve(conn net.Conn) {
 	defer func() {
 		s.mu.Lock()
@@ -715,6 +723,9 @@ func (s *Server) serve(conn net.Conn) {
 		return
 	}
 	defer serverConn.Close()
+	s.mu.Lock()
+	s.logins++
+	s.mu.Unlock()
 	go ssh.DiscardRequests(reqs)
 
 	for newChannel := range chans {

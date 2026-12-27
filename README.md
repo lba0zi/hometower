@@ -42,6 +42,20 @@ allow. Service rules apply to exact names. New services require confirmation.
 Existing grants keep their behavior on upgrade. File changes and restores
 still require local confirmation. See [read permissions](docs/mcp-contract.md#local-read-permissions).
 
+## Smart inspections
+
+Open a managed SSH device's details and choose **Smart inspections**.
+**On demand** is the default. Viewing the page does not connect to the
+device. **Check now** takes a fresh sample. To schedule checks, choose a
+preset or custom intervals, select disks and individual services, then save.
+This does not change agent permissions.
+
+When Linux reports battery use, automatic checks wait at least 30 minutes
+between rounds. Below 20%, they pause until you charge the device and use
+**Check now**. For devices without battery telemetry, choose **On demand**
+to avoid background checks. See [inspection behavior](docs/mcp-contract.md#inspection-schedules-and-freshness)
+for timing, cache limits and the optional `fresh` argument.
+
 ## Quick Start
 
 Requires Go 1.26+, Node.js 22.13+ and pnpm 12.11.2; release archives need none of these. From the repository root:

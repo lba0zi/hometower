@@ -227,6 +227,15 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 		t.Fatalf("unexpected system health: %v", health)
 	}
 
+	again := driver.callResult(driver.step(map[string]any{"tool": "system_health", "arguments": map[string]any{"device_id": deviceID}}))
+	if health["cached"] != false || again["cached"] != true || health["sampledAtUnixMs"] == nil || again["sampledAtUnixMs"] != health["sampledAtUnixMs"] {
+		t.Fatal("MCP freshness metadata", health, again)
+	}
+	fresh := driver.callResult(driver.step(map[string]any{"tool": "system_health", "arguments": map[string]any{"device_id": deviceID, "fresh": true}}))
+	if fresh["cached"] != false || target.server.ExecCountFor(executor.SystemHealthCommand(true)) != 2 {
+		t.Fatal("explicit refresh did not sample again", fresh)
+	}
+
 	// service_health waits for the one-time approval, then runs once.
 	pending := driver.callResult(driver.step(map[string]any{
 		"tool": "service_health", "arguments": serviceArgs(deviceID, "demo-agent"),

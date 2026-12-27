@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/lba0zi/hometower/internal/domain"
 )
@@ -33,7 +34,7 @@ func TestV012ActualLedger(t *testing.T) {
 	if err != nil || len(backups) != 1 {
 		t.Fatal("migration backup missing")
 	}
-	if v, err := s.SchemaVersion(); err != nil || v != 13 {
+	if v, err := s.SchemaVersion(); err != nil || v != 14 {
 		t.Fatal("schema")
 	}
 	for _, id := range []string{"linux", "macos", "windows", "android"} {
@@ -54,6 +55,58 @@ func TestV012ActualLedger(t *testing.T) {
 	}
 	if f, err := s.AllRegisteredFiles(); err != nil || len(f) != 0 {
 		t.Fatal("unexpected registrations")
+	}
+}
+
+func TestV13InspectionUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations {
+		if migration.Version > 13 {
+			break
+		}
+		for _, stmt := range migration.Statements {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, stmt := range []string{
+		`INSERT INTO devices (id,code,alias,address,port,username,adoption,reachability,source,created_at,updated_at,key_ref,os_family)
+		VALUES ('fixture','dev','Fixture','node.example',22,'user','managed','online','manual','','','device-ref','linux')`,
+		`INSERT INTO clients (id,code,token_hash,created_at) VALUES ('synthetic','test','fixture','')`,
+		`INSERT INTO grants (client_id,device_id,actions,access_rules,updated_at) VALUES
+		('synthetic','fixture','["service_health"]','[{"action":"service_health","service":"agent","mode":"permanent"}]','')`,
+		`PRAGMA user_version=13`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if d, err := s.Device("fixture"); err != nil || d.KeyRef != "device-ref" {
+		t.Fatal("credential reference changed", err)
+	}
+	if g, err := s.Grant("synthetic", "fixture"); err != nil ||
+		g.ReadMode(domain.ActionServiceHealth, "agent", time.Now()) != domain.AccessPermanent ||
+		g.ReadMode(domain.ActionServiceHealth, "other", time.Now()) != domain.AccessAsk {
+		t.Fatal("service grants changed", err)
+	}
+	if v, err := s.Inspection("fixture"); err != nil || v.Settings.Mode != "manual" || v.Revision != "" {
+		t.Fatal("upgrade scheduled a device", err)
+	}
+	if rows, err := s.ScheduledInspections(); err != nil || len(rows) > 0 {
+		t.Fatal("upgrade must not start a schedule", err)
 	}
 }
 

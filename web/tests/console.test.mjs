@@ -1420,3 +1420,52 @@ test("read access scopes services, preserves deadlines and discards stale edits"
   assert.match(html, /Always allow/);
   assert.match(html, /Deny/);
 });
+
+test("inspection mode edits are explicit, bounded and isolated from grants and manual refresh", async (t) => {
+  const { default: Panel } = await vite.ssrLoadModule("/src/components/InspectionPanel.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    requests.push([url, JSON.parse(init.body)]);
+    return Response.json({ ok: true });
+  });
+  const view = { version: "one", settings: { mode: "manual", disk: false, services: [],
+    systemSeconds: 0, diskSeconds: 0, serviceSeconds: 0 }, observations: [] };
+  const render = async state => act(() => root.render(createElement(Panel, {
+    key: state.version, view: state, device: { id: "sample", osFamily: "linux" },
+    policy: { allowedMounts: ["/"], allowedServices: ["alpha.service", "beta.service"] },
+    act: async work => work(),
+  })));
+  await render(view);
+  const button = text => [...main.querySelectorAll("button")].find(b => b.textContent === text);
+  assert.equal(button("On demand").getAttribute("aria-pressed"), "true");
+  assert.equal(requests.length, 0);
+  await act(() => button("Balanced").click());
+  assert.equal(button("Check now").disabled, true);
+  for (const box of [...main.querySelectorAll("input")].slice(0, 2)) await act(() => box.click());
+  await act(() => button("Custom").click());
+  assert.deepEqual([...main.querySelectorAll('input[type=number]')].map(el => el.value), ["300", "1800", "600"]);
+  assert.equal(requests.length, 0);
+  await act(() => button("Save settings").click());
+  assert.deepEqual(requests[0], ["/api/local/devices/sample/inspection", { version: "one",
+    settings: { mode: "custom", systemSeconds: 300, diskSeconds: 1800, serviceSeconds: 600, disk: true, services: ["alpha.service"] } }]);
+  await render({ ...view, version: "two", lowBattery: true, observations: [
+    { action: "system_health", resultCode: "ok", sampledAtUnixMs: 12345, cached: true, data: { health: { cpuBusyPercent: 15, batteryPercent: 9 } } },
+  ] });
+  assert.match(main.textContent, /Low battery/);
+  assert.match(main.textContent, /Cached/);
+  assert.match(main.textContent, /Battery 9%/);
+  await act(() => button("Check now").click());
+  assert.deepEqual(requests[1], ["/api/local/devices/sample/inspection/refresh", { version: "two" }]);
+  await render({ ...view, version: "three", stopped: true });
+  assert.ok(button("Check now").disabled && button("Real time").disabled);
+});

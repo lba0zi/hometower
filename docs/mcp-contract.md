@@ -585,21 +585,70 @@ and never sent to the browser. Neither is logged or audited.
 A name a client reports about itself
 never takes part in authentication.
 
+## Inspection schedules and freshness
+
+Only the local operator can enable a schedule in device details. New and
+upgraded devices start on demand. Browsing the console or listing devices
+does not trigger SSH. Selecting a schedule never changes agent permissions.
+Disk checks cover the current mount allowlist. Service checks cover only the
+selected names. Changing the allowlist or replacing a device binding resets
+the schedule to on demand. Paused devices and emergency stop block sampling.
+
+| Mode | Linux system | Disks | Services |
+| --- | --- | --- | --- |
+| On demand | No timer | No timer | No timer |
+| Eco | 30 min | 60 min | 30 min |
+| Balanced | 5 min | 30 min | 10 min |
+| Real time | 30 s | 5 min | 1 min |
+| Custom | 30–86400 s | 30–86400 s | 30–86400 s |
+
+The local server checks deadlines every five seconds, with up to four
+devices at once and one round per device. It does not replay missed rounds
+or send wake packets. Windows and macOS SSH support disks and services only.
+Linux checks power at the first scheduled round and with system readings.
+When the last reading indicates discharge, automatic rounds are spaced at
+least 30 minutes apart and start with a system reading. Below 20% they pause.
+After charging, use **Check now** to confirm recovery. Without power telemetry
+the controller cannot detect discharge. Failed checks use increasing delays
+up to an hour, without shortening longer configured intervals. Manual checks
+and explicitly authorized agent requests remain available independently.
+
+Local `system_health`, `disk_usage` and `service_health` take an optional
+boolean `fresh`. Set it to `true` to bypass the cache. The server validates
+this option separately from approval arguments. Each successful SSH response
+has top-level `sampledAtUnixMs` (original completion time) and `cached`.
+System and service readings expire after 30 seconds, disk readings after
+120 seconds. Shorter custom disk schedules cap reuse at their own interval.
+The console's **Check now** and single-use approvals always run live.
+
+The controller serializes inspections per device. Independent callers can
+share a recent successful reading only after checking access, allowed scope,
+device identity and credential availability again. A cache hit gets its own
+audit entry. Only filtered data stays in memory. Schedule settings, power
+holds and retry deadlines survive restarts. A pinned transport can carry
+successive inspection channels for the same device credential. It closes
+after five idle seconds and cannot be checked out after 30 seconds. No
+keepalives are sent. A failed channel open on a reused transport can reconnect
+once before dispatch. Issued commands are never replayed. Single-use approvals,
+files, changes and ADB do not participate in connection or result reuse.
+
 ## System health
 
 In local mode, grant `system_health` for a managed Linux SSH device (including
 OpenWrt and iStoreOS). Use `connection_check` to check availability, then
-pass only `{"device_id":"<id from devices_list>"}`. The grant is independent of
+pass `{"device_id":"<id from devices_list>"}` with optional `fresh`. The grant is independent of
 `device_profile`, which reads the inventory. Existing grants do not change.
 Other platforms and extra arguments are rejected before connecting.
 
-Each call runs one fixed shell probe under the existing SSH timeout, host key,
+Each live sample runs one fixed shell probe under the existing SSH timeout, host key,
 audit and emergency stop controls. It needs a POSIX shell, awk, sleep and
 Linux procfs. There are no external lookups. The `data.health` object reports:
 
 - `sampledAtUnixMs` from the controller at completion, remote `uptimeSeconds`,
   `sampleSeconds`, online `cpuCount`, `cpuBusyPercent` (excluding idle and
   I/O wait) and `loadAverage` over 1, 5 and 15 minutes.
+- Optional `onBattery` and `batteryPercent` from Linux system power supplies.
+  When several batteries are discharging, the lowest reported percentage wins.
 - `memoryTotalKiB`, `memoryAvailableKiB`, `swapTotalKiB`, `swapFreeKiB`,
   `cpuTempC` for identifiable CPU zones and `maxZoneTempC` for all zones.
 - `interfaces` with numeric index, optional link state and per-second RX/TX

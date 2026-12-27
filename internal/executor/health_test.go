@@ -56,6 +56,19 @@ func TestHealthSample(t *testing.T) {
 	}
 }
 
+func TestHealthOptionalBattery(t *testing.T) {
+	for _, s := range []string{"battery 2 1", "battery 1 101", "battery 0 -1", "battery 1 unknown"} {
+		h, err := parseHealth([]byte(sampleHealth+s+"\n"), false)
+		if err != nil || h.BatteryPercent != nil {
+			t.Fatal("invalid capacity reported", s)
+		}
+	}
+	h, err := parseHealth([]byte(sampleHealth+"battery 0 70\nbattery 1 8\nbattery 1 21\nbattery 0 4\n"), false)
+	if err != nil || h.OnBattery == nil || !*h.OnBattery || *h.BatteryPercent != 8 {
+		t.Fatal("battery", err)
+	}
+}
+
 func TestHealthInvalidSamples(t *testing.T) {
 	for _, pair := range [][2]string{{"time1 101.75", "time1 100.50"}, {"cpu1 120", "cpu1 80"}, {"0.12", "NaN"}, {"0.12", "Inf"}, {"cpu0 100", "cpu0 9999999999999999999999"}, {"cores 4", "cores 4\ncores 5"}, {"done", ""}, {"MemTotal: 2048", "MemTotal: 0"}} {
 		if _, err := parseHealth([]byte(strings.Replace(sampleHealth, pair[0], pair[1], 1)), true); !errors.Is(err, errHealth) {

@@ -13,6 +13,8 @@ import type {
   Device,
   DeviceDetail,
   DevicePolicy,
+  InspectionSettings,
+  InspectionView,
   DeviceProtocol,
   DiscoveryLead,
   FileReadResult,
@@ -434,6 +436,14 @@ export async function addLocalDevice(
     protocol,
   });
   return normalizeOnboardDevice(payload.device);
+}
+
+export function saveInspection(id: string, version: string, settings: InspectionSettings) {
+  return post<{ ok: boolean }>(`/api/local/devices/${encodeURIComponent(id)}/inspection`, { version, settings });
+}
+
+export function refreshInspection(id: string, version: string) {
+  return post<InspectionView>(`/api/local/devices/${encodeURIComponent(id)}/inspection/refresh`, { version });
 }
 
 export async function fetchLocalDeviceDetail(id: string): Promise<DeviceDetail> {
