@@ -230,7 +230,7 @@ body:not(:has(.theme-light)) {
   border-top: 1px solid var(--line);
   color: var(--ink);
   container-type: inline-size;
-  --deck: clamp(148px, 19dvh, 206px);
+  --deck: clamp(141px, 16.7dvh, 176px);
   --vh: max(480px, calc(100dvh - var(--hnav) - var(--foot) - 1px));
   min-height: var(--vh);
   background: var(--navy);
@@ -327,11 +327,11 @@ body:not(:has(.theme-light)) {
   overflow: hidden;
   isolation: isolate;
   background:
-    radial-gradient(ellipse at 17% 49%, #104269, transparent 49%),
-    radial-gradient(ellipse at 74% 47%, #6a238c, transparent 49%), #080f2f;
+    radial-gradient(ellipse 40% 39% at 11% 56%, #053259, transparent),
+    radial-gradient(ellipse 43% 46% at 92% 57%, #281849, transparent), #03091c;
 }
 .theme-light .b-sea {
-  background: linear-gradient(#ebfaff, #bfd1e2 57%, #d9e1ef);
+  background: linear-gradient(#eff6ff, #e1f3ff 57%, #e5ebfc);
 }
 .b-sea canvas,
 .b-steer,
@@ -349,14 +349,11 @@ body:not(:has(.theme-light)) {
   content: "";
 }
 .b-sea:before {
-  inset: 54% 0 0;
-  height: auto;
-  background:
-    repeating-linear-gradient(0deg, #244e7c00 0 4px, #80f5ff18 5px), linear-gradient(transparent, var(--navy));
+  background: linear-gradient(transparent 49%, color-mix(in srgb, var(--navy), transparent 36%) 100%);
 }
 .b-sea:after {
   background:
-    linear-gradient(180deg, var(--navy) 0%, transparent 10%, transparent 87%, var(--navy) 100%),
+    linear-gradient(180deg, var(--navy) 0%, transparent 5%, transparent 96%, var(--navy) 100%),
     linear-gradient(
       90deg,
       color-mix(in srgb, var(--shade), transparent 51%),
@@ -494,9 +491,8 @@ body:not(:has(.theme-light)) {
   touch-action: none;
   position: absolute;
   z-index: 3;
-  bottom: 4px;
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: clamp(8px, 2.7%, 20px);
+  left: var(--side);
   text-align: center;
   pointer-events: auto;
   color: var(--soft);
@@ -516,13 +512,27 @@ body:not(:has(.theme-light)) {
 .b-dial:before,
 .b-dial:after {
   content: "";
-  width: 66px;
+  width: clamp(30px, 4vw, 66px);
   height: 8px;
   background: repeating-linear-gradient(90deg, var(--soft) 0 1px, transparent 1px 6px);
   mask-image: linear-gradient(to right, transparent, black);
 }
 .b-dial:after {
+  display: none;
+}
+.b-dial:before {
+  order: 1;
   transform: scaleX(-1);
+}
+@media (max-width: 1050px) {
+  .b-dial span,
+  .b-dial:before {
+    display: none;
+  }
+  .b-dial output {
+    font-size: 13px;
+    letter-spacing: 1px;
+  }
 }
 .b-bottom {
   position: relative;
@@ -537,7 +547,7 @@ body:not(:has(.theme-light)) {
 }
 .b-cards {
   width: 100%;
-  height: clamp(94px, 12dvh, 124px);
+  height: clamp(90px, 11.2dvh, 124px);
   position: relative;
   perspective: 1200px;
   touch-action: pan-y;
@@ -1073,6 +1083,15 @@ body:not(:has(.theme-light)) {
   }
 }
 @media (max-width: 760px) and (max-height: 520px) {
+  .b-marker[data-side] small {
+    display: none;
+  }
+  .b-marker[data-side] span {
+    padding: 2px 4px;
+  }
+  .b-marker[data-side] {
+    gap: 2px;
+  }
   .shell:has(.beacon) {
     --hnav: 60px;
   }
@@ -1166,6 +1185,7 @@ body:not(:has(.theme-light)) {
 }
 @media (max-width: 375px) {
   .b-head {
+    right: 9px;
     gap: 3px;
   }
   .b-tools {

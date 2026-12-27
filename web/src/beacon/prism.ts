@@ -10,18 +10,19 @@ const wall = 0,
   trim = 1,
   glass = 2,
   lens = 3,
-  aerial = 4,
-  dock = 5;
+  aerial = 4;
 const stride = 8;
 const sat = (x: number) => min(1, max(0, x));
 
 // In tower coordinates the emitter is at y=235, the foot at y=894.
 // Use integer sectors so the vertical runs stay registered when the tower tapers.
-export function lattice(pitch: number) {
+export function lattice(pitch: number, width = 1) {
+  const azimuthPitch = pitch / width;
   const dots: number[] = [];
   let seed = 1927;
   function dot(y: number, r: number, theta: number, type: number, hue: number, power: number) {
     seed = (seed * 16807) % 2147483647;
+    r *= width;
     dots.push(r * sin(theta), y, r * cos(theta), type, hue, power, seed / 2147483647, 1 / max(r, 1));
   }
   function row(
@@ -30,7 +31,7 @@ export function lattice(pitch: number) {
     hue = ice,
     power = 1,
     type = trim,
-    n = max(8, round((tau * r) / pitch)),
+    n = max(8, round((tau * r) / azimuthPitch)),
   ) {
     for (let j = 0; j < n; j++) dot(y, r, (j * tau) / n, type, hue, power);
   }
@@ -58,7 +59,7 @@ export function lattice(pitch: number) {
     163,
     (y, u) => {
       const r = 24 + 84 * (0.47 * u + 0.53 * u * u);
-      const count = 12 * max(2, round((tau * r) / (pitch * 12)));
+      const count = 12 * max(2, round((tau * r) / (azimuthPitch * 12)));
       for (let j = 0; j < count; j++) {
         const rib = j % (count / 12) === 0;
         dot(y, r, (j * tau) / count, wall, rib ? white : ice, rib ? 1.15 : 0.76);
@@ -77,7 +78,7 @@ export function lattice(pitch: number) {
     272,
     (y, u) => {
       const q = sin(u * PI);
-      row(y, 8 + 25 * q, white, 0.9 + 0.45 * q, lens, max(8, round(28 * q)));
+      row(y, 8 + 25 * q, white, 0.9 + 0.45 * q, lens, max(8, round((28 * q * width * 6) / pitch)));
     },
     pitch * 0.88,
   );
@@ -98,8 +99,11 @@ export function lattice(pitch: number) {
 
   // One continuous, gently flared lattice. Two helical inlays wind around
   // the shell. Cut arched openings out of it instead of painting on windows.
-  const sectors = 8 * round((2 * PI * 96) / (8 * pitch));
+
   run(393, 828, (y, u) => {
+    // Change the number of meridians at the two helical seams. This
+    // keeps a similar pitch at the narrow top and the flared foot.
+    const sectors = 8 * round((tau * (u < 0.32 ? 76 : u < 0.7 ? 97 : 122)) / (8 * azimuthPitch));
     const r = 68 + 58 * u + 12 * u ** 4;
     for (let j = 0; j < sectors; j++) {
       const a = (j * tau) / sectors;
@@ -127,15 +131,6 @@ export function lattice(pitch: number) {
   piers(854, 875, 151, 48, ice, 0.81, 6);
   row(884, 166, indigo, 0.92);
   row(894, 170, ice, 1.24);
-  // Emitter rings suspended above the water, sampled in the same 3D space.
-  row(921, 203, ice, 0.78, dock);
-  row(921, 215, ice, 0.46, dock);
-  row(922, 264, indigo, 0.62, dock);
-  for (let i = 0; i < 96; i++) {
-    const a = (i * tau) / 96;
-    for (let j = 0; j < (i % 8 === 0 ? 5 : 2); j++)
-      dot(923, 240 - pitch * j * 0.84, a, dock, i % 8 === 0 ? rose : ice, 0.91);
-  }
   return new Float32Array(dots);
 }
 
@@ -157,7 +152,7 @@ export function project(points: Float32Array, frame: Exposure, emit: Emit) {
   const a = yaw + rise ** 2 * 1.28;
   const s = sin(a),
     c = cos(a);
-  const tilt = 0.127,
+  const tilt = 0.115,
     st = sin(tilt),
     ct = cos(tilt);
   const rotor = time * 1.7;
@@ -166,7 +161,6 @@ export function project(points: Float32Array, frame: Exposure, emit: Emit) {
   const blink = 0.77 + 0.23 * cos(time * 4);
   for (let i = 0; i < points.length; i += stride) {
     const type = points[i + 3]!;
-    if (type === dock && (pure || !live)) continue;
     const px = points[i]!,
       py = points[i + 1]!,
       pz = points[i + 2]!;
@@ -176,14 +170,14 @@ export function project(points: Float32Array, frame: Exposure, emit: Emit) {
       y = py;
     let hue = points[i + 4]!,
       energy = points[i + 5]!;
-    if (boot < 1 && type !== dock) {
+    if (boot < 1) {
       const k = sat((1 - py * 0.001) * 1.67 + 1.22 + seed * 0.43 - boot * 3.34);
       if (k >= 1) continue;
       const v = k * k;
       const az = seed * 32 + v * 3;
       x += v * (211 * cos(az) - x);
-      z += v * (211 * sin(az) - z);
-      y += (910 - y) * v;
+      z += v * (104 * sin(az) - z);
+      y += (956 - y) * v;
       energy *= 1 - k * k * k;
       if (k > 0.3) hue = seed > 0.8 ? rose : ice;
     }
@@ -195,8 +189,6 @@ export function project(points: Float32Array, frame: Exposure, emit: Emit) {
       energy *=
         (0.83 + 0.18 * cos(py * 0.18 - rotor * 2) + 0.21 * (nx * cos(rotor) + nz * sin(rotor))) *
         (nz < 0 ? 0.48 : 1);
-    } else if (type === dock) {
-      energy *= 0.72 + 0.48 * cos(nx * 3 + rotor * 0.68 + nz * 2);
     } else {
       const side = 1 - abs(nz);
       // Cyan key light, electric blue penumbra and a narrow magenta rim.
@@ -239,8 +231,8 @@ export function project(points: Float32Array, frame: Exposure, emit: Emit) {
       const radius = 206 + 42 * sin(PI * f) + sin(i * 29.13) * (5 + 31 * f);
       const x = radius * cos(az),
         z = radius * sin(az);
-      const y = 909 - f * 612 + z * 0.117 + sin(i * 36.5) * (6 + f * 41);
-      const edge = sat((abs(x) - 92 - 0.06 * (y - 300)) * 0.017);
+      const y = 936 - f * 642 + z * 0.117 + sin(i * 36.5) * (6 + f * 41);
+      const edge = sat((abs(x) - 114 - 0.1 * (y - 300)) * 0.017);
       const energy = boot * edge * (0.45 + 0.32 * cos(i * 14.7)) * (1 - f * f) * (0.72 + 0.28 * sin(az));
       if (energy > 0.057) emit(x, y, strand === 0 ? ice : rose, energy);
     }
@@ -278,13 +270,20 @@ function colours(day: boolean) {
 }
 const palettes = [colours(false), colours(true)] as const;
 
-// Reuse a small, transparent buffer local to each scene. Resolve overlapping
-// samples by peak intensity so dense areas never overexpose into solid panels.
+export function samplePitch(size: number, dpr: number) {
+  // Protect the gaps between emitters on low-DPI screens. On a high-DPI
+  // display trade a little more geometry for finer angular detail.
+  const gap = 2.72 / Math.sqrt(max(1, dpr));
+  return min(10, max(3.75, round(((1000 * gap) / size) * 8) / 8));
+}
+
+// Resolve overlapping samples by peak intensity, preserving dark gaps even at the edges.
 export function pointRenderer() {
   const layer = document.createElement("canvas");
   const brush = layer.getContext("2d")!;
   let pixels: ImageData, peaks: Uint8Array, points: Float32Array;
   let spacing = 0,
+    breadth = 0,
     ratio = 0,
     radius = 0,
     extent = 0,
@@ -324,28 +323,31 @@ export function pointRenderer() {
     x: number,
     y: number,
     size: number,
+    span: number,
     dpr: number,
     day: boolean,
     frame: Exposure,
   ) => {
-    const pitch = min(12, max(6.25, round((3400 / size) * 4) / 4));
-    if (pitch !== spacing) {
+    const pitch = samplePitch(size, dpr);
+    const resample = pitch !== spacing || span !== breadth;
+    if (resample) {
       spacing = pitch;
-      points = lattice(pitch);
+      breadth = span;
+      points = lattice(spacing, span);
     }
     const resolution = min(1450, round(size * max(1, dpr)));
-    if (resolution !== height || frame.pure !== pure) {
+    if (resample || resolution !== height || frame.pure !== pure) {
       height = layer.height = resolution;
       width = layer.width = 2 * Math.ceil(height * 0.29);
       ratio = height / 1000;
       pixels = brush.createImageData(width, height);
       peaks = new Uint8Array(width * height);
       pure = frame.pure;
-      radius = max(0.86, spacing * ratio * (pure ? 0.245 : 0.262));
+      radius = max(0.73, spacing * ratio * (pure ? 0.251 : 0.268));
       extent = radius * (pure ? 1.42 : 3.24);
       for (let j = 0; j < 256; j++) {
         const q = j / 24;
-        spread[j] = round(185 * sat(1.54 - q) + (pure ? 0 : 27 * Math.exp(-q * 0.36)));
+        spread[j] = round(198 * sat(1.53 - q) + (pure ? 0 : 22 * Math.exp(-q * 0.41)));
       }
     }
     palette = day ? palettes[1] : palettes[0];

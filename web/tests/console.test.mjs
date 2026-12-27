@@ -800,3 +800,54 @@ test("the isolated lighthouse retains a separated 3D lattice without halo, pedes
     for (const boot of [0, 0.3, 0.76, 1]) draw({ pure: false, time: 2.7, pulse: 0.4, boot });
   }
 });
+
+test("the dense tower moves independently and clears the water rings at every phase", async () => {
+  const { stage } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  const { lattice, samplePitch, project } = await vite.ssrLoadModule("/src/beacon/prism.ts");
+  for (const [w, h] of [[320, 302], [390, 551], [620, 793], [1440, 673], [1920, 827]]) {
+    const { height, span, base } = stage(w, h, 0, false);
+    const pitch = samplePitch(height, 1);
+    const dots = lattice(pitch, span);
+    assert.ok(samplePitch(height, 1.7) <= pitch);
+    if (w === 1440) {
+      assert.ok(pitch * height / 1000 < 3);
+      assert.ok(height * span * 0.34 > 250);
+    }
+    const offsets = [];
+    for (const time of [0, 1.2, 2.6, 3.9, 5.2]) {
+      const scene = stage(w, h, time, false);
+      offsets.push(scene.top);
+      assert.equal(scene.base, base);
+      let highest = h, lowest = 0;
+      project(dots, { time, yaw: time, boot: 1, pure: true, live: true, pulse: 1 }, (_, y) => {
+        const pixel = scene.top + y * height / 1000;
+        highest = Math.min(highest, pixel);
+        lowest = Math.max(lowest, pixel);
+      });
+      assert.ok(highest > 0);
+      assert.ok(lowest < base - 0.052 * height, "a visible gap must remain above the emitter");
+    }
+    assert.ok(Math.max(...offsets) - Math.min(...offsets) > 0.012 * height);
+    assert.deepEqual(stage(w, h, 0, true), stage(w, h, 1.2, true));
+  }
+});
+
+test("the fallback ocean animates discrete samples without a GPU context", async () => {
+  const { fallbackSea } = await vite.ssrLoadModule("/src/beacon/field.ts");
+  function water(time) {
+    const samples = [];
+    const context = {
+      save() {}, restore() {},
+      fillRect(x, y, w, h) {
+        assert.ok(Number.isFinite(x + y) && w < 3 && h < 3);
+        samples.push(y);
+      },
+    };
+    fallbackSea(context, 390, 551, time, false);
+    return samples;
+  }
+  const still = water(0);
+  assert.ok(still.length > 1000);
+  assert.deepEqual(water(0), still);
+  assert.notDeepEqual(water(1), still);
+});

@@ -1,20 +1,25 @@
+import vertex from "./sea.vert?raw";
 import fragment from "./sea.frag?raw";
 
 export interface Tide {
-  draw(time: number, day: boolean, horizon: number, base: number, extent: number, target: number): void;
+  draw(
+    time: number,
+    day: boolean,
+    horizon: number,
+    base: number,
+    extent: number,
+    target: number,
+    cssWidth: number,
+    cssHeight: number,
+  ): void;
   dispose(): void;
 }
 
-const vertex = `#version 300 es
-void main() {
-  vec2 v = vec2(ivec2(gl_VertexID & 1, gl_VertexID >> 1));
-  gl_Position = vec4(v * 4.0 - 1.0, 0., 1.);
-}`;
-
-// No network textures. One repeatable noise plane supplies the sky and slopes.
+// Every sea sample is a point sprite. Leave unsampled pixels transparent
+// so the same sky and mist are visible between wave crests.
 export function startTide(canvas: HTMLCanvasElement): Tide | undefined {
   const gl = canvas.getContext("webgl2", {
-    alpha: false,
+    alpha: true,
     depth: false,
     antialias: false,
     powerPreference: "low-power",
@@ -42,39 +47,39 @@ export function startTide(canvas: HTMLCanvasElement): Tide | undefined {
     return;
   }
   gl.useProgram(program);
-  const texture = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  const buf = new Uint8Array(256 * 256);
-  let seed = 856;
-  for (let i = 0; i < buf.length; i++) {
-    seed = (seed * 16807) % 2147483647;
-    buf[i] = seed % 256;
-  }
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, buf);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.enable(gl.BLEND);
+  gl.clearColor(0, 0, 0, 0);
   const loc = (s: string) => gl.getUniformLocation(program, s);
   const size = loc("size"),
     hz = loc("horizon"),
+    columns = loc("columns"),
+    rows = loc("rows"),
+    ratio = loc("ratio"),
     clock = loc("clock"),
     day = loc("daylight"),
     base = loc("base"),
     width = loc("width"),
     lx = loc("lightX");
   return {
-    draw(t, sun, h, b, w, x) {
+    draw(t, sun, h, b, w, x, cssWidth, cssHeight) {
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.uniform2f(size, canvas.width, canvas.height);
+      const n = Math.ceil(cssWidth / 2.66),
+        m = Math.max(42, Math.ceil(cssHeight / 5.85));
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.blendFuncSeparate(gl.ONE, sun ? gl.ONE_MINUS_SRC_ALPHA : gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.uniform2f(size, cssWidth, cssHeight);
+      gl.uniform1f(ratio, canvas.width / cssWidth);
+      gl.uniform1i(columns, n);
+      gl.uniform1i(rows, m);
       gl.uniform1f(clock, t);
       gl.uniform1f(day, +sun);
       gl.uniform1f(hz, h);
       gl.uniform1f(base, b);
       gl.uniform1f(width, w);
       gl.uniform1f(lx, x);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.drawArrays(gl.POINTS, 0, n * Math.ceil(m * 1.18));
     },
     dispose() {
-      gl.deleteTexture(texture);
       gl.deleteProgram(program);
     },
   };
