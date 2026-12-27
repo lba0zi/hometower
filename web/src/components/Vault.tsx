@@ -1,9 +1,11 @@
+import { AccessEditor, GrantState, GrantSummary } from "./ReadAccess";
 import { MCPSetup, MCPConfig, managementError } from "./MCPSetup";
 import { CodeLabel, labelFor } from "./CodeLabel";
 import { Changes } from "./Changes";
 import { useRef, useState } from "react";
 import type {
   Action,
+  AccessSettings,
   AgentClient,
   AgentGrant,
   ClientInstructions,
@@ -17,16 +19,6 @@ import type {
 import { useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import { KeyIcon, ShieldIcon } from "./Icons";
-
-const ALL_ACTIONS: Action[] = [
-  "device_profile",
-  "system_health",
-  "disk_usage",
-  "service_health",
-  "file_read",
-  "file_download",
-  "config_update",
-];
 
 interface VaultProps {
   refresh: () => Promise<boolean>;
@@ -49,7 +41,7 @@ interface VaultProps {
     id: string,
     next: { allowDiscoveryRead?: boolean; allowOnboardingRequest?: boolean },
   ) => Promise<void>;
-  onSaveGrant: (clientId: string, deviceId: string, actions: Action[]) => Promise<void>;
+  onSaveGrant: (clientId: string, deviceId: string, actions: Action[], access: AccessSettings) => Promise<void>;
   onRevokeGrant: (clientId: string, deviceId: string) => Promise<void>;
   onSavePolicy: (deviceId: string, mounts: string[], services: string[]) => Promise<void>;
   onRegisterFile: (deviceId: string, path: string, label: string, allowChange: boolean) => Promise<void>;
@@ -100,7 +92,6 @@ export default function Vault({
   const [newOnboardingRequest, setNewOnboardingRequest] = useState<boolean>(false);
   const [grantClient, setGrantClient] = useState<string>("");
   const [grantDevice, setGrantDevice] = useState<string>("");
-  const [grantActions, setGrantActions] = useState<Action[]>([]);
   const [policyDevice, setPolicyDevice] = useState<string>("");
   const [mounts, setMounts] = useState<string>("/");
   const [services, setServices] = useState<string>("");
@@ -133,19 +124,9 @@ export default function Vault({
     return device === undefined ? id : `${device.code} (${device.alias})`;
   };
 
-  const healthAvailable = devices.some((d) => d.id === grantDevice && d.osFamily === "linux" && d.protocol === "ssh");
-  // A save replaces this pair's entire grant. Never carry permissions across devices.
   const selectGrantPair = (clientId: string, deviceId: string) => {
-    const saved = grants.find((g) => g.clientId === clientId && g.deviceId === deviceId && !g.revoked);
     setGrantClient(clientId);
     setGrantDevice(deviceId);
-    setGrantActions(saved?.actions ?? []);
-  };
-
-  const toggleAction = (action: Action) => {
-    setGrantActions((current) =>
-      current.includes(action) ? current.filter((item) => item !== action) : [...current, action],
-    );
   };
 
   const openPanel = async (clientId: string, mode: "instructions" | "selfcheck" | "preview") => {
@@ -493,7 +474,7 @@ export default function Vault({
                         {(device.operations ?? []).map((operation) => (
                           <span className={operation.available ? "chip ok" : "chip stop"} key={operation.action}>
                             <CodeLabel raw={operation.action} />
-                            {operation.approvalRequired && <> · {t("mcp.approval")}</>}
+                            {operation.approvalRequired && <> · {t(operation.approvalVaries ? "access.mixed" : "mcp.approval")}</>}
                             {!operation.available && <> · {
                               operation.reason === "device_paused" ? t("detail.paused")
                               : operation.reason === "no_registered_files" ? t("mcp.noFiles")
@@ -558,42 +539,18 @@ export default function Vault({
               ))}
             </select>
           </label>
-          <div className="field">
-            <span>{t("grant.actions")}</span>
-            <div className="inline-list">
-              {ALL_ACTIONS.map((action) => (
-                <label className="check" key={action}>
-                  <input
-                    type="checkbox"
-                    value={action}
-                    disabled={action === "system_health" && !healthAvailable}
-                    checked={grantActions.includes(action)}
-                    onChange={() => toggleAction(action)}
-                  />
-                  <CodeLabel raw={action} />
-                </label>
-              ))}
-            </div>
-            <span className="hint">{t("grant.actions.required")}</span>
-            {grantDevice && (
-              <span className="hint">{t(healthAvailable ? "grant.health" : "code.denied_health_unsupported")}</span>
-            )}
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={busy || !clients.some(c => c.id === grantClient && !c.revoked) || grantDevice === "" || grantActions.length === 0}
-            onClick={() =>
-              void guard(async () => {
-                if (grantActions.length === 0) {
-                  return;
-                }
-                await onSaveGrant(grantClient, grantDevice, grantActions);
-              })
-            }
-          >
-            {t("grant.save")}
-          </button>
+          <AccessEditor
+            clientId={grantClient}
+            deviceId={grantDevice}
+            grant={grants.find((g) => g.clientId === grantClient && g.deviceId === grantDevice)}
+            policy={policies.find((p) => p.deviceId === grantDevice)}
+            device={devices.find((d) => d.id === grantDevice)}
+            disabled={busy || !clients.some((c) => c.id === grantClient && !c.revoked)}
+            save={(actions, access) => void guard(async () => {
+              await onSaveGrant(grantClient, grantDevice, actions, access);
+              setPreview(null);
+            })}
+          />
         </div>
 
         {grants.length === 0 ? (
@@ -627,28 +584,27 @@ export default function Vault({
                         {grantActions.length === 0 ? (
                           <span className="hint">{t("common.none")}</span>
                         ) : (
-                          grantActions.map((action) => (
-                            <span className="tag" key={action}>
-                              <CodeLabel raw={action} />
-                            </span>
-                          ))
+                          <GrantSummary grant={grant} policy={policies.find((p) => p.deviceId === grant.deviceId)} />
                         )}
                       </td>
                       <td data-label={t("grant.policy")} className="mono">
                         {grant.policyVersion}
                       </td>
                       <td data-label={t("common.state")}>
-                        <span className={grant.revoked ? "chip stop" : "chip ok"}>
-                          {grant.revoked ? t("vault.revoked") : t("vault.active")}
-                        </span>
+                        <GrantState grant={grant} policy={policies.find((p) => p.deviceId === grant.deviceId)} />
                       </td>
                       <td data-label={t("grant.updated")}>{formatStamp(grant.updatedAt, lang)}</td>
                       <td data-label={t("common.actions")}>
+                        <button type="button" className="btn btn-sm" disabled={busy || !clients.some((c) => c.id === grant.clientId && !c.revoked)}
+                          onClick={() => {
+                            selectGrantPair(grant.clientId, grant.deviceId);
+                            document.getElementById("grant")?.focus();
+                          }}>{t("access.edit")}</button>
                         <button
                           type="button"
                           className="btn btn-sm btn-danger"
                           disabled={busy || grant.revoked}
-                          onClick={() => void guard(() => onRevokeGrant(grant.clientId, grant.deviceId))}
+                          onClick={() => void guard(async () => { await onRevokeGrant(grant.clientId, grant.deviceId); setPreview(null); })}
                         >
                           {t("common.revoke")}
                         </button>
@@ -871,7 +827,13 @@ export default function Vault({
         <div className="form-grid">
           <label className="field">
             <span>{t("wl.device")}</span>
-            <select className="select" value={policyDevice} onChange={(event) => setPolicyDevice(event.target.value)}>
+            <select className="select" value={policyDevice} onChange={(event) => {
+              const id = event.target.value;
+              const saved = policies.find((p) => p.deviceId === id);
+              setPolicyDevice(id);
+              setMounts(saved ? saved.allowedMounts.join(", ") : "/");
+              setServices(saved?.allowedServices.join(", ") ?? "");
+            }}>
               <option value="">{t("grant.choose")}</option>
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
@@ -901,6 +863,7 @@ export default function Vault({
             onClick={() =>
               void guard(async () => {
                 await onSavePolicy(policyDevice, splitList(mounts), splitList(services));
+                setPreview(null);
               })
             }
           >

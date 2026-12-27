@@ -85,7 +85,7 @@ type Backend interface {
 const demoInstructions = "HomeTower M0 demo adapter: synthetic devices only, read-only tools, no real network or SSH access."
 
 const localInstructions = "HomeTower local inspection adapter: inspections and proposals on authorized devices. Only the local owner can approve file changes. Query change_status after config_update; " +
-	"service_health needs a one-time operator approval; connection_check reports the authenticated client, visible devices and allowed operations; " +
+	"Read approvals depend on the client, device, operation and exact service. Check connection_check. If approval is pending wait for the owner and retry with its approval_request_id. " +
 	"file_read and file_download only work on owner-registered opaque file_ref values of Linux SSH devices; " +
 	"opt-in onboarding co-pilot tools are available only after the operator enables them for this client; " +
 	"no management method exists on this channel."
@@ -280,6 +280,15 @@ func localToolDefinitions() []Tool {
 		Tool{Name: "config_update", Description: "Propose replacement text for an opted-in file. Only the local owner can approve. Query change_status, never resubmit automatically.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"], "file_ref": map[string]any{"type": "string"}, "content": map[string]any{"type": "string"}}, []string{"device_id", "file_ref", "content"})},
 		Tool{Name: "change_status", Description: "Check only your own change. Unknown means inspect locally and do not retry.", InputSchema: objectSchema(map[string]any{"request_id": map[string]any{"type": "string"}}, []string{"request_id"})},
 	)
+	for i := range tools {
+		t := &tools[i]
+		if !domain.Action(t.Name).ConfigurableRead() {
+			continue
+		}
+		props := t.InputSchema["properties"].(map[string]any)
+		props["approval_request_id"] = map[string]any{"type": "string", "description": "Optional one-time approval ID for this exact read. Invalid or consumed IDs are refused."}
+		t.Description = strings.NewReplacer(", no approval required", "", ", but requires a one-time operator approval", "").Replace(t.Description) + " The local policy may require a one-time approval."
+	}
 	return tools
 }
 

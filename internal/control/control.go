@@ -12,7 +12,7 @@
 //   - the requested mount point or service identifier is on the preset
 //     whitelist of the device, checked before any approval is opened and
 //     before any connection is made;
-//   - service_health is covered by a one-time approval that is consumed
+//   - read access may require a one-time approval that is consumed
 //     atomically, so a replay can never run twice.
 //
 // Revocation and the emergency stop stay available when the audit sink is
@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
@@ -464,6 +465,10 @@ func (m *Manager) revokeClient(id string) (domain.Client, ActionResult, error) {
 
 // SetGrant replaces the action list of one (client, device) authorization.
 func (m *Manager) SetGrant(clientID, deviceID string, actions []domain.Action) (domain.AgentGrant, ActionResult, error) {
+	return m.SetGrantAccess(clientID, deviceID, actions, nil)
+}
+
+func (m *Manager) SetGrantAccess(clientID, deviceID string, actions []domain.Action, settings *AccessSettings) (domain.AgentGrant, ActionResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -500,29 +505,21 @@ func (m *Manager) SetGrant(clientID, deviceID string, actions []domain.Action) (
 		return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: select at least one action, or revoke the grant to remove access", ErrInvalidInput)
 	}
 	now := m.clock()
-	version, err := m.store.BumpPolicyVersion()
+	grant := domain.AgentGrant{ClientID: clientID, DeviceID: deviceID, Actions: clean, UpdatedAt: now}
+	grant.AccessRules, err = m.grantRulesLocked(grant, settings)
 	if err != nil {
 		return domain.AgentGrant{}, ActionResult{}, err
 	}
-	grant := domain.AgentGrant{
-		ClientID:      clientID,
-		DeviceID:      deviceID,
-		Actions:       clean,
-		PolicyVersion: version,
-		UpdatedAt:     now,
+	event := domain.AuditEvent{
+		ID: "aud-" + m.newID(), Time: now, Action: "grant_set", DeviceCode: device.Code, ClientCode: client.Code,
+		Decision: domain.AuditDecisionAutoAllowed, ResultCode: domain.ResultOK,
 	}
-	if err := m.store.SaveGrant(grant); err != nil {
+	version, voided, err := m.store.ReplaceGrant(grant, event)
+	if err != nil {
 		return domain.AgentGrant{}, ActionResult{}, err
 	}
-	voided, err := m.store.CancelOpenApprovals(deviceID, clientID, now)
-	if err != nil {
-		return grant, ActionResult{}, err
-	}
-	auditErr := m.recordAction("grant_set", device.Code, client.Code, domain.AuditDecisionAutoAllowed, domain.ResultOK,
-		fmt.Sprintf("the grant was replaced under policy %s; %d approval(s) were voided", version, voided))
-	result := m.actionResult(voided, 0, auditErr)
-	result.PolicyVersion = version
-	return grant, result, nil
+	grant.PolicyVersion = version
+	return grant, ActionResult{PolicyVersion: version, VoidedApprovals: voided, AuditWritten: true}, nil
 }
 
 // RevokeGrant revokes one (client, device) authorization.
@@ -936,9 +933,9 @@ type plan struct {
 	includeRoot     bool
 	service         string
 	file            domain.RegisteredFile
-	requestID       string
-	running         *activeExec
-	ctx             context.Context
+
+	running *activeExec
+	ctx     context.Context
 }
 
 // Call evaluates one tool call for an authenticated client.
@@ -988,6 +985,9 @@ func (m *Manager) Call(ctx context.Context, client domain.Client, action domain.
 
 	if next != nil {
 		res = m.execute(next, res)
+		if res.OK && res.Approval != nil {
+			res.Decision = domain.AuditDecisionApproved
+		}
 		finalErr := m.finalizeCall(startID, res, deviceCode, started)
 		res.AuditWritten = finalErr == nil
 		if finalErr != nil {
@@ -1085,6 +1085,17 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	if !action.KnownLocal() {
 		return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
 	}
+	// Local read tools accept an optional explicit single-use selector.
+	// Keep it out of normalized arguments and leave demo contracts unchanged.
+	explicitRequestID := ""
+	if _, present := args["approval_request_id"]; present && action.ConfigurableRead() {
+		explicitRequestID = strings.TrimSpace(stringArg(args, "approval_request_id"))
+		if explicitRequestID == "" {
+			return deny(domain.ResultInvalidArgs, domain.AuditDecisionDenied, "an explicit approval id cannot be empty")
+		}
+		args = maps.Clone(args)
+		delete(args, "approval_request_id")
+	}
 	normalized, err := domain.NormalizeArgs(action, args)
 	if err != nil {
 		return deny(domain.ResultInvalidArgs, domain.AuditDecisionDenied, err.Error())
@@ -1181,21 +1192,17 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultError, domain.AuditDecisionFailed, "the preset whitelist could not be read")
 	}
 
+	next := &plan{client: fresh, device: device, devicePolicy: devicePolicy, action: action}
 	switch action {
 	case domain.ActionDeviceProfile:
-		res.OK = true
-		res.ResultCode = domain.ResultOK
-		res.Decision = domain.AuditDecisionAutoAllowed
-		res.Data = map[string]any{"device": m.profileLocked(device, grant, devicePolicy)}
-		return res, deviceCode, nil
+		// A ledger-only read still observes the configured approval mode.
 	case domain.ActionSystemHealth:
 		if !healthCapable(device) {
 			return deny(domain.ResultDeniedHealthUnsupported, domain.AuditDecisionDenied, "system health requires Linux over SSH")
 		}
-		return res, deviceCode, m.startLocked(ctx, &plan{
-			client: fresh, device: device, action: action,
-			includeRoot: grant.Allows(domain.ActionDiskUsage) && devicePolicy.AllowsMount("/"),
-		})
+		// System health must not expose disk metrics across a stricter disk rule.
+		diskMode := grant.ReadMode(domain.ActionDiskUsage, "", now)
+		next.includeRoot = (diskMode == domain.AccessPermanent || diskMode == domain.AccessTimed) && devicePolicy.AllowsMount("/")
 	case domain.ActionDiskUsage:
 		mount := stringArg(args, "mount")
 		if mount != "" {
@@ -1213,10 +1220,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 			return deny(domain.ResultDeniedMountNotAllowed, domain.AuditDecisionDenied,
 				"no mount point is on the preset whitelist of the device")
 		}
-		return res, deviceCode, m.startLocked(ctx, &plan{
-			client: fresh, device: device, devicePolicy: devicePolicy,
-			action: action, mount: mount,
-		})
+		next.mount = mount
 	case domain.ActionServiceHealth:
 		service := stringArg(args, "service")
 		if err := policy.ValidService(service); err != nil {
@@ -1227,7 +1231,43 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 			return deny(domain.ResultDeniedServiceNotAllowed, domain.AuditDecisionDenied,
 				"the service is not on the preset whitelist of the device, so no approval was opened and no connection was made")
 		}
-		explicitRequestID := strings.TrimSpace(stringArg(args, "approval_request_id"))
+		next.service = service
+	case domain.ActionFileRead, domain.ActionFileDownload, domain.ActionConfigUpdate:
+		ref := strings.TrimSpace(stringArg(args, "file_ref"))
+		if !validFileRef(ref) {
+			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
+				"file_ref must be an opaque registered file reference, not a path")
+		}
+		if !fileCapable(device) {
+			return deny(domain.ResultDeniedFileUnsupported, domain.AuditDecisionDenied,
+				"registered file reads are only available for Linux SSH devices")
+		}
+		file, err := m.store.RegisteredFile(deviceID, ref)
+		if errors.Is(err, store.ErrNotFound) {
+			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
+				"the file reference is not registered for this device")
+		}
+		if err != nil {
+			return deny(domain.ResultError, domain.AuditDecisionFailed, "the registered file could not be read from the ledger")
+		}
+		content, _ := args["content"].(string)
+		if action == domain.ActionConfigUpdate && !pilotFile(file) {
+			return deny(domain.ResultDeniedChangeNotAllowed, domain.AuditDecisionDenied, "This file is read-only.")
+		}
+		next.file, next.content, next.policy = file, content, m.policyVersion()
+		if action == domain.ActionConfigUpdate {
+			// The separate preview/commit flow always requires local approval.
+			return res, deviceCode, m.startLocked(ctx, next)
+		}
+	default:
+		return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
+	}
+	mode := grant.ReadMode(action, next.service, now)
+	if mode == domain.AccessDeny {
+		return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "this read permission is denied or expired")
+	}
+	// An explicit id must never fall back to automatic authorization.
+	if mode == domain.AccessAsk || explicitRequestID != "" {
 		approval, code, approvalErr := m.approvalGateLocked(fresh, device, action, normalized, explicitRequestID, now)
 		if approvalErr != nil {
 			if errors.Is(approvalErr, store.ErrAuditWrite) {
@@ -1265,39 +1305,18 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		default:
 			return deny(code, domain.AuditDecisionFailed, "the approval could not be evaluated")
 		}
-		next := m.startLocked(ctx, &plan{
-			client: fresh, device: device, devicePolicy: devicePolicy,
-			action: action, service: service, requestID: approval.RequestID,
-		})
-		return res, deviceCode, next
-	case domain.ActionFileRead, domain.ActionFileDownload, domain.ActionConfigUpdate:
-		ref := strings.TrimSpace(stringArg(args, "file_ref"))
-		if !validFileRef(ref) {
-			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
-				"file_ref must be an opaque registered file reference, not a path")
-		}
-		if !fileCapable(device) {
-			return deny(domain.ResultDeniedFileUnsupported, domain.AuditDecisionDenied,
-				"registered file reads are only available for Linux SSH devices")
-		}
-		file, err := m.store.RegisteredFile(deviceID, ref)
-		if errors.Is(err, store.ErrNotFound) {
-			return deny(domain.ResultDeniedFileNotAllowed, domain.AuditDecisionDenied,
-				"the file reference is not registered for this device")
-		}
-		if err != nil {
-			return deny(domain.ResultError, domain.AuditDecisionFailed, "the registered file could not be read from the ledger")
-		}
-		content, _ := args["content"].(string)
-		if action == domain.ActionConfigUpdate && !pilotFile(file) {
-			return deny(domain.ResultDeniedChangeNotAllowed, domain.AuditDecisionDenied, "This file is read-only.")
-		}
-		return res, deviceCode, m.startLocked(ctx, &plan{
-			client: fresh, device: device, devicePolicy: devicePolicy,
-			action: action, file: file, content: content, policy: m.policyVersion(),
-		})
 	}
-	return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
+	if action == domain.ActionDeviceProfile {
+		res.OK = true
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		if res.Approval != nil {
+			res.Decision = domain.AuditDecisionApproved
+		}
+		res.Data = map[string]any{"device": m.profileLocked(device, grant.Effective(devicePolicy, now), devicePolicy)}
+		return res, deviceCode, nil
+	}
+	return res, deviceCode, m.startLocked(ctx, next)
 }
 
 func (m *Manager) devicePolicyLocked(deviceID string) (domain.DevicePolicy, error) {
@@ -1336,6 +1355,14 @@ func (m *Manager) visibleDevicesLocked(client domain.Client) ([]map[string]any, 
 		// or that was never taken over at all, must disappear from the list
 		// even when the grant record was never revoked on its own.
 		if !device.Adoption.Executable() {
+			continue
+		}
+		policy, err := m.devicePolicyLocked(device.ID)
+		if err != nil {
+			return nil, err
+		}
+		grant = grant.Effective(policy, m.clock())
+		if len(grant.Actions) == 0 {
 			continue
 		}
 		out = append(out, map[string]any{
@@ -1666,6 +1693,7 @@ func (m *Manager) newApprovalLocked(client domain.Client, device domain.OnboardD
 		ClientCode:    client.Code,
 		DeviceCode:    device.Code,
 		Action:        "approval_request",
+		RequestID:     approval.RequestID,
 		Decision:      domain.AuditDecisionApprovalPending,
 		ResultCode:    domain.ResultApprovalPending,
 		PolicyVersion: version,
@@ -1780,7 +1808,7 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		}
 		res.OK = true
 		res.ResultCode = domain.ResultOK
-		res.Decision = domain.AuditDecisionApproved
+		res.Decision = domain.AuditDecisionAutoAllowed
 		state := safeServiceState(service.State)
 		res.Data = map[string]any{
 			"deviceId": next.device.ID,

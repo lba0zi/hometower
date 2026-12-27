@@ -2355,3 +2355,90 @@ section.fold {
   .mcp-quick { grid-template-columns: minmax(0, 1fr); }
   .mcp-link { display: none; }
 }
+
+/* Read access uses the same signal colours and keylines as the device panel. */
+#grant .read-editor {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 12px;
+}
+.read-grid {
+  border-block: 1px solid var(--line-strong);
+}
+.read-row, .read-choice, .read-footer {
+  display: grid;
+  align-items: center;
+  gap: 8px 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+}
+.read-row {
+  border-inline-start: 3px solid var(--line);
+  padding: 10px 16px;
+}
+.read-row + .read-row {
+  border-block-start: 1px solid var(--line);
+}
+.read-row.is-on {
+  background: var(--well);
+  border-inline-start-color: var(--brand);
+}
+.read-row.is-on:focus-within {
+  border-inline-start-color: var(--signal);
+}
+.read-row > .hint, .read-row > a {
+  justify-self: end;
+}
+.read-row .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.read-choice {
+  grid-template-columns: minmax(0, 1fr) minmax(165px, 55%);
+}
+.read-choices, .read-summary, .read-summary-line {
+  display: grid;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.read-choice .select:only-child {
+  grid-column: 1 / -1;
+  width: max(165px, 55%);
+  max-width: 100%;
+  justify-self: end;
+}
+.read-choice .select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.read-summary-line {
+  color: var(--ink-2);
+  font-size: 13px;
+  gap: 3px;
+}
+.read-summary-line .code-label, .read-choice .mono {
+  color: var(--brand);
+}
+.read-footer {
+  grid-template-columns: 1fr auto;
+  padding-block-end: 12px;
+}
+.read-editor {
+  container-type: inline-size;
+}
+@container (max-width: 620px) {
+  .read-row, .read-choice, .read-footer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .read-row {
+    padding: 9px 12px;
+  }
+  .read-row > .hint, .read-row > a {
+    justify-self: start;
+  }
+  .read-choice .select:only-child {
+    width: 100%;
+  }
+}

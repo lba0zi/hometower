@@ -392,9 +392,10 @@ func (s *Server) localGrants(w http.ResponseWriter, _ *http.Request) {
 }
 
 type grantRequest struct {
-	ClientID string   `json:"clientId"`
-	DeviceID string   `json:"deviceId"`
-	Actions  []string `json:"actions"`
+	Access   *control.AccessSettings `json:"access"`
+	ClientID string                  `json:"clientId"`
+	DeviceID string                  `json:"deviceId"`
+	Actions  []string                `json:"actions"`
 }
 
 func (s *Server) localGrantSet(w http.ResponseWriter, r *http.Request) {
@@ -407,7 +408,7 @@ func (s *Server) localGrantSet(w http.ResponseWriter, r *http.Request) {
 	for _, action := range body.Actions {
 		actions = append(actions, domain.Action(action))
 	}
-	grant, result, err := s.cfg.Control.SetGrant(body.ClientID, body.DeviceID, actions)
+	grant, result, err := s.cfg.Control.SetGrantAccess(body.ClientID, body.DeviceID, actions, body.Access)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return

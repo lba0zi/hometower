@@ -34,9 +34,13 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 > 已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
 
+### 管理 Agent 的只读权限
+
+在「Agent 接入」中选择连接和设备，勾选需要的操作。每项可以选择每次询问、允许 1 小时、允许 24 小时或永久授权。取消勾选即可禁止访问。服务状态可以按名称分别设置，以后添加或重新加入白名单的服务仍需逐次批准。限时授权到期即停止。升级保留原有授权，文件写入和恢复仍需在本机确认。
+
 ### 通过 SSH 实时巡检
 
-在「Agent 接入」中选择连接和已接入的 Linux 设备，勾选「系统健康巡检」后保存。让 Agent 调用 `system_health`，只需传入 `devices_list` 返回的设备 ID。每次采样约一秒，返回 CPU 使用率、负载、运行时间、内存、可用的温度读数、匿名网卡速率、IPv4 路由数量及 DNS 和 DHCP 端口状态。端口有监听不能证明解析正常。根分区用量另需磁盘读取权限和根挂载点白名单，指定服务仍需单次审批。[查看采样口径](docs/mcp-contract.md#system-health)
+在「Agent 接入」中选择连接和已接入的 Linux 设备，勾选「系统健康巡检」后保存。让 Agent 调用 `system_health`，只需传入 `devices_list` 返回的设备 ID。每次采样约一秒，返回 CPU 使用率、负载、运行时间、内存、可用的温度读数、匿名网卡速率、IPv4 路由数量及 DNS 和 DHCP 端口状态。端口有监听不能证明解析正常。根分区用量另需免审批的磁盘读取权限和根挂载点白名单。[查看采样口径](docs/mcp-contract.md#system-health)
 
 ### 接入 OpenWrt 或 iStoreOS 路由器
 

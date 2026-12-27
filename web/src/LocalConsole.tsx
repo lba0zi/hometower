@@ -969,6 +969,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 <Surface trigger={trigger} key={"detail-" + detail.device.id} close={closeDetail}>
                   <DeviceDetail
                     detail={detail}
+                    policy={policies.find((p) => p.deviceId === detail.device.id)}
                     onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === detail.device.id ? verifyNote : undefined}
                     clients={clients}
@@ -1132,9 +1133,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   pushReceipt(response.result);
                 })
               }
-              onSaveGrant={(clientId, deviceId, actions: Action[]) =>
+              onSaveGrant={(clientId, deviceId, actions: Action[], access) =>
                 act(async () => {
-                  const response = await setLocalGrant(clientId, deviceId, actions);
+                  const response = await setLocalGrant(clientId, deviceId, actions, access);
                   pushReceipt(response.result);
                 })
               }

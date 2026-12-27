@@ -330,6 +330,7 @@ export interface ClientCheck {
 export interface ClientOperationPreview {
   action: string;
   approvalRequired: boolean;
+  approvalVaries?: boolean;
   available: boolean;
   reason?: string;
   nextStep?: string;
@@ -416,7 +417,21 @@ export interface OnboardingProposal {
   decidedAt?: string;
 }
 
+export interface AccessRule {
+  action: Action;
+  service?: string;
+  mode: "deny" | "ask" | "timed" | "permanent";
+  expiresAt?: string;
+  durationSeconds?: 3600 | 86400;
+}
+
+export interface AccessSettings {
+  expectedVersion: string;
+  rules: AccessRule[];
+}
+
 export interface AgentGrant {
+  accessRules?: AccessRule[];
   clientId: string;
   deviceId: string;
   actions: Action[];

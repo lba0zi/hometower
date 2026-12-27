@@ -1,5 +1,6 @@
 import type {
   Action,
+  AccessSettings,
   ActionResult,
   AgentClient,
   AgentGrant,
@@ -746,11 +747,12 @@ export async function setLocalGrant(
   clientId: string,
   deviceId: string,
   actions: Action[],
+  access: AccessSettings,
 ): Promise<{ grant: AgentGrant; result: ActionResult }> {
   const payload = await post<{ grant: AgentGrant; result: ActionResult }>("/api/local/grants", {
     clientId,
     deviceId,
-    actions,
+    actions, access,
   });
   return { ...payload, grant: normalizeGrant(payload.grant) };
 }

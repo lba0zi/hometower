@@ -157,6 +157,10 @@ func (s *Store) SaveGrant(grant domain.AgentGrant) error {
 	if s.db == nil {
 		return errors.New("store: the ledger is closed")
 	}
+	return saveGrantExec(s.db, grant)
+}
+
+func saveGrantExec(execer sqlExecer, grant domain.AgentGrant) error {
 	if strings.TrimSpace(grant.ClientID) == "" || strings.TrimSpace(grant.DeviceID) == "" {
 		return errors.New("store: a grant needs a client and a device")
 	}
@@ -164,14 +168,18 @@ func (s *Store) SaveGrant(grant domain.AgentGrant) error {
 	if err != nil {
 		return fmt.Errorf("store: encode grant actions: %w", err)
 	}
-	_, err = s.db.Exec(`INSERT INTO grants (client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	rules, err := json.Marshal(append([]domain.AccessRule{}, grant.AccessRules...))
+	if err != nil {
+		return fmt.Errorf("store: encode access rules: %w", err)
+	}
+	_, err = execer.Exec(`INSERT INTO grants (client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at, access_rules)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(client_id, device_id) DO UPDATE SET
 			actions = excluded.actions, revoked = excluded.revoked,
 			policy_version = excluded.policy_version, updated_at = excluded.updated_at,
-			revoked_at = excluded.revoked_at`,
+			revoked_at = excluded.revoked_at, access_rules = excluded.access_rules`,
 		grant.ClientID, grant.DeviceID, string(actions), boolToInt(grant.Revoked),
-		grant.PolicyVersion, formatTime(grant.UpdatedAt), formatTime(grant.RevokedAt))
+		grant.PolicyVersion, formatTime(grant.UpdatedAt), formatTime(grant.RevokedAt), string(rules))
 	if err != nil {
 		return fmt.Errorf("store: save grant: %w", err)
 	}
@@ -186,7 +194,7 @@ func actionNames(actions []domain.Action) []string {
 	return out
 }
 
-const grantColumns = `client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at`
+const grantColumns = `client_id, device_id, actions, revoked, policy_version, updated_at, revoked_at, access_rules`
 
 // Grant returns one authorization record.
 func (s *Store) Grant(clientID, deviceID string) (domain.AgentGrant, error) {
@@ -225,14 +233,14 @@ func (s *Store) Grants() ([]domain.AgentGrant, error) {
 
 func scanGrant(row scanner) (domain.AgentGrant, error) {
 	var (
-		grant     domain.AgentGrant
-		actions   string
-		revoked   int
-		updatedAt string
-		revokedAt string
+		grant          domain.AgentGrant
+		actions, rules string
+		revoked        int
+		updatedAt      string
+		revokedAt      string
 	)
 	if err := row.Scan(&grant.ClientID, &grant.DeviceID, &actions, &revoked,
-		&grant.PolicyVersion, &updatedAt, &revokedAt); err != nil {
+		&grant.PolicyVersion, &updatedAt, &revokedAt, &rules); err != nil {
 		return domain.AgentGrant{}, err
 	}
 	names := []string{}
@@ -242,6 +250,12 @@ func scanGrant(row scanner) (domain.AgentGrant, error) {
 	grant.Actions = make([]domain.Action, 0, len(names))
 	for _, name := range names {
 		grant.Actions = append(grant.Actions, domain.Action(name))
+	}
+	if err := json.Unmarshal([]byte(rules), &grant.AccessRules); err != nil || grant.AccessRules == nil {
+		return domain.AgentGrant{}, errors.New("store: invalid grant rules")
+	}
+	if len(grant.AccessRules) == 0 {
+		grant.AccessRules = nil
 	}
 	grant.Revoked = revoked != 0
 	grant.UpdatedAt = parseTime(updatedAt)
@@ -271,7 +285,19 @@ func (s *Store) SaveDevicePolicy(devicePolicy domain.DevicePolicy) error {
 	if err != nil {
 		return fmt.Errorf("store: encode allowed services: %w", err)
 	}
-	_, err = s.db.Exec(`INSERT INTO device_policies (device_id, allowed_mounts, allowed_services, updated_at)
+	version, err := s.policyVersionLocked()
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := pruneServiceRules(tx, devicePolicy, version); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO device_policies (device_id, allowed_mounts, allowed_services, updated_at)
 		VALUES (?, ?, ?, ?)
 		ON CONFLICT(device_id) DO UPDATE SET
 			allowed_mounts = excluded.allowed_mounts,
@@ -281,7 +307,7 @@ func (s *Store) SaveDevicePolicy(devicePolicy domain.DevicePolicy) error {
 	if err != nil {
 		return fmt.Errorf("store: save device policy: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 const policyColumns = `device_id, allowed_mounts, allowed_services, updated_at`

@@ -41,13 +41,14 @@ func (c Client) Clone() Client { return c }
 // The grant records the policy version that last changed it, so an approval
 // created under an older policy can never authorize a call.
 type AgentGrant struct {
-	ClientID      string    `json:"clientId"`
-	DeviceID      string    `json:"deviceId"`
-	Actions       []Action  `json:"actions"`
-	Revoked       bool      `json:"revoked"`
-	RevokedAt     time.Time `json:"revokedAt,omitempty"`
-	PolicyVersion string    `json:"policyVersion"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ClientID      string       `json:"clientId"`
+	DeviceID      string       `json:"deviceId"`
+	Actions       []Action     `json:"actions"`
+	AccessRules   []AccessRule `json:"accessRules,omitempty"`
+	Revoked       bool         `json:"revoked"`
+	RevokedAt     time.Time    `json:"revokedAt,omitempty"`
+	PolicyVersion string       `json:"policyVersion"`
+	UpdatedAt     time.Time    `json:"updatedAt"`
 }
 
 // Allows reports whether the grant currently permits action a.
@@ -66,6 +67,7 @@ func (g AgentGrant) Allows(a Action) bool {
 // Clone returns a deep copy of the grant.
 func (g AgentGrant) Clone() AgentGrant {
 	out := g
+	out.AccessRules = append([]AccessRule(nil), g.AccessRules...)
 	if g.Actions == nil {
 		out.Actions = []Action{}
 	} else {

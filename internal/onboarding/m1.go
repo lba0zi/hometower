@@ -84,6 +84,25 @@ type DeviceDetail struct {
 	CredentialStatus   domain.CredentialStatus `json:"credentialStatus"`
 }
 
+// hasCurrentAccess keeps the operator status aligned with the read gate
+// without dropping expired rules from the editable history.
+func (m *Manager) hasCurrentAccess(grant domain.AgentGrant) bool {
+	if grant.Revoked {
+		return false
+	}
+	p, _ := m.store.DevicePolicy(grant.DeviceID)
+	now := m.clock()
+	for _, a := range grant.Actions {
+		if a == domain.ActionServiceHealth && len(p.AllowedServices) == 0 {
+			continue
+		}
+		if allowed, _, _ := grant.ReadSummary(a, p, now); allowed {
+			return true
+		}
+	}
+	return false
+}
+
 // DeviceDetail returns the integrated view of one device.
 func (m *Manager) DeviceDetail(id string) (DeviceDetail, error) {
 	m.mu.Lock()
@@ -108,7 +127,7 @@ func (m *Manager) DeviceDetail(id string) (DeviceDetail, error) {
 			continue
 		}
 		deviceGrants = append(deviceGrants, grant)
-		if !grant.Revoked && len(grant.Actions) > 0 {
+		if m.hasCurrentAccess(grant) {
 			authorized = true
 		}
 	}
@@ -344,7 +363,7 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 	authorized := false
 	if grants, grantErr := m.store.Grants(); grantErr == nil {
 		for _, grant := range grants {
-			if grant.DeviceID == device.ID && !grant.Revoked && len(grant.Actions) > 0 {
+			if grant.DeviceID == device.ID && m.hasCurrentAccess(grant) {
 				authorized = true
 				break
 			}

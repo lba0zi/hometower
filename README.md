@@ -34,6 +34,14 @@ HomeTower takes a different route. Run one zero-dependency binary on a single co
 
 > See [docs/compatibility.md](docs/compatibility.md) for what is verified and what still awaits real-hardware testing (macOS, Windows, Android devices, and more).
 
+## Read access for agents
+
+Select a client and device in the local console. Enable only the reads you
+want, then choose to ask each time, allow for one hour or 24 hours, or always
+allow. Service rules apply to exact names. New services require confirmation.
+Existing grants keep their behavior on upgrade. File changes and restores
+still require local confirmation. See [read permissions](docs/mcp-contract.md#local-read-permissions).
+
 ## Quick Start
 
 Requires Go 1.26+, Node.js 22.13+ and pnpm 12.11.2; release archives need none of these. From the repository root:

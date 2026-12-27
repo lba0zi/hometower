@@ -357,6 +357,7 @@ func projectConnectionCheckData(data map[string]any) map[string]any {
 					}
 					putBool(projectedOp, op, "available")
 					putBool(projectedOp, op, "approvalRequired")
+					putBool(projectedOp, op, "approvalVaries")
 					projectedOps = append(projectedOps, projectedOp)
 				}
 				device["operations"] = projectedOps

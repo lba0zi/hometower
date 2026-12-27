@@ -33,7 +33,7 @@ func TestV012ActualLedger(t *testing.T) {
 	if err != nil || len(backups) != 1 {
 		t.Fatal("migration backup missing")
 	}
-	if v, err := s.SchemaVersion(); err != nil || v != 12 {
+	if v, err := s.SchemaVersion(); err != nil || v != 13 {
 		t.Fatal("schema")
 	}
 	for _, id := range []string{"linux", "macos", "windows", "android"} {

@@ -1,8 +1,9 @@
+import { GrantState, GrantSummary } from "./ReadAccess";
 import { failureMessage, routerNextStep } from "./RouterGuide";
 import { CodeLabel, Identifiers, labelFor } from "./CodeLabel";
 import { PlatformPicker, type ChangePlatform } from "./SSHSetup";
 import { useState } from "react";
-import type { AgentClient, DeviceDetail as DeviceDetailData, OnboardDevice } from "../types";
+import type { AgentClient, DevicePolicy, DeviceDetail as DeviceDetailData, OnboardDevice } from "../types";
 import { osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
@@ -13,6 +14,7 @@ interface DeviceDetailProps {
   onPlatform?: ChangePlatform;
   onForgetPassword: (id: string) => Promise<void>;
   detail: DeviceDetailData;
+  policy?: DevicePolicy;
   clients: AgentClient[];
   busy: boolean;
   feedback?: { online: boolean; message?: string };
@@ -54,6 +56,7 @@ function canRemove(device: OnboardDevice): boolean {
 
 export default function DeviceDetail({
   detail,
+  policy,
   clients,
   busy,
   feedback,
@@ -407,13 +410,9 @@ export default function DeviceDetail({
               <li className="detail-list-item" key={grant.clientId}>
                 <span>{clientLabel(grant.clientId)}</span>
                 <span className="chip-row">
-                  {grant.actions.map((action) => (
-                    <CodeLabel raw={action} key={action} />
-                  ))}
+                  <GrantSummary grant={grant} policy={policy} />
                 </span>
-                <span className={grant.revoked ? "chip stop" : "chip ok"}>
-                  {grant.revoked ? t("vault.revoked") : t("vault.active")}
-                </span>
+                <GrantState grant={grant} policy={policy} />
                 {grant.revoked && grant.revokedAt !== undefined && grant.revokedAt !== "" && (
                   <span className="hint">{t("vault.revokedAt", { time: formatStamp(grant.revokedAt, lang) })}</span>
                 )}

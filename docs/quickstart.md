@@ -248,7 +248,7 @@ available only for small ordinary UTF-8 text files registered by the owner for
 Linux SSH devices, using an opaque path-free `file_ref`; `file_read` and
 `file_download` are granted separately and old grants never gain them. Opt-in
 tools use random, per-client, 30-minute `lead_ref` handles and strict
-agent-safe projections; `service_health` approvals are single-use, a consumed
+agent-safe projections. In ask mode, approvals are single-use. A consumed
 explicit request id stays rejected, and a fresh inspection opens a new
 approval after a previous one is consumed, expired, denied or canceled:
 
@@ -279,8 +279,14 @@ approval after a previous one is consumed, expired, denied or canceled:
 
    The address must be a loopback address. There is no `--token` flag: the
    token comes from `--token-file` or from `HOMETOWER_CLIENT_TOKEN`.
-5. **Approve** the `service_health` requests that appear in the *Local
-   approval queue*. Every other tool runs without an approval.
+5. **Choose read permissions** for the selected client and device. Uncheck
+   an operation to block it. For each enabled read, choose to ask every time,
+   allow for one hour or one day, or always allow. Set a mode for each named
+   service. Review the selected names before saving. New or re-added services
+   require approval. Timed grants stop working at their deadline. Existing
+   grants retain their previous behavior on upgrade. For one-time requests,
+   check the device, caller and arguments in the local approval queue.
+   All changes to configuration files still require local confirmation.
 
 A minimal, dependency free standard MCP client is included:
 

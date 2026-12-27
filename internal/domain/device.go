@@ -142,8 +142,8 @@ func (a Action) KnownOnboarding() bool {
 	}
 }
 
-// RequiresApproval reports whether a call must be covered by a one-time
-// approval before it may run.
+// RequiresApproval is the demo and legacy default. Local reads also honor
+// the exact per-grant rules in ReadMode.
 func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
 
 // ReadOnly reports whether the action only reads state. No M1/M2 contract

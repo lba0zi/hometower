@@ -1363,3 +1363,60 @@ test("SSH setup requires explicit profile selection and sends only the alias and
   assert.deepEqual(calls, [["/api/local/devices/fixture/install-key", "POST",
     { localProfile: "studio", expectedFingerprint: "verified" }]]);
 });
+
+test("read access scopes services, preserves deadlines and discards stale edits", async (t) => {
+  const { AccessEditor, GrantSummary } = await vite.ssrLoadModule("/src/components/ReadAccess.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  let saved;
+  const expiresAt = new Date(Date.now() + 900000).toISOString();
+  const policy = { allowedServices: ["sshd.service", "web.service"], updatedAt: "v1" };
+  const grant = {
+    actions: ["service_health", "disk_usage", "config_update"], policyVersion: "p1",
+    accessRules: [{ action: "disk_usage", mode: "timed", expiresAt }],
+  };
+  const render = async (id, grant) => act(() => root.render(createElement(AccessEditor, {
+    deviceId: id, device: { id, protocol: "ssh", osFamily: "linux" }, clientId: "client-A",
+    policy, grant, save: (actions, access) => { saved = { actions, access }; },
+  })));
+  const select = async (element, value) => act(() => {
+    element.value = value;
+    element.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  const service = () => main.querySelector('select[aria-label="sshd.service"]');
+  await render("one", grant);
+  assert.equal(service().value, "ask");
+  await select(service(), "permanent");
+  await select(main.querySelector('select[aria-label="web.service"]'), "deny");
+  await act(() => main.querySelector("button").click());
+  assert.equal(saved.access.expectedVersion, "p1");
+  assert.equal(saved.access.rules.length, 3);
+  const rules = JSON.parse(JSON.stringify(saved.access.rules));
+  assert.deepEqual(rules, [
+    { action: "service_health", service: "sshd.service", mode: "permanent" },
+    { action: "service_health", service: "web.service", mode: "deny" },
+    { action: "disk_usage", mode: "timed", expiresAt },
+  ]);
+  await render("two", undefined);
+  assert.equal(service(), null);
+  assert.equal(main.querySelector("button").disabled, true);
+  await act(() => main.querySelector('input[value="file_read"]').click());
+  assert.equal(main.querySelector("select").value, "ask");
+  await select(main.querySelector("select"), "86400");
+  await act(() => main.querySelector("button").click());
+  assert.deepEqual(JSON.parse(JSON.stringify(saved.access.rules)), [{ action: "file_read", mode: "timed", durationSeconds: 86400 }]);
+  await render("one", grant);
+  assert.equal(service().value, "ask");
+  const html = renderToStaticMarkup(createElement(GrantSummary, { policy, grant: { ...grant, accessRules: rules } }));
+  assert.match(html, /sshd.service/);
+  assert.match(html, /Always allow/);
+  assert.match(html, /Deny/);
+});

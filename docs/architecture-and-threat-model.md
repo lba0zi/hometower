@@ -99,7 +99,11 @@ are off by default per client:
   client credential.
 - A device without a grant is not even visible in `devices_list`.
 - An action outside the grant is refused, even if the device is visible.
-- `service_health` requires a one-time approval bound to the request ID, the
+- Each local read follows the [operator's rules](mcp-contract.md#local-read-permissions).
+  Device allowlists are checked before an approval or connection. A newly
+  listed service never inherits automatic access. On expiry the read is
+  denied. Existing grants retain their defaults on migration.
+- When a read requires a one-time approval, it is bound to the request ID, the
   client, the device, the action, the normalized arguments and the policy
   version. A consumed approval cannot be replayed: an explicit
   `approval_request_id` that is consumed, expired, denied or canceled is

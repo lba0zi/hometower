@@ -393,6 +393,15 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 		if err != nil || !device.Adoption.Executable() {
 			continue
 		}
+		devicePolicy, err := m.devicePolicyLocked(device.ID)
+		if err != nil {
+			return nil, err
+		}
+		now := m.clock()
+		grant = grant.Effective(devicePolicy, now)
+		if len(grant.Actions) == 0 {
+			continue
+		}
 		actions := make([]string, 0, len(grant.Actions))
 		operations := make([]map[string]any, 0, len(grant.Actions))
 		hasFileAction := false
@@ -404,10 +413,14 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 			if action == domain.ActionFileRead || action == domain.ActionFileDownload || action == domain.ActionConfigUpdate {
 				hasFileAction = true
 			}
+			_, ask, mixed := grant.ReadSummary(action, devicePolicy, now)
 			op := map[string]any{
 				"action":           string(action),
-				"approvalRequired": action.RequiresApproval() || action == domain.ActionConfigUpdate,
+				"approvalRequired": ask,
 				"available":        true,
+			}
+			if mixed {
+				op["approvalVaries"] = true
 			}
 			if device.Paused {
 				op["available"] = false

@@ -318,6 +318,13 @@ var migrations = []migration{
 			)`,
 		},
 	},
+	{
+		Version: 13,
+		Statements: []string{
+			// Legacy grants retain their original approval requirements.
+			`ALTER TABLE grants ADD COLUMN access_rules TEXT NOT NULL DEFAULT '[]'`,
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

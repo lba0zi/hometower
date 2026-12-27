@@ -12,12 +12,40 @@ grant. All local tools are read-only or proposal-only; there is no write tool.
 Any other method, including every management action, is answered with the
 JSON-RPC error `-32601` (method not found).
 
-## Default policy
+## Local read permissions
+
+The operator configures device information, system health, disk usage, named
+service health, file reads and downloads separately for each client and
+device. A disabled action is denied. Enabled reads can ask on every call,
+expire after 1 or 24 hours, or stay enabled until revoked. Timed access is
+denied at its deadline. The service list supports separate denial and access
+modes for each exact name. A new or re-added service requires approval unless
+the owner explicitly changes its rule. The preset device allowlist always
+applies. File access remains restricted to registered files. Proposals,
+writes and restores retain the local approval flow.
+
+All six local read tools accept an optional string `approval_request_id`.
+Omit it for ordinary reads. A supplied ID must match that exact pending or
+approved request. An invalid ID cannot fall back to permanent access.
+`connection_check` omits expired-only permissions. Its operations report
+`approvalRequired` and include `approvalVaries: true` for a mix of automatic
+and approval-based service reads. Service names stay out of this preview.
+
+The local console sends `access` with `expectedVersion` (the current grant's
+policy version, or an empty string for a new grant) and a complete `rules`
+list to `POST /api/local/grants`. Each entry specifies `action`, an exact
+`service` for service reads only, and `mode` (`ask`, `permanent`, `timed`,
+or `deny` for a named service). A timed entry sets `durationSeconds` to
+3600 or 86400, or echoes its existing `expiresAt` without renewal.
+MCP clients cannot modify these settings.
+
+## Legacy grant defaults and demo policy
 
 | Tool | Approval | Notes |
 | --- | --- | --- |
 | `devices_list` | Not required | Returns only devices with an active grant |
 | `device_profile` | Not required | Requires a grant for the action |
+| `system_health` | Not required | Local Linux SSH only, requires a separate grant |
 | `disk_usage` | Not required | Requires a grant for the action |
 | `service_health` | One-time approval | Bound to request ID, client, device, action, normalized arguments and policy version; accepts optional `approval_request_id` |
 | `connection_check` | Not required | Local mode only; reports the authenticated client code, self-check list, visible devices, allowed operations and opaque file references |
@@ -250,7 +278,7 @@ does not declare is rejected with the result code `invalid_args` and a fixed
 reason (`unknown argument field is not allowed`) that never echoes the
 caller's arbitrary field name. This matches the tool schemas, which all declare
 `additionalProperties: false`. The optional `approval_request_id` selector on
-`service_health` is not part of the approval binding. Two calls with the same
+local reads is not part of the approval binding. Two calls with the same
 meaning therefore share one approval, and a call with different arguments can
 never reuse it. An unknown tool name is refused with a fixed message and is
 audited as the fixed action `unknown_tool`; rejected input, arbitrary tool
@@ -458,7 +486,7 @@ No agent tool can read, store, use or forget the password.
 | `device_profile` | Returns the same redacted fields plus the granted actions, the number of whitelisted mount points and services, `readOnly: true` and the output and timeout limits |
 | `system_health` | Requires its own per-device grant. Samples live Linux metrics over pinned SSH. See [system health](#system-health) for the scope. |
 | `disk_usage` | Runs one fixed read-only command on the managed device and returns only the volumes whose mount point is on the preset whitelist. `filesystem` is a closed safe class; only exact standard roots and bare drive roots pass verbatim, and every custom mount subpath is mapped to a deterministic opaque `custom-mount-N` handle. On a Linux device that is `env LC_ALL=C df -B1 -P`; on a macOS device it is `env LC_ALL=C df -k -P`, whose 1024 byte blocks are converted to bytes; on a Windows device it is one fixed PowerShell `Win32_LogicalDisk` command that prints one line per fixed disk with the device id, the filesystem, the size and the free space, from which `usedBytes` is computed as size minus free space; on an Android device it is Toybox `df -k`, whose `1K-blocks` output (including localized headers and `-` capacity) is converted to bytes |
-| `service_health` | Requires the service identifier to be on the preset whitelist first, then a one-time approval, then runs one fixed read-only status command. Output contains only closed safe fields (`name`, `state`, `enabled`, `healthy`); free-form descriptions are omitted. A consumed explicit `approval_request_id` stays rejected, while a fresh inspection opens a new pending request after a terminal prior approval. On a Linux device that is `env LC_ALL=C systemctl show` with a fixed property list; on a macOS device it is `env LC_ALL=C launchctl print system/<label>`; on a Windows device it is one fixed PowerShell `Win32_Service` command that prints the name, the state, the start mode and the display name; on an Android device it is `dumpsys activity services <package>` with a package/service identifier such as `com.example.backup`, parsed into `active` / `inactive` / `unknown` from bounded, untrusted output |
+| `service_health` | Requires the service identifier to be on the preset whitelist first, then the applicable per-service approval policy, then runs one fixed read-only status command. Output contains only closed safe fields (`name`, `state`, `enabled`, `healthy`); free-form descriptions are omitted. A consumed explicit `approval_request_id` stays rejected, while a fresh inspection opens a new pending request after a terminal prior approval. On a Linux device that is `env LC_ALL=C systemctl show` with a fixed property list; on a macOS device it is `env LC_ALL=C launchctl print system/<label>`; on a Windows device it is one fixed PowerShell `Win32_Service` command that prints the name, the state, the start mode and the display name; on an Android device it is `dumpsys activity services <package>` with a package/service identifier such as `com.example.backup`, parsed into `active` / `inactive` / `unknown` from bounded, untrusted output |
 
 ### The OS family of a device
 
@@ -537,7 +565,7 @@ Additional local rules:
 - When the emergency stop cuts a running call, the answer is `status_unknown`,
   because nobody can tell whether the managed device finished.
 - After a restart of `hometowerd`, every approval left over from the previous
-  process is canceled, so a fresh approval is always required.
+  process is canceled. Saved access rules and absolute deadlines survive restarts.
 - Two concurrent callers consuming the same approved `approval_request_id`
   cannot both succeed: exactly one consumes it and the other is rejected as
   `denied_approval_replayed`.
@@ -581,8 +609,8 @@ Linux procfs. There are no external lookups. The `data.health` object reports:
   and DHCP UDP sockets in the visible network namespace. These are local
   observations. A bound socket alone cannot confirm DNS resolution or DHCP service.
 - `root` (total, used and available KiB) only when the same client also holds
-  `disk_usage` and the device explicitly allows the root mount. For named
-  services use `service_health` with its allowlist and one-time approval.
+  automatic `disk_usage` access and the device explicitly allows the root mount.
+  Named services use `service_health` with its allowlist and read rules.
 
 Unavailable optional metrics are omitted. Missing or invalid core readings
 fail the call. No raw command output, network addresses, interface names,
