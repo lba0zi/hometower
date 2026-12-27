@@ -29,6 +29,7 @@ import {
   fetchLocalLeads,
   fetchLocalProposals,
   fetchLocalStatus,
+  correctPlatform,
   fetchWizard,
   ignoreLead,
   forgetRootPassword,
@@ -486,7 +487,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
   const forgetPassword = (id: string) => act(() => forgetRootPassword(id));
 
-  const installKeyWithPassword = async (deviceId: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> => {
+  const installDeviceKey = async (deviceId: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> => {
     let result: VerifyResult | undefined;
     await act(async () => {
       result = await installLocalKey(deviceId, password, options);
@@ -942,7 +943,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               {wizard !== null && (
                 <Surface trigger={trigger} key={"wizard-" + wizard.deviceId} close={() => setWizard(null)}>
                   <TakeoverWizard
-                    key={JSON.stringify([wizard.deviceId, wizard.hostKeyFingerprint, wizard.address, wizard.port, wizard.username])}
+                    key={JSON.stringify([wizard.osFamily, wizard.deviceId, wizard.hostKeyFingerprint, wizard.address, wizard.port, wizard.username])}
                     wizard={wizard}
                     onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === wizard.deviceId ? verifyNote : undefined}
@@ -958,7 +959,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     }
                     onVault={() => navigate("vault")}
                     onClose={() => setWizard(null)}
-                    onInstallKey={installKeyWithPassword}
+                    onPlatform={(guide, family) => act(() => correctPlatform(guide, family))}
+                    onInstallKey={installDeviceKey}
                   />
                 </Surface>
               )}
@@ -973,6 +975,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     busy={busy}
                     onClose={closeDetail}
                     onWizard={deviceActions.guide}
+                    onPlatform={(guide, family) => act(() => correctPlatform(guide, family))}
                     onUpdateMetadata={(id, nextAlias, nextGroup) =>
                       act(async () => {
                         await updateLocalDeviceMetadata(id, nextAlias, nextGroup);

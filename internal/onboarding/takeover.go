@@ -57,16 +57,22 @@ func sshkeyParse(line string) (ssh.PublicKey, string, []string, []byte, error) {
 
 // osFamilyFromUname reads the OS family out of a "uname -srm" answer.
 //
-// Only the two families this milestone can inspect are recognized; anything
-// else reports false, so the caller keeps whatever it already knew.
+// Accept an exact, known system word on one line only.
 func osFamilyFromUname(platform string) (domain.OSFamily, bool) {
 	trimmed := strings.TrimSpace(platform)
-	switch {
-	case strings.HasPrefix(trimmed, "Darwin"):
+	if strings.ContainsAny(trimmed, "\r\n\x00") || len(trimmed) > 120 {
+		return "", false
+	}
+	fields := strings.Fields(trimmed)
+	if len(fields) == 0 {
+		return "", false
+	}
+	switch fields[0] {
+	case "Darwin":
 		return domain.OSFamilyMacOS, true
-	case strings.HasPrefix(trimmed, "Linux"):
+	case "Linux":
 		return domain.OSFamilyLinux, true
-	case strings.HasPrefix(trimmed, "Windows"):
+	case "Windows":
 		return domain.OSFamilyWindows, true
 	default:
 		return "", false
@@ -309,6 +315,10 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 	if err != nil {
 		return VerifyResult{}, err
 	}
+	return m.connectLocked(ctx, device, reconnect, "")
+}
+
+func (m *Manager) connectLocked(ctx context.Context, device domain.OnboardDevice, reconnect bool, want domain.OSFamily) (VerifyResult, error) {
 	action := "device_verify"
 	if reconnect {
 		action = "device_reconnect"
@@ -488,7 +498,18 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 				return failVerify("credentials", "Check the complete restricted key in the router SSH settings.", errRouterKeyUnconfirmed, true)
 			}
 		}
-		out, err = conn.Run(dialCtx, probeCommandFor(device), nil)
+		probeDevice := device
+		if want != "" {
+			probeDevice.OSFamily = want
+		}
+		out, err = detectSSH(dialCtx, conn, probeDevice)
+		if err == nil && want != "" {
+			got, probeErr := observedFamily(out)
+			if probeErr != nil || got != want {
+				m.audit(action, &device, domain.AuditDecisionBlocked, domain.ResultError, "the verified platform did not match the requested correction")
+				return VerifyResult{Device: m.present(device)}, fmt.Errorf("%w: selected platform does not match the SSH probe", ErrInvalidState)
+			}
+		}
 		if err != nil {
 			if m.emergencyStopActive() {
 				m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,

@@ -44,6 +44,8 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/retry", s.localCleanupRetry)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/ssh-profiles", s.localSSHProfiles)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/platform", s.localPlatform)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/forget-root-password", s.localForgetRootPassword)
 
 	s.mux.HandleFunc("GET /api/local/changes", s.localChanges)
@@ -532,13 +534,55 @@ func (s *Server) localForgetRootPassword(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]bool{"forgotten": true})
 }
 
+// Profile lookup is explicit, operator-only and protected by the same CSRF
+// checks as the installer. Never enumerate unrelated host entries.
+func (s *Server) localSSHProfiles(w http.ResponseWriter, r *http.Request) {
+	if err := decodeBody(w, r, &struct{}{}); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "expected an empty object")
+		return
+	}
+	names, err := s.cfg.Onboarding.SSHProfiles(r.PathValue("id"))
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": names})
+}
+
+func (s *Server) localPlatform(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Expected domain.OSFamily `json:"expectedOSFamily"`
+		OSFamily domain.OSFamily `json:"osFamily"`
+		Pin      string          `json:"expectedFingerprint"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "expected an SSH platform correction")
+		return
+	}
+	s.wireControlCoordination()
+	id := r.PathValue("id")
+	device, err := s.cfg.Onboarding.CorrectPlatform(r.Context(), id, body.Expected, body.OSFamily, body.Pin)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	if body.Expected != device.OSFamily && s.cfg.Control != nil {
+		if _, err = s.cfg.Control.NoteDeviceChange(id); err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"device": device})
+}
+
 type installKeyRequest struct {
+	LocalProfile        string `json:"localProfile"`
 	PasswordMode        string `json:"passwordMode"`
 	ExpectedFingerprint string `json:"expectedFingerprint"`
 	Password            string `json:"password"`
 }
 
-// localInstallKey is the local-console-only optional password key
+// localInstallKey is the local-console-only optional SSH key
 // installer. It is never exposed on the agent channel.
 func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Control != nil && s.cfg.Control.EmergencyStopActive() {
@@ -555,10 +599,20 @@ func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.wireControlCoordination()
-	password := []byte(body.Password)
-	body.Password = ""
-	result, err := s.cfg.Onboarding.InstallLocalKey(r.Context(), r.PathValue("id"), password, body.PasswordMode, body.ExpectedFingerprint)
-	zeroPassword(password)
+	var result onboarding.VerifyResult
+	var err error
+	if body.LocalProfile != "" {
+		if body.Password != "" || body.PasswordMode != "" {
+			writeError(w, http.StatusBadRequest, "invalid_body", "choose one credential source")
+			return
+		}
+		result, err = s.cfg.Onboarding.InstallWithProfile(r.Context(), r.PathValue("id"), body.LocalProfile, body.ExpectedFingerprint)
+	} else {
+		password := []byte(body.Password)
+		body.Password = ""
+		result, err = s.cfg.Onboarding.InstallLocalKey(r.Context(), r.PathValue("id"), password, body.PasswordMode, body.ExpectedFingerprint)
+		zeroPassword(password)
+	}
 	if err != nil {
 		extra := map[string]any{"result": result}
 		if result.HostKeyMismatch != nil {

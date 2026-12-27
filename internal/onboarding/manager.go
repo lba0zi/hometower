@@ -107,23 +107,26 @@ func (e *HostKeyMismatchError) Unwrap() error { return ErrHostKeyMismatch }
 
 // Config configures a Manager.
 type Config struct {
-	Store     *store.Store
-	Keyring   keyring.Store
-	Discovery *discovery.Service
-	Timeout   time.Duration
-	Now       func() time.Time
-	NewID     func() string
+	// SSHDirectory enables explicit local-only profile selection. Empty in demo and tests.
+	SSHDirectory string
+	Store        *store.Store
+	Keyring      keyring.Store
+	Discovery    *discovery.Service
+	Timeout      time.Duration
+	Now          func() time.Time
+	NewID        func() string
 }
 
 // Manager is the takeover state machine. It is safe for concurrent use.
 type Manager struct {
-	mu        sync.Mutex
-	store     *store.Store
-	keyring   keyring.Store
-	discovery *discovery.Service
-	timeout   time.Duration
-	now       func() time.Time
-	newID     func() string
+	sshDirectory string
+	mu           sync.Mutex
+	store        *store.Store
+	keyring      keyring.Store
+	discovery    *discovery.Service
+	timeout      time.Duration
+	now          func() time.Time
+	newID        func() string
 
 	// stopMu guards the optional emergency-stop check and cancellation
 	// coordinator wired by the local console. The active callback itself must
@@ -290,14 +293,15 @@ func New(cfg Config) (*Manager, error) {
 		newID = randomID
 	}
 	manager := &Manager{
-		store:     cfg.Store,
-		keyring:   cfg.Keyring,
-		discovery: cfg.Discovery,
-		timeout:   timeout,
-		now:       now,
-		newID:     newID,
-		installs:  map[string]map[*installLease]struct{}{},
-		revoking:  map[string]bool{},
+		sshDirectory: cfg.SSHDirectory,
+		store:        cfg.Store,
+		keyring:      cfg.Keyring,
+		discovery:    cfg.Discovery,
+		timeout:      timeout,
+		now:          now,
+		newID:        newID,
+		installs:     map[string]map[*installLease]struct{}{},
+		revoking:     map[string]bool{},
 	}
 	// Best-effort startup retry: any open approvals left for a device that is
 	// already durably revoked are canceled again. A failure leaves the device

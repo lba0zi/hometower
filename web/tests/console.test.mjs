@@ -1314,3 +1314,52 @@ test("MCP copy is opt-in, copies only JSON, and keeps a manual fallback when cli
   }
   assert.equal(request.mock.callCount(),2,"manual paths stay in the browser");
 });
+
+test("SSH setup requires explicit profile selection and sends only the alias and pin", async (t) => {
+  const { PlatformPicker, ProfileInstall } = await vite.ssrLoadModule("/src/components/SSHSetup.tsx");
+  const { correctPlatform, installLocalKey } = await vite.ssrLoadModule("/src/api.ts");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const calls = [];
+  const oldFetch = globalThis.fetch;
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (path, init) => {
+      calls.push([path, init.method, JSON.parse(init.body)]);
+      return { ok: true, json: async () => ({ profiles: ["studio"], result: { online: true, device: {} } }) };
+    },
+  });
+  const { createRoot } = await import("react-dom/client");
+  const main = dom.window.document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    globalThis.fetch = oldFetch;
+    for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[name];
+  });
+  const guide = { protocol: "ssh", resumeAvailable: true, osFamily: "windows", deviceId: "fixture", hostKeyFingerprint: "verified" };
+  const choose = (value) => act(async () => {
+    const select = main.querySelector("select");
+    select.value = value;
+    select.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
+  });
+  await act(() => root.render(createElement(PlatformPicker, { guide, onChange: correctPlatform })));
+  assert.equal(main.querySelector("button").disabled, true);
+  await choose("linux");
+  await act(() => main.querySelector("button").click());
+  assert.deepEqual(calls.pop(), ["/api/local/devices/fixture/platform", "POST",
+    { osFamily: "linux", expectedOSFamily: "windows", expectedFingerprint: "verified" }]);
+  await act(() => root.render(createElement(ProfileInstall, { guide: { ...guide, osFamily: "linux" }, install: installLocalKey })));
+  assert.equal(calls.length, 0);
+  await act(() => main.querySelector("button").click());
+  assert.deepEqual(calls.pop(), ["/api/local/devices/fixture/ssh-profiles", "POST", {}]);
+  const install = main.querySelector(".btn-primary");
+  assert.equal(install.disabled, true);
+  await choose("studio");
+  assert.equal(install.disabled, false);
+  await act(() => install.click());
+  assert.deepEqual(calls, [["/api/local/devices/fixture/install-key", "POST",
+    { localProfile: "studio", expectedFingerprint: "verified" }]]);
+});

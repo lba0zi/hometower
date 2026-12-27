@@ -106,7 +106,9 @@ func TestRound2EmergencyStopAbortsVerifyAfterFreshWriteAndInstalledKey(t *testin
 				done <- status
 			}()
 			deadline := time.Now().Add(5 * time.Second)
-			for target.server.ExecCountFor(testssh.CommandProbe) == 0 {
+			// The first fixed probe checks the account layout before any write.
+			// Cancel only once the independent key is verifying the installed entry.
+			for target.server.ExecCountFor(testssh.CommandProbe) < 2 {
 				if time.Now().After(deadline) {
 					t.Fatal("verification never reached the read-only probe")
 				}

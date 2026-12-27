@@ -137,8 +137,21 @@ never falls back to a plaintext credential file.
    Only select this option on a private computer. Reuse requires a separate
    choice each time you install a key. Regular reconnects still use the key.
 5. **Verify** from the console. The read-only verification pins the host key,
-   authenticates with the device key and runs one read-only command. Only a
+   authenticates with the device key and checks the OS with fixed read-only commands. Only a
    verified device becomes `managed` and `online`.
+
+A device name is only a hint. Correct the OS in the wizard or device details.
+For a managed device, the selected OS has to match a fresh SSH check.
+If the pre-install check disagrees with the selected OS, no key is installed.
+
+After confirming the fingerprint for a standard SSH device, you can also
+look up a local SSH profile. Select a matching profile and confirm installation.
+This option needs a literal Host entry with explicit HostName and User, the
+same port, an unencrypted IdentityFile directly under `~/.ssh/` specified
+with that prefix, and an exact, unhashed address and key in known_hosts.
+Wildcards, Include, Match, proxies and symlinks are unsupported. If no profile
+matches, use the manual public-key option. The original key stays in place.
+Subsequent connections use only HomeTower's own device key.
 
 Android devices use Wireless ADB instead: `adb-tls` (Android 11+) pins the
 device certificate fingerprint and uses mutual TLS, while legacy `adb-tcp` is

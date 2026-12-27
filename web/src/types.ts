@@ -200,10 +200,10 @@ export interface OnboardDevice {
   lastSeen?: string;
 }
 
-export interface KeyInstallOptions {
-  passwordMode: "remember" | "saved";
-  expectedFingerprint: string;
-}
+export type KeyInstallOptions = { expectedFingerprint: string } & (
+  | { passwordMode: "remember" | "saved"; localProfile?: never }
+  | { localProfile: string; passwordMode?: never }
+);
 
 export interface Wizard {
   rootPasswordState?: "saved" | "cleanup";

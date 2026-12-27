@@ -20,6 +20,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/lba0zi/hometower/internal/buildinfo"
@@ -138,10 +139,15 @@ func runLocal(ctx context.Context, addr, dataDir string, enableDiscovery bool, l
 	service := discovery.NewService(discovery.NewLAN(discovery.DefaultTimeout))
 	service.SetEnabled(enableDiscovery)
 
+	var sshDir string
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		sshDir = filepath.Join(home, ".ssh")
+	}
 	manager, err := onboarding.New(onboarding.Config{
-		Store:     ledger,
-		Keyring:   credentials,
-		Discovery: service,
+		SSHDirectory: sshDir,
+		Store:        ledger,
+		Keyring:      credentials,
+		Discovery:    service,
 	})
 	if err != nil {
 		return err

@@ -1,5 +1,6 @@
 import { failureMessage, routerNextStep } from "./RouterGuide";
 import { CodeLabel, Identifiers, labelFor } from "./CodeLabel";
+import { PlatformPicker, type ChangePlatform } from "./SSHSetup";
 import { useState } from "react";
 import type { AgentClient, DeviceDetail as DeviceDetailData, OnboardDevice } from "../types";
 import { osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
@@ -9,6 +10,7 @@ import TrustLadder from "./TrustLadder";
 import { RootPasswordStatus } from "./RootPasswordStatus";
 
 interface DeviceDetailProps {
+  onPlatform?: ChangePlatform;
   onForgetPassword: (id: string) => Promise<void>;
   detail: DeviceDetailData;
   clients: AgentClient[];
@@ -58,6 +60,7 @@ export default function DeviceDetail({
   onClose,
   onWizard,
   onForgetPassword,
+  onPlatform,
   onUpdateMetadata,
   onPause,
   onResume,
@@ -242,6 +245,7 @@ export default function DeviceDetail({
       <div className="detail-grid">
         <section className="wizard-block">
           <p className="block-title">{t("detail.metadata")}</p>
+          <PlatformPicker key={device.id + device.osFamily} guide={detail.wizard} busy={busy} onChange={onPlatform} />
           <div className="form-grid">
             <label className="field">
               <span>{t("reg.alias")}</span>

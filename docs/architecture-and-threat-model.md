@@ -66,7 +66,7 @@ responder IP.
 | Machine | hometowerd, hometower-mcp, console, ledger, keyring | other users, remote hosts | loopback only console, no system service, no root |
 | Loopback socket | the console API | any process on the machine | loopback bind, Host check, exact Origin check, no CORS, session token on mutating calls |
 | Ledger | device records, enriched discovery leads, redacted audit events, approvals | credentials | the ledger has no column for a private key; a device row holds a keyRef and the public key; a lead stores at most the three-octet MAC OUI prefix, never a full MAC |
-| Keyring | per device Ed25519 SSH keys and per-device RSA-2048 ADB keys | everything else | OS keyring only; no plaintext fallback, ever; `~/.android/adbkey` and `~/.ssh` are never read or written |
+| Keyring | per device Ed25519 SSH keys and per-device RSA-2048 ADB keys | everything else | OS keyring only; no plaintext fallback, ever; no personal ADB key use, no writes to the operator's SSH configuration |
 | SSH transport | one pinned connection to one confirmed device | the network | host key pinning, per device key, read-only probe command |
 | adb-tls transport | one pinned connection to one confirmed Android 11+ device | the network | server X.509 certificate SHA-256 pinning, mutual TLS 1.3, per-device client certificate, no system `adb` daemon |
 | adb-tcp transport | legacy Android TV / projector ADB over TCP :5555 | the LAN | **explicit plaintext channel**: RSA `AUTH` handshake only, suitable only on a trusted local network, labeled as plaintext everywhere |
@@ -354,11 +354,17 @@ This is the control M1 ships:
    returns the device to `pending_verify`. Trust is never carried over from
    the old endpoint.
 
-## Per device keys, never the operator's keys
+## Per-device keys and optional SSH bootstrap
 
 Every device gets its own Ed25519 key pair, generated at runtime and stored in
-the system keyring under `hometower:device:<id>`. HomeTower never reads, imports or
-derives anything from the operator's own `~/.ssh` keys.
+the system keyring under `hometower:device:<id>`. An operator can explicitly request a lookup
+in the local SSH config and known_hosts after confirming the device fingerprint.
+Only direct matches for the account, address, port and pinned host key qualify.
+Choosing an alias for installation permits reading that identity for one SSH
+login. The installer rechecks the pin and system before writing any key.
+It runs no config commands and stores no maintenance identity in the ledger
+or keyring. Neither lookup nor installation is available through MCP.
+The independent device key is required for verification and future use.
 
 The public half is installed with a restricted option prefix
 (`restrict,no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty`)

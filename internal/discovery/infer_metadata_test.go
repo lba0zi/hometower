@@ -144,3 +144,18 @@ func TestInferMetadataSynologyNASStaysLinuxServer(t *testing.T) {
 		t.Fatalf("Synology NAS must stay linux server, got os=%q kind=%q", lead.OSHint, lead.DeviceKind)
 	}
 }
+
+func TestSurfaceNameDoesNotChooseWindows(t *testing.T) {
+	for _, item := range []struct {
+		name, txt string
+		want      domain.OSFamily
+	}{
+		{"surface-go2-m3", "", ""}, {"Surface", "Windows", domain.OSFamilyWindows}, {"SURFACE-GO2", "Linux", domain.OSFamilyLinux},
+		{"DESKTOP-TEST", "Linux", domain.OSFamilyLinux}, {"LAPTOP-TEST", "macOS", domain.OSFamilyMacOS},
+	} {
+		hint, kind := inferMetadata(Lead{Hostname: item.name, TXT: map[string]string{"os": item.txt}, Services: []string{"SSH"}})
+		if hint != item.want || kind != DeviceKindComputer {
+			t.Errorf("name %s hint=%s kind=%s", item.name, hint, kind)
+		}
+	}
+}

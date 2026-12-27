@@ -383,10 +383,21 @@ export async function forgetRootPassword(id: string): Promise<void> {
   await post(`/api/local/devices/${encodeURIComponent(id)}/forget-root-password`, {});
 }
 
+export async function listSSHProfiles(id: string): Promise<string[]> {
+  const payload = await post<{ profiles: string[] }>(`/api/local/devices/${encodeURIComponent(id)}/ssh-profiles`, {});
+  return asArray(payload.profiles);
+}
+
+export async function correctPlatform(guide: Wizard, osFamily: Wizard["osFamily"]) {
+  return post<{ device: OnboardDevice }>(`/api/local/devices/${encodeURIComponent(guide.deviceId)}/platform`, {
+    osFamily, expectedOSFamily: guide.osFamily, expectedFingerprint: guide.hostKeyFingerprint ?? "",
+  });
+}
+
 export async function installLocalKey(id: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> {
   const payload = await post<{ result: VerifyResult }>(
     `/api/local/devices/${encodeURIComponent(id)}/install-key`,
-    options?.passwordMode === "saved" ? options : { password, ...options },
+    options?.localProfile || options?.passwordMode === "saved" ? options : { password, ...options },
   );
   return normalizeVerifyResult(payload.result);
 }

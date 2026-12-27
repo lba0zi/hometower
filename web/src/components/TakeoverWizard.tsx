@@ -5,6 +5,7 @@ import type { KeyInstallOptions, VerifyResult, Wizard, WizardStep } from "../typ
 import { RootPasswordStatus } from "./RootPasswordStatus";
 import { osFamilyLabel, protocolLabel, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
+import { PlatformPicker, ProfileInstall, type ChangePlatform } from "./SSHSetup";
 import { CopyButton } from "./CopyButton";
 import { KeyIcon } from "./Icons";
 
@@ -71,6 +72,7 @@ function displayStep(wizard: Wizard, step: WizardStep): WizardStep {
 }
 
 interface TakeoverWizardProps {
+  onPlatform?: ChangePlatform;
   wizard: Wizard;
   onClose: () => void;
   onVault: () => void;
@@ -92,6 +94,7 @@ export default function TakeoverWizard({
   busy,
   feedback,
   onVerify,
+  onPlatform,
   onInstallKey,
   onForgetPassword,
 }: TakeoverWizardProps) {
@@ -123,7 +126,8 @@ export default function TakeoverWizard({
   const openWrt = wizard.sshProfile === "openwrt";
   const [acknowledged, acknowledge] = useState(false);
   const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
-  const [mode, setMode] = useState<"manual" | "password">("manual");
+  const profileAvailable = passwordAvailable && !openWrt && wizard.resumeAvailable && onInstallKey !== undefined;
+  const [mode, setMode] = useState<"manual" | "password" | "profile">("manual");
   const [password, setPassword] = useState<string>("");
   const isRoot = passwordAvailable && wizard.username === "root";
   const [remember, setRemember] = useState(false);
@@ -139,11 +143,11 @@ export default function TakeoverWizard({
     setRemember(false);
     setPassword("");
     acknowledge(false);
-  }, [wizard.rootPasswordState, wizard.paused, mode]);
+  }, [wizard.rootPasswordState, wizard.paused, mode, wizard.osFamily]);
 
   useEffect(() => {
-    if (!passwordAvailable && mode === "password") setMode("manual");
-  }, [passwordAvailable, mode]);
+    if ((!passwordAvailable && mode === "password") || (!profileAvailable && mode === "profile")) setMode("manual");
+  }, [passwordAvailable, profileAvailable, mode]);
 
   const localizedHint = openWrt ? t("router.setup") :
     wizard.osFamily === "macos"
@@ -312,6 +316,7 @@ export default function TakeoverWizard({
           <p className="hint">
             {openWrt ? "OpenWrt / iStoreOS · Dropbear" : osFamilyLabel(t, wizard.osFamily)} · {protocolLabel(t, wizard.protocol)}
           </p>
+          <PlatformPicker key={wizard.osFamily} guide={wizard} busy={busy} onChange={onPlatform} />
           {wizard.protocol === "adb-tcp" && <p className="chip plaintext">{t("dev.adb.plaintext")}</p>}
           {setupHint !== undefined && (
             <div className="notice warn">
@@ -359,8 +364,18 @@ export default function TakeoverWizard({
               >
                 {t(isRoot ? "router.usePassword" : "wiz.tab.password")}
               </button>
+              {profileAvailable && (
+                <button type="button" className={mode === "profile" ? "btn btn-sm btn-primary" : "btn btn-sm"}
+                  aria-pressed={mode === "profile"} disabled={busy || wizard.paused} onClick={() => setMode("profile")}>
+                  {t("ssh.profile")}
+                </button>
+              )}
             </div>
           </div>
+        )}
+
+        {mode === "profile" && profileAvailable && onInstallKey && (
+          <ProfileInstall guide={wizard} busy={busy} install={onInstallKey} />
         )}
 
         {mode === "manual" && wizard.authorizedKeyLine && (

@@ -240,7 +240,7 @@ func isLinuxNASVendor(vendorLower string, lead Lead) bool {
 }
 
 // hasWindowsDefaultHostname reports whether a lead carries a default Windows
-// computer hostname such as DESKTOP-*, LAPTOP-*, TABLET-*, WIN-* or SURFACE*.
+// computer hostname such as DESKTOP-*, LAPTOP-*, TABLET-*, WIN-*.
 func hasWindowsDefaultHostname(lead Lead) bool {
 	for _, candidate := range []string{shortHostname(lead.Hostname), shortHostname(lead.DeviceName)} {
 		hostname := strings.ToLower(strings.TrimSpace(candidate))
@@ -252,20 +252,7 @@ func hasWindowsDefaultHostname(lead Lead) bool {
 				return true
 			}
 		}
-		if strings.HasPrefix(hostname, "surface") {
-			rest := hostname[len("surface"):]
-			if rest == "" {
-				return true
-			}
-			switch rest[0] {
-			case '-', ' ':
-				return true
-			default:
-				if rest[0] >= '0' && rest[0] <= '9' {
-					return true
-				}
-			}
-		}
+
 	}
 	return false
 }
@@ -312,8 +299,8 @@ func isNetworkVendor(vendorLower string) bool {
 //  2. Network appliances (printers, routers, switches, cameras and generic
 //     appliances) never take a Windows OS hint from NetBIOS/SMB alone; they
 //     keep only an explicit TXT OS or vendor match.
-//  3. Standard/default Windows hostnames (DESKTOP-*, TABLET-*, SURFACE*, ...)
-//     identify a Windows computer even when only SSH is open.
+//  3. A Windows-style default hostname is weak evidence. Hardware names
+//     such as Surface do not identify the operating system.
 //  4. A host named through NetBIOS without a reliable OS signal keeps its OS
 //     hint unknown rather than guessing Windows.
 //  5. An open SSH port never turns a known Windows/macOS computer into a server.
@@ -351,8 +338,24 @@ func inferMetadata(lead Lead) (domain.OSFamily, string) {
 	if isAppliance {
 		return osHint, kind
 	}
+	if explicit := osHintFromTXT(lead.TXT); explicit != "" {
+		osHint = explicit
+	}
 	if hasWindowsDefaultHostname(lead) {
-		return domain.OSFamilyWindows, DeviceKindComputer
+		if osHint == "" {
+			osHint = domain.OSFamilyWindows
+		}
+		return osHint, DeviceKindComputer
+	}
+	// The same hardware ships with Windows or can be repurposed for Linux.
+	for _, name := range []string{lead.Hostname, lead.DeviceName} {
+		base := strings.ToLower(shortHostname(name))
+		if base == "surface" || strings.HasPrefix(base, "surface-") || strings.HasPrefix(base, "surface ") {
+			if osHint == domain.OSFamilyWindows && osHintFromTXT(lead.TXT) == "" && osHintFromVendor(lead.Vendor) == "" {
+				osHint = ""
+			}
+			return osHint, DeviceKindComputer
+		}
 	}
 
 	// 4. NetBIOS/name fallback: NetBIOS or SMB alone never proves Windows.
