@@ -186,81 +186,86 @@
   pointer-events: none;
 }
 .b-marker {
+  --emblem: min(5.8cqw, 100px);
+  --inset: clamp(7px, .9cqw, 18px);
+  --edge: color-mix(in srgb, var(--link-color) 48%, var(--paper));
   position: absolute;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   pointer-events: auto;
   transform: translateY(-50%);
-  width: 16.6cqw;
-  min-height: 61px;
-  gap: 12px;
+  width: 17.8cqw;
+  min-height: clamp(74px, 15cqh, 112px);
   color: var(--ink-2);
+  padding: 10px var(--inset);
   text-align: left;
-  padding: 9px 12px;
-  border-block: 1px solid var(--line);
-  transition:
-    color 0.2s,
-    background 0.2s;
+  border-block: 1px solid var(--edge);
+  background: linear-gradient(to var(--toward), transparent, color-mix(in srgb, var(--link-color) 5%, transparent));
+  transition: color .2s, border-color .2s;
 }
 .b-marker[data-side="west"] {
+  --toward: right;
   transform: translate(-100%, -50%);
-  flex-direction: row-reverse;
+  padding-right: calc(var(--emblem) + var(--inset));
 }
 .b-marker[data-side="east"] {
+  --toward: left;
   text-align: right;
-}
-.b-marker i {
-  display: block;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border: 1px solid currentColor;
-  transform: rotate(45deg);
-  color: var(--link-color);
-}
-.b-marker[data-link="online"] i {
-  background: currentColor;
-  box-shadow: 0 0 9px color-mix(in srgb, currentColor 44%, transparent);
+  justify-content: end;
+  padding-left: calc(var(--emblem) + var(--inset));
 }
 .b-marker:is([aria-pressed="true"], :hover) {
   color: var(--ink);
   border-color: var(--link-color);
-  background: color-mix(in srgb, var(--link-color) 7%, var(--paper));
+  background:
+    repeating-linear-gradient(0deg, transparent 0 2px, color-mix(in srgb, var(--link-color) 5%, transparent) 2px 3px),
+    linear-gradient(to var(--toward), transparent, color-mix(in srgb, var(--link-color) 12%, var(--paper)));
 }
-.b-marker:after {
+.b-marker::before,
+.b-marker::after {
   content: "";
-  display: block;
   position: absolute;
-  height: 1px;
-  width: 3.2cqw;
-  top: 50%;
-  background: var(--line-strong);
+  pointer-events: none;
 }
-.b-marker[data-side="west"]:after {
+.b-marker::before {
+  top: -1px;
+  height: 4px;
+  width: 30%;
+  transform: skew(-23deg);
+  background: linear-gradient(to var(--toward),
+    currentColor 0 62%, transparent 62% 68%, currentColor 68% 79%, transparent 79% 85%,
+    currentColor 85% 91%, transparent 91% 95%, currentColor 95%);
+  color: var(--edge);
+}
+.b-marker[aria-pressed="true"]::before {
+  color: var(--link-color);
+}
+.b-marker::after {
+  width: 3.2cqw;
+  height: 1px;
+  top: 50%;
+  background: var(--edge);
+}
+.b-marker[data-side="west"]::after {
   left: 100%;
 }
-.b-marker[data-side="east"]:after {
+.b-marker[data-side="east"]::after {
   right: 100%;
+  transform: scaleX(-1);
 }
-.b-marker[aria-pressed="true"]:after {
-  height: 8px;
+.b-marker[aria-pressed="true"]::after {
+  height: 9px;
+  top: calc(50% - 4px);
   background:
     linear-gradient(var(--link-color), var(--link-color)) left center / 100% 2px,
     linear-gradient(var(--link-color), var(--link-color)) left top / 65% 1px,
-    linear-gradient(var(--line-strong), var(--line-strong)) left bottom / 42% 1px;
+    linear-gradient(var(--edge), var(--edge)) left bottom / 42% 1px;
   background-repeat: no-repeat;
-}
-.b-marker[data-side="east"][aria-pressed="true"]:after {
-  transform: scaleX(-1);
 }
 .b-marker-label {
   display: grid;
   gap: 5px;
   width: 100%;
-}
-.b-marker[data-side="east"] .device-status {
-  justify-content: end;
 }
 .b-marker strong,
 .b-info b,
@@ -269,29 +274,44 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.b-marker .device-status {
-  /* Let a long hint wrap out of view as a whole. The selected device
-     readout below always shows the full next step. */
-  font-family: inherit;
-  font-size: clamp(11px, 0.9vw, 14px);
-  gap: 6px;
-  flex-wrap: wrap;
-  max-height: calc(1.35em + 4px);
-  overflow: hidden;
-}
-.b-marker .link-detail {
-  flex: none;
-}
-.b-marker .link-tag {
-  flex: none;
-  max-width: 100%;
-  padding: 1px 5px;
-  gap: 3px;
-}
 .b-marker strong {
-  font-size: clamp(14px, 1.18vw, 21px);
+  font-size: clamp(15px, 1.27vw, 21px);
   font-weight: 650;
   line-height: 1.22;
+}
+.b-marker .signal-mark {
+  position: absolute;
+  width: var(--emblem);
+  top: 50%;
+  transform: translateY(-50%);
+}
+.b-marker[data-side="west"] .signal-mark {
+  right: 3%;
+}
+.b-marker[data-side="east"] .signal-mark {
+  left: 3%;
+}
+.b-marker[data-side="east"] .link-copy {
+  justify-items: end;
+}
+.b-marker .link-copy {
+  width: 100%;
+  gap: 2px;
+}
+.b-marker .link-tag {
+  font-size: clamp(14px, 1.1vw, 19px);
+  letter-spacing: .055em;
+}
+.b-marker:not(:lang(zh, ja, ko)) .link-tag {
+  font-size: clamp(11px, 0.93cqw, 17px);
+  letter-spacing: 0;
+}
+.b-marker[data-link="unsupported"] .link-tag {
+  letter-spacing: -.025em;
+}
+.b-marker .link-detail {
+  font-family: inherit;
+  font-size: clamp(11px, .9vw, 14px);
 }
 .b-dial {
   user-select: none;
@@ -393,9 +413,27 @@
   font-size: 13px;
 }
 .b-info .device-status {
-  flex-wrap: wrap;
-  font-family: inherit;
   margin-bottom: 3px;
+}
+@media (min-width: 761px) {
+  .beacon[data-grid="false"] .b-info {
+    align-items: center;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 48%);
+    column-gap: 20px;
+  }
+  .beacon[data-grid="false"] .b-info .device-status {
+    --signal-size: min(7.2vw, 102px);
+    grid-column: 2;
+    grid-row: 1 / 3;
+    justify-self: end;
+    min-width: min(100%, 155px);
+    margin-right: 1vw;
+    border-inline: 1px solid var(--line-strong);
+    padding-inline: min(1.7vw, 36px);
+  }
+  .beacon[data-grid="false"] .b-info .link-tag {
+    font-size: clamp(15px, 1.25vw, 21px);
+  }
 }
 .b-card:hover .b-info b {
   text-decoration: underline;
@@ -476,7 +514,13 @@
   background: var(--well);
 }
 .beacon[data-grid="true"] .b-info {
-  padding-right: 17px;
+  padding-right: 12px;
+  gap: 2px;
+}
+.beacon[data-grid="true"] .device-status {
+  --signal-size: 49px;
+  gap: 7px;
+  margin-bottom: 8px;
 }
 .beacon[data-grid="true"] .hardware {
   width: 74px;
@@ -543,20 +587,56 @@
     padding-inline: 7px;
   }
   .b-marker {
-    padding: 7px;
-    gap: 8px;
-    min-height: 50px;
+    width: 18.6cqw;
+    padding-block: 6px;
+    min-height: 66px;
   }
-  .b-marker i {
-    width: 7px;
-    height: 7px;
+  .b-marker .link-tag {
+    font-size: 12px;
+    letter-spacing: 0;
   }
   .b-dial:before,
   .b-dial:after {
     width: 30px;
   }
 }
-@media (max-width: 980px), (max-height: 710px) {
+@media (min-width: 761px) and (max-width: 1140px) {
+  .b-marker {
+    --inset: 5px;
+    --emblem: 5cqw;
+  }
+  .b-marker .link-detail::before {
+    display: none;
+  }
+  .b-marker[data-link="unsupported"] {
+    --emblem: 4cqw;
+  }
+  .b-marker .link-detail {
+    line-height: 1.12;
+    letter-spacing: 0;
+  }
+  .b-head .b-numbers > span:first-child {
+    display: none;
+  }
+  .b-head .b-managed {
+    border: 0;
+    padding: 0;
+  }
+
+  .b-serial, .b-enter span {
+    display: none;
+  }
+  .b-bottom {
+    gap: 16px;
+  }
+  .b-pager {
+    gap: 9px;
+  }
+  .b-card .hardware {
+    width: 64px;
+  }
+}
+@media (max-width: 980px), (max-height: 780px) {
   .b-numbers .b-online,
   .b-tools button span {
     display: none;
@@ -616,11 +696,16 @@
     width: min(83cqw, 57cqh);
   }
   .b-marker {
+    --emblem: min(10.5cqw, 64px);
+    --inset: 5px;
     left: var(--mx) !important;
     top: var(--my) !important;
-    width: 40cqw;
-    min-height: 40px;
-    padding: 3px 6px;
+    width: 41.6cqw;
+    min-height: min(9.5cqh, 60px);
+    padding-block: 3px;
+  }
+  .b-marker::before {
+    height: 2px;
   }
   .b-marker-label {
     gap: 1px;
@@ -628,18 +713,34 @@
   .b-marker strong {
     font-size: 13px;
   }
-  .b-marker .device-status {
+  .b-marker .link-copy {
+    display: flex;
+    flex-wrap: wrap;
+    max-height: 16px;
+    overflow: hidden;
+    align-items: center;
+    gap: 5px;
+  }
+  .b-marker[data-link="unsupported"] {
+    --emblem: clamp(19px, 41cqw - 112px, 48px);
+  }
+  .b-marker[data-link="unsupported"]:not(:lang(zh, ja, ko)) .link-tag {
+    font-size: 10.5px;
+    letter-spacing: -.03em;
+  }
+  .b-marker .link-tag,
+  .b-marker .link-detail {
+    flex: none;
+    white-space: nowrap;
+  }
+  .b-marker[data-side="east"] .link-copy {
+    justify-content: end;
+  }
+  .b-marker .link-detail {
     font-size: 11px;
-    line-height: 1.2;
-    max-height: calc(1.2em + 4px);
   }
-  .b-marker .link-tag {
-    gap: 2px;
-    padding-inline: 3px;
-  }
-  .b-marker .link-tag svg {
-    width: 12px;
-    height: 12px;
+  .b-marker .link-detail::before {
+    display: none;
   }
   .b-dial,
   .b-graticule,
@@ -664,7 +765,26 @@
     padding: 0 5px 3px;
     min-width: 34px;
   }
-  .b-info .device-status,
+  .beacon[data-grid="false"] .b-info .device-status {
+    --signal-size: 35px;
+    gap: 6px;
+  }
+  .beacon[data-grid="false"] .link-tag {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .beacon[data-grid="false"] .b-info .link-copy {
+    gap: 0;
+  }
+  .beacon[data-grid="false"] .b-info .link-detail {
+    line-height: 1.2;
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .beacon[data-grid="false"] .b-info .link-detail::before {
+    display: none;
+  }
   .b-address {
     font-size: 11px;
   }
@@ -710,20 +830,6 @@
   }
 }
 
-@media (min-width: 761px) and (max-width: 1050px) {
-  .b-marker {
-    width: 18cqw;
-  }
-}
-@media (max-width: 365px), (min-width: 761px) and (max-width: 940px) {
-  .b-marker i {
-    display: none;
-  }
-  .b-marker .link-tag {
-    gap: 2px;
-    padding-inline: 3px;
-  }
-}
 @media (max-width: 760px) and (max-height: 650px) {
   .beacon {
     --bank: 88px;
@@ -742,6 +848,7 @@
     padding-block: 9px;
   }
   .b-marker {
+    --emblem: min(9.8cqw, 45px);
     min-height: 34px;
     padding-block: 1px;
   }
@@ -757,9 +864,6 @@
   }
   .b-marker-label {
     gap: 0;
-  }
-  .b-marker .device-status {
-    font-size: 10px;
   }
   .b-transmission {
     width: min(80cqw, 54cqh);

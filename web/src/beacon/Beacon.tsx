@@ -382,7 +382,6 @@ export function Beacon<D extends Unit>({
                 aria-label={[name(d), d.code, status.text].join(" · ")}
                 onClick={() => select(d.id)}
               >
-                <i />
                 <span className="b-marker-label">
                   <strong>{label(d)}</strong>
                   <DeviceStatus status={status} />

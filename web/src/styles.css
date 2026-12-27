@@ -562,7 +562,8 @@ button:active:not(:disabled) {
 .unit small {
   margin-top: 4px;
 }
-/* Selection belongs to the row. Only the device state drives the lamps. */
+/* Signal identity: a single phosphor colour, a tiny satellite and the
+   hard highlight of the station's aluminium lettering. */
 [data-link] {
   --link-color: var(--ink-3);
 }
@@ -576,54 +577,142 @@ button:active:not(:disabled) {
   --link-color: var(--stop);
 }
 .device-status {
+  --signal-ground: var(--paper);
+  --signal-glint: var(--ink);
+  --signal-pip: var(--signal);
+  --signal-size: 62px;
   display: inline-flex;
   align-items: center;
-  gap: 5px 9px;
+  gap: 10px;
   color: var(--link-color);
-  font: 600 13px/1.35 var(--font-mono);
+  font-size: 13px;
+}
+.signal-mark {
+  display: block;
+  flex: none;
+  width: var(--signal-size);
+  aspect-ratio: 3 / 2;
+  overflow: visible;
+}
+.signal-orbit {
+  /* Match the 43 × 11 ellipse in SignalMark, in the SVG viewBox. */
+  offset-path: path("M91 32A43 11 0 0 1 5 32A43 11 0 0 1 91 32");
+  offset-rotate: 0deg;
+}
+@supports not (offset-path: path("M0 0L1 1")) {
+  .signal-orbit {
+    transform: translate(91px, 32px);
+  }
+}
+.signal-sweep {
+  transform-origin: 0 0;
+  transform: rotate(45deg);
+}
+.link-copy {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  text-align: start;
 }
 .link-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid currentColor;
-  padding: 2px 6px;
-  background: color-mix(in srgb, var(--link-color) 8%, transparent);
-}
-.link-tag svg {
-  flex: none;
-}
-[data-link="online"] > .link-tag {
-  background: var(--ok);
-  color: var(--paper);
-  border-color: var(--ok);
-}
-[data-link="pending"] > .link-tag {
-  border-style: dashed;
+  display: block;
+  color: var(--link-color);
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 850;
+  letter-spacing: .035em;
+  font-style: italic;
 }
 .link-detail {
-  font-weight: 500;
+  display: flex;
+  align-items: center;
+  font: 500 12px/1.35 var(--font-mono);
+  letter-spacing: .035em;
   color: var(--ink-2);
+  gap: 6px;
 }
-[data-link="online"] > .link-detail {
+.link-detail::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 7px;
+  transform: skewX(-22deg);
+  background: repeating-linear-gradient(90deg, var(--link-color) 0 2px, transparent 2px 4px);
+}
+[data-link="online"] > .link-copy .link-detail {
   color: var(--ok);
 }
-[data-link="offline"] > .link-detail {
+[data-link="offline"] > .link-copy .link-detail {
   color: var(--stop);
 }
+.app:not(.theme-light) .signal-mark {
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 48%, transparent));
+}
+@supports (background-clip: text) {
+  .app:not(.theme-light) .link-tag {
+    background: linear-gradient(180deg,
+      var(--signal-glint) 6%, var(--link-color) 47%,
+      color-mix(in srgb, var(--link-color) 68%, black) 51%,
+      var(--link-color) 67%, var(--signal-glint) 96%);
+    background-clip: text;
+    color: transparent;
+    text-shadow: 0 0 10px color-mix(in srgb, var(--link-color) 24%, transparent);
+  }
+}
+@media (forced-colors: active) {
+  .app:not(.theme-light) .link-tag {
+    color: ButtonText;
+    filter: none;
+  }
+}
 .unit .device-status {
-  flex-direction: column;
-  align-items: end;
-  max-width: min(36vw, 178px);
-  text-align: right;
+  min-width: 152px;
+  max-width: min(38vw, 248px);
 }
 .chip-row > .device-status {
-  flex-wrap: wrap;
-  margin-right: 12px;
+  margin-right: 14px;
+  --signal-size: 52px;
 }
 .chip-row > .device-status + .chip {
   padding-left: 12px;
   border-left: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .unit .device-status {
+    --signal-size: 44px;
+    min-width: min(34vw, 132px);
+    gap: 6px;
+  }
+  .unit .link-tag {
+    font-size: 13px;
+  }
+  .unit .link-detail {
+    font-size: 11px;
+    letter-spacing: 0;
+    font-family: inherit;
+  }
+  .unit .link-detail::before {
+    display: none;
+  }
+}
+
+/* The active carrier moves continuously. Pending devices only sweep once
+   when selected; the animation never initiates a network operation. */
+.beacon:not([data-stop="true"]) :is(.b-marker, .b-card[aria-pressed="true"]) .signal-orbit,
+.unit:is([aria-pressed="true"], :hover) .signal-orbit {
+  animation: signal-orbit 5.2s linear infinite;
+}
+:is(.unit, .b-card, .b-marker):is([aria-pressed="true"], :hover, :focus-visible) .signal-sweep {
+  animation: signal-acquire 1.35s cubic-bezier(.24,.64,.18,1);
+}
+@keyframes signal-orbit {
+  0%, 55%, 95%, 100% { opacity: 1; }
+  61%, 89% { opacity: 0; }
+  100% { offset-distance: 100%; }
+}
+@keyframes signal-acquire {
+  from { transform: rotate(-315deg); }
+  to { transform: rotate(45deg); }
 }
 .unit > span:last-child {
   font-size: 24px;

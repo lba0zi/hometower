@@ -1206,6 +1206,10 @@ test("home, device list and inspection distinguish setup from a successful netwo
       list.querySelector(".inspect .chip-row"),
     ]) {
       assert.equal(node.querySelector(".device-status").dataset.link, state);
+      const mark = node.querySelector(".device-status .signal-mark");
+      assert.equal(mark.getAttribute("aria-hidden"), "true");
+      assert.equal(!!mark.querySelector(".signal-orbit"), state === "online");
+      assert.equal(!!mark.querySelector(".signal-sweep"), state === "pending");
       assert.equal(node.querySelector(".link-tag").textContent, label);
       assert.equal(node.querySelector(".link-detail")?.textContent ?? "", detail);
       if (node.hasAttribute("aria-label")) {
