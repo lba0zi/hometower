@@ -612,6 +612,10 @@ export async function confirmLocalCleanup(
   return normalizeRevokeResult(payload.result);
 }
 
+export function fetchDiscoveryActivity(signal: AbortSignal) {
+  return request<{ enabled: boolean; scanning: boolean; failed: boolean }>("/api/local/discovery", { signal });
+}
+
 export async function setLocalDiscovery(enabled: boolean): Promise<boolean> {
   const payload = await post<{ enabled: boolean }>("/api/local/discovery", { enabled });
   return payload.enabled;

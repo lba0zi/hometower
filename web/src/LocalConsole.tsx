@@ -160,11 +160,16 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [query, setQuery] = useState("");
   const [scanDone, setScanDone] = useState(0);
   const [scanning, setScanning] = useState(false);
+  const [scanFailed, setScanFailed] = useState(false);
   const scan = async () => {
     setScanning(true);
+    setScanFailed(false);
     try {
-      await scanLocalLeads();
+      setLeads(await scanLocalLeads());
       setScanDone((count) => count + 1);
+    } catch (error) {
+      setScanFailed(true);
+      throw error;
     } finally {
       setScanning(false);
     }
@@ -293,6 +298,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     },
     [lang],
   );
+
+  const onSweepEnd = useCallback(() => {
+    setScanFailed(false);
+    return refresh();
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();
@@ -524,7 +534,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   );
   const auditBroken = status !== null && status.auditWritable === false;
   const cardChecks = useCardInspections(refresh,
-    busy || stop || stopping || keyringBlocked || auditBroken || !!syncError);
+    busy || stop || stopping || keyringBlocked || auditBroken || !!syncError, devices);
 
   const closeDetail = () => {
     wizardRequest.current++;
@@ -881,20 +891,20 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               <Discovery
                 leads={leads}
                 discoveryEnabled={status?.discoveryEnabled === true}
+                scanning={scanning}
+                scanFailed={scanFailed}
+                onSweepEnd={onSweepEnd}
                 busy={busy}
                 onToggle={(enabled) =>
                   act(async () => {
-                    await setLocalDiscovery(enabled);
-                    if (enabled) {
+                    const active = await setLocalDiscovery(enabled);
+                    setStatus(current => current && { ...current, discoveryEnabled: active });
+                    if (active) {
                       await scan();
                     }
                   })
                 }
-                onScan={() =>
-                  act(async () => {
-                    await scan();
-                  })
-                }
+                onScan={() => act(scan)}
                 onIgnore={(id) =>
                   act(async () => {
                     await ignoreLead(id);
@@ -923,6 +933,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
             <div className="stack workspace" data-working={!!working}>
               {(!chart || !devices.length) && (
                 <Overview
+                  cardChecks={cardChecks}
                   showBeacon={() => {
                     setQuery("");
                     setChart(true);

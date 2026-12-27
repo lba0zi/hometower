@@ -344,9 +344,15 @@ func TestServiceCoalescesConcurrentScans(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the provider never started")
 	}
+	if running, failed := service.Activity(); !running || failed {
+		t.Error("the provider is running")
+	}
 	time.Sleep(20 * time.Millisecond)
 	close(provider.release)
 	wg.Wait()
+	if running, failed := service.Activity(); running || failed {
+		t.Error("provider activity did not settle after completion")
+	}
 
 	if provider.calls.Load() != 1 {
 		t.Fatalf("concurrent scans must coalesce into one provider call, got %d", provider.calls.Load())
@@ -355,6 +361,30 @@ func TestServiceCoalescesConcurrentScans(t *testing.T) {
 		if errs[i] != nil || len(results[i]) != 1 || results[i][0].DeviceName != "node" {
 			t.Fatalf("caller %d got unexpected result %+v %v", i, results[i], errs[i])
 		}
+	}
+}
+
+func TestActivityIsPassiveAndDistinguishesFailure(t *testing.T) {
+	p := &blockingProvider{started: make(chan struct{}, 1), release: make(chan struct{})}
+	s := NewService(p)
+	s.SetEnabled(true)
+	if running, failed := s.Activity(); running || failed || p.calls.Load() != 0 {
+		t.Fatal("enabled idle service must not start a scan")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.Scan(ctx); err == nil {
+		t.Fatal("expected cancellation")
+	}
+	if running, failed := s.Activity(); running || !failed || p.calls.Load() != 1 {
+		t.Fatal("expected a settled failure without retries")
+	}
+	close(p.release)
+	if _, err := s.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if running, failed := s.Activity(); running || failed || p.calls.Load() != 2 {
+		t.Fatal("recovery did not clear failure")
 	}
 }
 

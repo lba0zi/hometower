@@ -800,7 +800,12 @@ func (s *Server) localLeadAdopt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) localDiscoveryStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.cfg.Onboarding.DiscoveryEnabled()})
+	scanning, failed := s.cfg.Onboarding.DiscoveryActivity()
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"enabled":  s.cfg.Onboarding.DiscoveryEnabled(),
+		"scanning": scanning,
+		"failed":   failed,
+	})
 }
 
 type discoveryRequest struct {

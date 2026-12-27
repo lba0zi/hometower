@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { useT } from "../i18n";
+import { InspectAll, type CardInspections } from "./QuickInspection";
 import { ClockIcon, KeyIcon, RadarIcon, ServerIcon, ShieldIcon, CheckIcon } from "./Icons";
 
 export type Tab = "devices" | "discovery" | "vault" | "approvals" | "audit" | "safety";
@@ -81,10 +82,12 @@ export function Overview({
   pending,
   total,
   showBeacon,
+  cardChecks,
   online,
   children,
 }: Omit<Navigation, "tab"> & {
   showBeacon?: () => void;
+  cardChecks?: CardInspections;
   total: number;
   online: number;
   children: ReactNode;
@@ -115,6 +118,7 @@ export function Overview({
           </button>
         </div>
         <div className="btn-row">
+          {cardChecks && total > 0 && <InspectAll checks={cardChecks} />}
           {showBeacon && total > 0 && (
             <button className="btn beacon-return" type="button" onClick={showBeacon}>
               ← {t("beacon.title")}

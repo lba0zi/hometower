@@ -5,11 +5,14 @@ import type { DiscoveryLead, OSFamily } from "../types";
 import { osFamilyLabel, useLang, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { formatStamp } from "../format";
-import { RadarIcon } from "./Icons";
+import { DiscoveryScope } from "./DiscoveryScope";
 
 interface DiscoveryProps {
   leads: DiscoveryLead[];
   discoveryEnabled: boolean;
+  scanning?: boolean;
+  scanFailed?: boolean;
+  onSweepEnd?: () => Promise<boolean>;
   busy: boolean;
   onToggle: (enabled: boolean) => Promise<void>;
   onScan: () => Promise<void>;
@@ -209,6 +212,9 @@ function sourceLabel(source: string, t: ReturnType<typeof useT>): string {
 export default function Discovery({
   leads,
   discoveryEnabled,
+  scanning = false,
+  scanFailed = false,
+  onSweepEnd,
   busy,
   onToggle,
   onScan,
@@ -222,7 +228,6 @@ export default function Discovery({
   const [routerPorts, setRouterPorts] = useState<Record<string, string | undefined>>({});
   const [users, setUsers] = useState<Record<string, string>>({});
   const [aliases, setAliases] = useState<Record<string, string>>({});
-  const [scanning, setScanning] = useState<boolean>(false);
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [hideRandomized, setHideRandomized] = useState<boolean>(false);
   const [query, setQuery] = useState<string>("");
@@ -287,68 +292,23 @@ export default function Discovery({
     }
   };
 
-  const scanNow = async () => {
-    setScanning(true);
-    try {
-      await onScan();
-    } catch {
-      /* the console already reported the refusal */
-    } finally {
-      setScanning(false);
-    }
-  };
-
-  const lastScan = leads.reduce((latest, lead) => {
-    if (latest === "") {
-      return lead.discoveredAt;
-    }
-    return new Date(lead.discoveredAt).getTime() > new Date(latest).getTime() ? lead.discoveredAt : latest;
+  const lastSeen = leads.reduce((latest, lead) => {
+    const stamp = lead.lastDiscoveredAt || lead.discoveredAt;
+    return !latest || Date.parse(stamp) > Date.parse(latest) ? stamp : latest;
   }, "");
 
-  const statusText = scanning
-    ? t("disc.status.scanning")
-    : discoveryEnabled
-      ? t("disc.status.active")
-      : t("disc.status.paused");
-  const statusTone = scanning ? "chip warn" : discoveryEnabled ? "chip ok" : "chip";
-
   return (
-    <article className="card discovery" data-scanning={scanning}>
-      <div className="card-head">
-        <div>
-          <p className="eyebrow">
-            <RadarIcon width={12} height={12} /> {t("disc.title")}
-          </p>
-          <h3 className="card-title">{t("disc.title")}</h3>
-          <p className="card-sub">{t("disc.sub")}</p>
-        </div>
-        <div className="card-tools">
-          <span className={statusTone}>{statusText}</span>
-          <span className="chip brand">{t("disc.count", { count: leads.length })}</span>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={busy || scanning}
-            onClick={() => void guard(() => onToggle(!discoveryEnabled))}
-          >
-            {discoveryEnabled ? t("disc.on") : t("disc.off")}
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-primary"
-            disabled={busy || scanning || !discoveryEnabled}
-            onClick={() => void scanNow()}
-          >
-            {t("disc.scan")}
-          </button>
-        </div>
-      </div>
+    <article className="card discovery">
+      <DiscoveryScope
+        enabled={discoveryEnabled} manual={scanning} failed={scanFailed} busy={busy}
+        count={leads.length} identified={identifiedCount} connectable={connectableCount}
+        lastSeen={lastSeen && formatStamp(lastSeen, lang)}
+        onSweepEnd={onSweepEnd}
+        onToggle={() => void guard(() => onToggle(!discoveryEnabled))}
+        onScan={() => void guard(onScan)}
+      />
 
-      {lastScan !== "" && <p className="hint">{t("disc.lastScan", { time: formatStamp(lastScan, lang) })}</p>}
-
-      {leads.length === 0 ? (
-        <p className="empty">{discoveryEnabled ? t("disc.empty") : t("disc.emptyPaused")}</p>
-      ) : (
+      {leads.length > 0 && (
         <>
           <div className="discovery-toolbar">
             <div className="discovery-filters" role="group" aria-label={t("disc.title")}>

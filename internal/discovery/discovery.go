@@ -140,6 +140,14 @@ func (s *Service) Enabled() bool {
 	return s.enabled
 }
 
+// Activity reports provider activity without starting or joining a scan.
+// The last failure is exposed only as a flag, never as a provider error.
+func (s *Service) Activity() (scanning, failed bool) {
+	s.scanMu.Lock()
+	defer s.scanMu.Unlock()
+	return s.scanning, !s.scanning && s.scanErr != nil
+}
+
 // Provider returns the wrapped provider, which may be nil.
 func (s *Service) Provider() Provider {
 	s.mu.Lock()

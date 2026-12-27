@@ -4,7 +4,7 @@ import { useId } from "react";
 
 // One set of vector masters for the monitor, the header, the manual
 // and the small icon. The letter outlines don't depend on installed fonts.
-const sigil =
+export const sigil =
   "M0 0H30V30H70V20H39V0H132V20H101V57H70V50H30V57H0ZM0 61H30V69H0ZM70 61H101V69H70ZM0 74H30V82H0ZM70 74H101V82H70Z";
 const iconPath = "M0 0H30V30H70V21H39V0H132V21H101V82H70V51H30V82H0Z";
 const O =

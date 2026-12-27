@@ -1,7 +1,7 @@
 import { DeviceStatus, deviceStatus, isConnected, needsSetup } from "../components/DeviceStatus";
 import { memo, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { InspectionReadout } from "./InspectionReadout";
-import { QuickInspection, type CardInspections } from "../components/QuickInspection";
+import { InspectAll, QuickInspection, type CardInspections } from "../components/QuickInspection";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { StationID } from "../components/BrandMark";
@@ -336,6 +336,7 @@ export function Beacon<D extends Unit>({
             </button>
           )}
         </div>
+        {options.cardChecks && !pure && <InspectAll checks={options.cardChecks} />}
       </header>
       <div ref={el} className="b-sea" inert={grid}>
         <div className="b-transmission">

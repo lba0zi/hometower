@@ -142,12 +142,10 @@
   initial-value: 0deg;
   inherits: false;
 }
-.discovery > .card-head,
 .surface > .card,
 .sheet {
   position: relative;
 }
-.discovery[data-scanning="true"] > .card-head:after,
 .workspace[data-working="true"] .surface > .card:after,
 .sheet[data-working="true"]:after {
   content: "";

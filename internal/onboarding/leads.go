@@ -129,6 +129,14 @@ func (m *Manager) DiscoveryEnabled() bool {
 	return m.discovery != nil && m.discovery.Enabled()
 }
 
+// DiscoveryActivity is a passive snapshot for the local console.
+func (m *Manager) DiscoveryActivity() (scanning, failed bool) {
+	if m.discovery == nil {
+		return false, false
+	}
+	return m.discovery.Activity()
+}
+
 // SetDiscovery switches optional local discovery on or off.
 func (m *Manager) SetDiscovery(enabled bool) {
 	if m.discovery != nil {

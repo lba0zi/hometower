@@ -1555,6 +1555,131 @@ test("quick checks lock per device, refresh the inventory and never replay a fai
   assert.equal(requests.length, 3);
 });
 
+test("fleet checks use a bounded snapshot, account for failures and stop before queued devices", async t => {
+  const { InspectAll, useCardInspections } = await vite.ssrLoadModule("/src/components/QuickInspection.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const requests = [];
+  const refresh = t.mock.fn(async () => true);
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise(resolve => {
+    requests.push({ url, method: init.method, body: JSON.parse(init.body), resolve });
+  }));
+  const target = id => ({ id, alias: "unit " + id, protocol: "ssh", adoption: "managed",
+    inspectionCard: { version: "v-" + id } });
+  const devices = ["a", "b", "c", "d"].map(target).concat([
+    { ...target("paused"), paused: true }, { ...target("new"), adoption: "pending_verify" },
+    { ...target("adb"), protocol: "adb-tcp" }, { ...target("revoked"), adoption: "revoked" },
+    { ...target("busy"), inspectionCard: { version: "1", running: true } },
+    { ...target("stopped"), inspectionCard: { version: "1", stopped: true } },
+    { ...target("no-revision"), inspectionCard: {} },
+  ]);
+  function Fleet({ inventory, blocked }) {
+    const checks = useCardInspections(refresh, blocked, inventory);
+    return createElement(InspectAll, { checks });
+  }
+  const render = (inventory, blocked = false) => act(() => root.render(createElement(Fleet, { inventory, blocked })));
+  const ok = () => Response.json({ observations: [{ resultCode: "ok", cached: false }] });
+  await render(devices);
+  const button = main.querySelector(".all-trigger");
+  const result = main.querySelector(".all-result");
+  assert.equal(button.querySelector("b").textContent, "04");
+  assert.equal(requests.length, 0);
+  await act(() => { button.click(); button.click(); });
+  assert.equal(button.disabled, true);
+  assert.deepEqual(requests.map(r => [r.method, r.url, r.body]), ["a", "b"].map(id =>
+    ["POST", "/api/local/devices/" + id + "/inspection/refresh", { version: "v-" + id }]));
+  await render(devices.map(d => d.id === "c" ? { ...d, inspectionCard: { version: "changed" } } : d)
+    .concat(target("added-later")));
+  await act(() => requests[1].resolve(Response.json({}, { status: 409 })));
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].body.version, "v-d");
+  assert.equal(result.querySelector("progress").value, 2);
+  await act(() => requests[2].resolve(Response.json({ observations: [{ resultCode: "ok", cached: true }] })));
+  await act(() => requests[0].resolve(ok()));
+  assert.match(result.textContent, /Passed 1 · Failed 2 · Skipped 8/);
+  assert.equal(result.querySelector("bdi").textContent, "unit b · unit d");
+  assert.equal(refresh.mock.callCount(), 1);
+  await act(() => result.querySelector("button").click());
+  assert.equal(result.textContent, "");
+  await render(devices);
+  await act(() => button.click());
+  await render(devices, true);
+  await render(devices);
+  await act(() => { requests[3].resolve(ok()); requests[4].resolve(ok()); });
+  assert.equal(requests.length, 5);
+  assert.match(result.textContent, /Passed 2 · Failed 0 · Skipped 9/);
+  await render(devices, true);
+  assert.ok(button.disabled);
+  await render(devices.slice(4));
+  assert.ok(button.disabled);
+  assert.equal(refresh.mock.callCount(), 2);
+});
+
+test("the discovery scope follows real scan activity and never starts a scan by rendering", async t => {
+  const { DiscoveryScope } = await vite.ssrLoadModule("/src/components/DiscoveryScope.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example", pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", (url, init) => new Promise(resolve => {
+    calls.push({ url, method: init.method ?? "GET", signal: init.signal, resolve });
+  }));
+  const toggle = t.mock.fn(), scan = t.mock.fn(), settled = t.mock.fn();
+  const render = props => act(() => root.render(createElement(DiscoveryScope, {
+    count: 0, identified: 0, connectable: 0, enabled: false, manual: false, failed: false,
+    onToggle: toggle, onScan: scan, onSweepEnd: settled, ...props,
+  })));
+  const state = () => main.querySelector(".scope-head").dataset.state;
+  await render({});
+  assert.equal(state(), "paused");
+  const [enable, start] = main.querySelectorAll("button");
+  assert.ok(start.disabled);
+  await act(() => enable.click());
+  assert.equal(toggle.mock.callCount(), 1);
+  await render({ enabled: true, manual: true });
+  assert.equal(state(), "scanning");
+  assert.equal(main.querySelector(".empty"), null);
+  assert.equal(calls.length, 0);
+  await render({ enabled: true, count: 3 });
+  assert.equal(main.querySelectorAll(".scope-echo").length, 3);
+  await act(() => calls[0].resolve(Response.json({ enabled: true, scanning: false, failed: false })));
+  assert.equal(state(), "idle");
+  await act(() => start.click());
+  assert.equal(scan.mock.callCount(), 1);
+  const visibility = () => act(() => document.dispatchEvent(new window.Event("visibilitychange")));
+  await visibility();
+  await act(() => calls[1].resolve(Response.json({ enabled: true, scanning: true })));
+  assert.equal(state(), "scanning");
+  assert.ok(start.disabled);
+  await visibility();
+  await act(() => calls[2].resolve(Response.json({ enabled: true, scanning: false, failed: true })));
+  assert.equal(state(), "failed");
+  assert.equal(settled.mock.callCount(), 1);
+  await visibility();
+  await render({});
+  assert.equal(state(), "paused");
+  assert.ok(calls[3].signal.aborted);
+  await act(() => calls[3].resolve(Response.json({ enabled: true, scanning: true })));
+  assert.equal(state(), "paused");
+  assert.ok(calls.every(c => c.url === "/api/local/discovery" && c.method === "GET"));
+  assert.equal(scan.mock.callCount(), 1);
+});
+
 test("inspection mode edits are explicit, bounded and isolated from grants and manual refresh", async (t) => {
   const { default: Panel } = await vite.ssrLoadModule("/src/components/InspectionPanel.tsx");
   const dom = new JSDOM("<main></main>", { url: "http://console.example" });

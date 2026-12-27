@@ -180,7 +180,15 @@ func TestM0FixtureIsSyntheticAndReplayable(t *testing.T) {
 	}
 	c := startLocalConsole(t, t.TempDir(), keyring.NewMemory(), discovery.NewStatic(leads...))
 	defer c.stop()
-	c.mustPost("/api/local/discovery", map[string]any{"enabled": true}, http.StatusOK)
+	for _, enabled := range []bool{false, true} {
+		if enabled {
+			c.mustPost("/api/local/discovery", map[string]any{"enabled": true}, http.StatusOK)
+		}
+		status := c.mustGet("/api/local/discovery", http.StatusOK)
+		if status["enabled"] != enabled || status["scanning"] != false || status["failed"] != false {
+			t.Fatalf("unexpected discovery activity when enabled=%v: %v", enabled, status)
+		}
+	}
 	scanned := c.mustPost("/api/local/leads/scan", map[string]any{}, http.StatusOK)["leads"].([]any)
 	if len(scanned) != len(doc.Leads) {
 		t.Fatalf("expected %d replayable leads, got %d", len(doc.Leads), len(scanned))
