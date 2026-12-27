@@ -484,6 +484,9 @@ func (m *Manager) SetGrant(clientID, deviceID string, actions []domain.Action) (
 	clean := make([]domain.Action, 0, len(actions))
 	seen := map[domain.Action]bool{}
 	for _, action := range actions {
+		if action == domain.ActionSystemHealth && !healthCapable(device) {
+			return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: system health requires Linux over SSH", ErrInvalidInput)
+		}
 		if !action.Grantable() {
 			return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: unknown action", ErrInvalidInput)
 		}
@@ -930,6 +933,7 @@ type plan struct {
 	devicePolicy    domain.DevicePolicy
 	action          domain.Action
 	mount           string
+	includeRoot     bool
 	service         string
 	file            domain.RegisteredFile
 	requestID       string
@@ -1184,6 +1188,14 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		res.Decision = domain.AuditDecisionAutoAllowed
 		res.Data = map[string]any{"device": m.profileLocked(device, grant, devicePolicy)}
 		return res, deviceCode, nil
+	case domain.ActionSystemHealth:
+		if !healthCapable(device) {
+			return deny(domain.ResultDeniedHealthUnsupported, domain.AuditDecisionDenied, "system health requires Linux over SSH")
+		}
+		return res, deviceCode, m.startLocked(ctx, &plan{
+			client: fresh, device: device, action: action,
+			includeRoot: grant.Allows(domain.ActionDiskUsage) && devicePolicy.AllowsMount("/"),
+		})
 	case domain.ActionDiskUsage:
 		mount := stringArg(args, "mount")
 		if mount != "" {
@@ -1700,6 +1712,17 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 	hooks := executor.Hooks{OnConn: func(conn io.Closer) { m.attach(next.running, conn) }}
 
 	switch next.action {
+	case domain.ActionSystemHealth:
+		health, err := m.exec.SystemHealth(next.ctx, target, hooks, next.includeRoot)
+		if err != nil {
+			return m.failExec(res, err, "the fixed system health probe failed or returned incomplete data")
+		}
+		health.SampledAtUnixMS = m.clock().UnixMilli()
+		res.OK = true
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		res.Data = map[string]any{"deviceId": next.device.ID, "code": next.device.Code, "health": health}
+		return res
 	case domain.ActionDiskUsage:
 		volumes, err := m.exec.DiskUsage(next.ctx, target, hooks)
 		if err != nil {

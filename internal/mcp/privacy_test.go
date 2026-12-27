@@ -58,6 +58,8 @@ func (b privacyBackend) Call(_ domain.ClientID, action domain.Action, args map[s
 			"deviceId": "dev-1", "code": "node-1", "alias": p, "platform": p,
 			"adoption": "managed", "reachability": "online", "actions": []any{"devices_list"},
 		}}
+	case domain.ActionSystemHealth:
+		res.Data = map[string]any{"health": map[string]any{"cpuCount": 4, "sampleSeconds": 1, "private": p, "interfaces": []any{map[string]any{"index": 2, "name": p}}}}
 	case domain.ActionDiskUsage:
 		res.Data = map[string]any{
 			"deviceId": "dev-1", "code": "node-1",
@@ -128,17 +130,18 @@ func callPayload(t *testing.T, srv *Server, name string, args map[string]any) (m
 	return decoded, encoded
 }
 
-func TestAllSevenMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
+func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 12 {
-		t.Fatalf("local mode must expose 12 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 13 {
+		t.Fatalf("local mode must expose 13 tools, got %d", len(srv.Tools()))
 	}
 	argsByTool := map[string]map[string]any{"config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
 		string(domain.ActionDevicesList):       {},
 		string(domain.ActionDeviceProfile):     {"device_id": "dev-1"},
 		string(domain.ActionDiskUsage):         {"device_id": "dev-1"},
+		string(domain.ActionSystemHealth):      {"device_id": "dev-1"},
 		string(domain.ActionServiceHealth):     {"device_id": "dev-1", "service": "demo-agent"},
 		string(domain.ActionDiscoveredDevices): {},
 		string(domain.ActionOnboardingGuide):   {"os_family": "linux"},

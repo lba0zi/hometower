@@ -343,3 +343,27 @@ func TestOneTimeApprovalIsConsumedByExactlyOneConcurrentCall(t *testing.T) {
 		t.Fatal("the approval must be recorded as consumed")
 	}
 }
+
+func TestHealthPlatformChangeFailsBeforeDispatch(t *testing.T) {
+	gate, ledger := newGate(t)
+	c := newClient(t, gate)
+	d := putDevice(t, ledger, "test", domain.AdoptionManaged)
+	d.OSFamily = domain.OSFamilyLinux
+	if err := ledger.SaveDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := gate.SetGrant(c.ID, d.ID, []domain.Action{domain.ActionSystemHealth}); err != nil {
+		t.Fatal(err)
+	}
+	d.OSFamily = domain.OSFamilyWindows
+	if err := ledger.SaveDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := gate.SetGrant(c.ID, d.ID, []domain.Action{domain.ActionSystemHealth}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("granted health on Windows")
+	}
+	result := gate.Call(context.Background(), c, domain.ActionSystemHealth, map[string]any{"device_id": d.ID})
+	if result.ResultCode != domain.ResultDeniedHealthUnsupported || !result.AuditWritten {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+}

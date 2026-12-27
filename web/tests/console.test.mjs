@@ -437,9 +437,9 @@ test("agent management previews instructions and registered file reads without e
     root.render(
       createElement(Vault, {
         clients: [client],
-        grants: [],
+        grants: [{clientId: client.id, deviceId: device.id, revoked: false, actions: ["device_profile"]}],
         policies: [],
-        devices: [device],
+        devices: [device, { ...device, id: "other", osFamily: "windows" }],
         files: [file],
         busy: false,
         created: null,
@@ -529,6 +529,24 @@ test("agent management previews instructions and registered file reads without e
   assert.match(document.body.textContent, /Registered files/);
   assert.match(document.body.textContent, /file-0123456789ab/);
   assert.match(document.body.textContent, /Display config/);
+
+  const grant = document.querySelector("#grant");
+  const [chooseClient, chooseDevice] = grant.querySelectorAll("select");
+  const select = async (el, value) => act(() => {
+    el.value = value;
+    el.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await select(chooseClient, client.id);
+  await select(chooseDevice, device.id);
+  const health = grant.querySelector('input[value="system_health"]');
+  assert.equal(health.checked, false);
+  assert.equal(health.disabled, false);
+  await act(() => health.click());
+  assert.equal(grant.querySelector('input[value="device_profile"]').checked, true);
+  assert.equal(health.checked, true);
+  await select(chooseDevice, "other");
+  assert.equal(health.checked, false);
+  assert.equal(health.disabled, true);
 
   const instructionButton = [...document.querySelectorAll("button")].find(
     (button) => button.textContent === "MCP instructions",

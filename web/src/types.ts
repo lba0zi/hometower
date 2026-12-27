@@ -17,6 +17,7 @@ export type DeviceProtocol = "ssh" | "adb-tls" | "adb-tcp";
 export type Action =
   | "devices_list"
   | "device_profile"
+  | "system_health"
   | "disk_usage"
   | "service_health"
   | "file_read"

@@ -79,7 +79,9 @@ const (
 	ResultDeniedClientPaused ResultCode = "denied_client_paused"
 	// ResultDeniedFileNotAllowed means the file reference is not a locally
 	// registered opaque reference for this device, or looks like a path.
-	ResultDeniedFileNotAllowed ResultCode = "denied_file_not_allowed"
+	ResultDeniedFileNotAllowed    ResultCode = "denied_file_not_allowed"
+	ResultDeniedHealthUnsupported ResultCode = "denied_health_unsupported"
+
 	// ResultDeniedFileUnsupported means registered file reads are not
 	// supported for the device platform or transport.
 	ResultDeniedFileUnsupported ResultCode = "denied_file_unsupported"

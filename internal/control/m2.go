@@ -59,6 +59,10 @@ func deviceFamilyOf(device domain.OnboardDevice) domain.OSFamily {
 	return device.OSFamily
 }
 
+func healthCapable(device domain.OnboardDevice) bool {
+	return device.OSFamily == domain.OSFamilyLinux && deviceProtocolOf(device) == domain.ProtocolSSH
+}
+
 func fileCapable(device domain.OnboardDevice) bool {
 	return deviceFamilyOf(device) == domain.OSFamilyLinux && deviceProtocolOf(device) == domain.ProtocolSSH
 }
@@ -409,6 +413,10 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 				op["available"] = false
 				op["reason"] = "device_paused"
 				op["nextStep"] = "Ask the operator to resume access for this device in the local console."
+			} else if action == domain.ActionSystemHealth && !healthCapable(device) {
+				op["available"] = false
+				op["reason"] = "health_unsupported"
+				op["nextStep"] = "Use a managed Linux SSH device."
 			} else if action == domain.ActionFileRead || action == domain.ActionFileDownload || action == domain.ActionConfigUpdate {
 				if !fileCapable(device) {
 					op["available"] = false
@@ -698,6 +706,8 @@ func nextStepForResult(action domain.Action, res domain.CallResult) string {
 		return "Use the request_id from a proposal made by this credential."
 	case domain.ResultDeniedFileNotAllowed:
 		return "Use a file_ref returned by connection_check or device_profile for this device; arbitrary paths are refused."
+	case domain.ResultDeniedHealthUnsupported:
+		return "System health requires a managed Linux SSH device."
 	case domain.ResultDeniedFileUnsupported:
 		return "Registered file reads are only available for managed Linux SSH devices."
 	case domain.ResultDeniedSymlink:
@@ -750,7 +760,7 @@ func retryableResult(code domain.ResultCode) bool {
 		domain.ResultDeniedApprovalDenied, domain.ResultInvalidArgs,
 		domain.ResultUnknownTool, domain.ResultDeniedNotAuthorized,
 		domain.ResultDeniedGrantRevoked, domain.ResultDeniedFileNotAllowed,
-		domain.ResultDeniedFileUnsupported, domain.ResultDeniedSymlink:
+		domain.ResultDeniedHealthUnsupported, domain.ResultDeniedFileUnsupported, domain.ResultDeniedSymlink:
 		return false
 	default:
 		return true

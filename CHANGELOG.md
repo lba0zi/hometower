@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A separately granted [system health probe](docs/mcp-contract.md#system-health) for live, read-only Linux and OpenWrt SSH measurements.
 - Discovery corrections, resumable SSH onboarding, client and device pause, connection checks and permission previews.
 - Separate per-device grants for registered Linux SSH text reads, downloads and change proposals. The owner can also preview an upload or edit without an agent.
 - One local confirmation per change or restore, conflict detection, verified read-back and explicit unknown outcomes. See [release notes](docs/releases/v0.2.0.md).

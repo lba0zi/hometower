@@ -24,7 +24,7 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 2. **自动局域网探测与设备识别**：本地模式默认自动温和探测局域网（可一键暂停，或用 `-discovery=false` 以暂停状态启动），融合多服务 mDNS、本机 ARP 邻居表、SSDP/UPnP M-SEARCH 与同源直连 HTTP 描述请求、反向 DNS、NetBIOS 机器名与 570+ 常见厂商 OUI，自动标记隐私随机 MAC，并将已开放 SSH/ADB 且已识别名称的设备置顶展示。发现的设备只是候选提示：探测绝不会自动认证、配对或连接。
 
-3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，合计 12 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
+3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，另有单独授权的 `system_health`，合计 13 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
 
 4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；数据库仅保存 Agent 令牌的 SHA-256 哈希，默认连接的令牌由系统密钥环保管；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），绝不触碰个人 `~/.ssh`；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
 
@@ -33,6 +33,10 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 **v0.2.0 本地候选版**。从修正设备识别、核对指纹到验证接入和查看客户端权限，都可以在控制台完成。Linux SSH 文件变更试点默认关闭。启用后，所有者可以上传或编辑并预览，另行授权的 Agent 可以提议修改、查询自己的请求。写入和恢复均须在本机逐次确认。远端须具备 Python 3 和私有专用目录，无法保证所有写入方遵守目录锁时请保持只读。[发布说明](docs/releases/v0.2.0.md) · [操作与限制](docs/v0.2.0-m3.md) · [合成预览](docs/screenshots/v0.2.0/change-zh-CN.png)
 
 > 已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
+
+### 通过 SSH 实时巡检
+
+在「Agent 接入」中选择连接和已接入的 Linux 设备，勾选「系统健康巡检」后保存。让 Agent 调用 `system_health`，只需传入 `devices_list` 返回的设备 ID。每次采样约一秒，返回 CPU 使用率、负载、运行时间、内存、可用的温度读数、匿名网卡速率、IPv4 路由数量及 DNS 和 DHCP 端口状态。端口有监听不能证明解析正常。根分区用量另需磁盘读取权限和根挂载点白名单，指定服务仍需单次审批。[查看采样口径](docs/mcp-contract.md#system-health)
 
 ### 接入 OpenWrt 或 iStoreOS 路由器
 

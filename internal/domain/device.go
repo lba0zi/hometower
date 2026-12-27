@@ -80,6 +80,7 @@ const (
 // M2 local-mode read-only actions: connection self-check and registered file
 // reads. They are never exposed by the demo adapter.
 const (
+	ActionSystemHealth    Action = "system_health"
 	ActionConnectionCheck Action = "connection_check"
 	ActionFileRead        Action = "file_read"
 	ActionFileDownload    Action = "file_download"
@@ -109,7 +110,7 @@ func LocalFileActions() []Action {
 // KnownLocal reports whether a is any fixed action available on the local
 // agent channel, including onboarding and M2 read-only actions.
 func (a Action) KnownLocal() bool {
-	return a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck ||
+	return a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck || a == ActionSystemHealth ||
 		a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate || a == ActionChangeStatus
 }
 
@@ -117,7 +118,7 @@ func (a Action) KnownLocal() bool {
 // Onboarding co-pilot permissions are separate client capabilities and
 // connection_check / change_status are always available to an active credential.
 func (a Action) Grantable() bool {
-	return a.Known() || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate
+	return a.Known() || a == ActionSystemHealth || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate
 }
 
 // Known reports whether a is one of the four fixed demo tool contracts.

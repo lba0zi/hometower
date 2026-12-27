@@ -131,6 +131,18 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 			out["device"] = projectDeviceProfileEntry(entry)
 		}
 		return out
+	case domain.ActionSystemHealth:
+		out := map[string]any{}
+		putSanitizedString(out, data, "deviceId")
+		putSanitizedString(out, data, "code")
+		if entry, ok := mapField(data, "health"); ok {
+			// Decode into a numeric/boolean schema, including nested links.
+			var h domain.SystemHealth
+			if b, err := json.Marshal(entry); err == nil && json.Unmarshal(b, &h) == nil && h.CPUCount > 0 && h.SampleSeconds > 0 {
+				out["health"] = h
+			}
+		}
+		return out
 	case domain.ActionDiskUsage:
 		return projectDiskUsageData(data)
 	case domain.ActionServiceHealth:

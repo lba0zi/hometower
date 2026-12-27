@@ -26,6 +26,7 @@ func (e *ArgError) Error() string {
 var allowedArgs = map[Action][]string{
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
+	ActionSystemHealth:      {"device_id"},
 	ActionDiskUsage:         {"device_id", "mount"},
 	ActionServiceHealth:     {"device_id", "service", "approval_request_id"},
 	ActionDiscoveredDevices: {"filter", "query"},
@@ -42,6 +43,7 @@ var allowedArgs = map[Action][]string{
 var requiredArgs = map[Action][]string{
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
+	ActionSystemHealth:      {"device_id"},
 	ActionDiskUsage:         {"device_id"},
 	ActionServiceHealth:     {"device_id", "service"},
 	ActionDiscoveredDevices: {},

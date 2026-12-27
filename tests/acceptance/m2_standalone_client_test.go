@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lba0zi/hometower/internal/executor"
 	"github.com/lba0zi/hometower/internal/keyring"
 )
 
@@ -123,7 +124,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	deviceID := managedDevice(t, c, target)
 	c.whitelist(deviceID, []string{"/", "/var"}, []string{"demo-agent"})
 	clientID, token := c.newClient("standalone agent")
-	c.grant(clientID, deviceID, "device_profile", "disk_usage", "service_health")
+	c.grant(clientID, deviceID, "device_profile", "disk_usage", "service_health", "system_health")
 
 	// The adapter is built the way an operator would build it.
 	bin := filepath.Join(t.TempDir(), "hometower-mcp")
@@ -162,8 +163,8 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	listed := driver.read()
 	tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-	if !ok || len(tools) != 12 {
-		t.Fatalf("local mode tools/list must expose the four read-only tools, three opt-in onboarding tools and three M2 tools: %v", listed)
+	if !ok || len(tools) != 13 {
+		t.Fatalf("local mode tools/list must expose 13 tools: %v", listed)
 	}
 	names := map[string]bool{}
 	for _, raw := range tools {
@@ -176,7 +177,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	for _, name := range []string{
 		"devices_list", "device_profile", "disk_usage", "service_health",
 		"discovered_devices", "onboarding_guide", "request_onboarding",
-		"connection_check", "file_read", "file_download",
+		"connection_check", "file_read", "file_download", "system_health", "config_update", "change_status",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q is missing from local mode tools/list: %v", name, listed)
@@ -218,6 +219,12 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	if target.server.DiskUsageExecCount() != 1 {
 		t.Fatalf("disk_usage must run exactly once, got %d", target.server.DiskUsageExecCount())
+	}
+
+	target.server.SetOutput(executor.SystemHealthCommand(true), healthReply)
+	health := driver.callResult(driver.step(map[string]any{"tool": "system_health", "arguments": map[string]any{"device_id": deviceID}}))
+	if health["resultCode"] != "ok" || health["data"].(map[string]any)["health"].(map[string]any)["cpuBusyPercent"] != 30.0 {
+		t.Fatalf("unexpected system health: %v", health)
 	}
 
 	// service_health waits for the one-time approval, then runs once.

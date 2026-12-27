@@ -186,6 +186,11 @@ func localToolDefinitions() []Tool {
 	}}
 	tools = append(tools,
 		Tool{
+			Name:        string(domain.ActionSystemHealth),
+			Description: "Sample a Linux or OpenWrt device over SSH for one second. Read-only, separate grant required. CPU, memory, uptime, anonymized link rates, routes and listener counts. Missing metrics are unknown. Root space also needs disk_usage and a whitelisted root mount. Use service_health for approved service checks.",
+			InputSchema: objectSchema(deviceID, []string{"device_id"}),
+		},
+		Tool{
 			Name:        string(domain.ActionDiscoveredDevices),
 			Description: "List redacted LAN discovery leads. Requires the per-client discovery-read opt-in. Never returns IP addresses, MAC addresses, fingerprints, usernames or paths.",
 			InputSchema: objectSchema(map[string]any{

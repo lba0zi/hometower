@@ -5,7 +5,7 @@ implements `initialize`, `notifications/initialized` (as a notification,
 without a response), `ping`, `tools/list` and `tools/call`. Demo mode exposes
 exactly four read-only tools. Local mode registers three additional opt-in
 onboarding co-pilot tools, plus the M2 tools `connection_check`, `file_read`
-and `file_download`, plus `config_update` and `change_status` (twelve local tools in total). Onboarding capabilities remain
+and `file_download`, plus `config_update`, `change_status` and `system_health` (thirteen local tools in total). Onboarding capabilities remain
 disabled by default per MCP client; file actions require an explicit per-device
 grant. All local tools are read-only or proposal-only; there is no write tool.
 
@@ -305,7 +305,7 @@ multi-user OS account isolation.
 - The four original tools, their schemas and the refusal of every management
   method are identical to the demo mode. Local mode additionally registers the
   three opt-in onboarding co-pilot tools, `connection_check`, `file_read` and
-  `file_download`, plus `config_update` and `change_status` (twelve local tools in total). `connection_check` shares the
+  `file_download`, plus `config_update`, `change_status` and `system_health` (thirteen local tools in total). `connection_check` shares the
   same visible-device and operation rules as `devices_list` and the console
   preview; it accepts no management action. Client pause/resume and the
   console Agent management routes remain local-management-only.
@@ -456,6 +456,7 @@ No agent tool can read, store, use or forget the password.
 | --- | --- |
 | `devices_list` | Returns `deviceId`, `code`, projected `alias` and `label` (both always the `code`), `platform`, `adoption`, `reachability` and the granted `actions`. No address, account, key or host key fingerprint |
 | `device_profile` | Returns the same redacted fields plus the granted actions, the number of whitelisted mount points and services, `readOnly: true` and the output and timeout limits |
+| `system_health` | Requires its own per-device grant. Samples live Linux metrics over pinned SSH. See [system health](#system-health) for the scope. |
 | `disk_usage` | Runs one fixed read-only command on the managed device and returns only the volumes whose mount point is on the preset whitelist. `filesystem` is a closed safe class; only exact standard roots and bare drive roots pass verbatim, and every custom mount subpath is mapped to a deterministic opaque `custom-mount-N` handle. On a Linux device that is `env LC_ALL=C df -B1 -P`; on a macOS device it is `env LC_ALL=C df -k -P`, whose 1024 byte blocks are converted to bytes; on a Windows device it is one fixed PowerShell `Win32_LogicalDisk` command that prints one line per fixed disk with the device id, the filesystem, the size and the free space, from which `usedBytes` is computed as size minus free space; on an Android device it is Toybox `df -k`, whose `1K-blocks` output (including localized headers and `-` capacity) is converted to bytes |
 | `service_health` | Requires the service identifier to be on the preset whitelist first, then a one-time approval, then runs one fixed read-only status command. Output contains only closed safe fields (`name`, `state`, `enabled`, `healthy`); free-form descriptions are omitted. A consumed explicit `approval_request_id` stays rejected, while a fresh inspection opens a new pending request after a terminal prior approval. On a Linux device that is `env LC_ALL=C systemctl show` with a fixed property list; on a macOS device it is `env LC_ALL=C launchctl print system/<label>`; on a Windows device it is one fixed PowerShell `Win32_Service` command that prints the name, the state, the start mode and the display name; on an Android device it is `dumpsys activity services <package>` with a package/service identifier such as `com.example.backup`, parsed into `active` / `inactive` / `unknown` from bounded, untrusted output |
 
@@ -555,3 +556,34 @@ Manual tokens are shown once. A default token is stored in the system keyring
 and never sent to the browser. Neither is logged or audited.
 A name a client reports about itself
 never takes part in authentication.
+
+## System health
+
+In local mode, grant `system_health` for a managed Linux SSH device (including
+OpenWrt and iStoreOS). Use `connection_check` to check availability, then
+pass only `{"device_id":"<id from devices_list>"}`. The grant is independent of
+`device_profile`, which reads the inventory. Existing grants do not change.
+Other platforms and extra arguments are rejected before connecting.
+
+Each call runs one fixed shell probe under the existing SSH timeout, host key,
+audit and emergency stop controls. It needs a POSIX shell, awk, sleep and
+Linux procfs. There are no external lookups. The `data.health` object reports:
+
+- `sampledAtUnixMs` from the controller at completion, remote `uptimeSeconds`,
+  `sampleSeconds`, online `cpuCount`, `cpuBusyPercent` (excluding idle and
+  I/O wait) and `loadAverage` over 1, 5 and 15 minutes.
+- `memoryTotalKiB`, `memoryAvailableKiB`, `swapTotalKiB`, `swapFreeKiB`,
+  `cpuTempC` for identifiable CPU zones and `maxZoneTempC` for all zones.
+- `interfaces` with numeric index, optional link state and per-second RX/TX
+  byte rates over the measured interval. Loopback is excluded. Rates disappear
+  on counter reset. Bridges and their ports may count the same packets.
+- Counts of active IPv4 routes and defaults, DNS UDP sockets and TCP listeners
+  and DHCP UDP sockets in the visible network namespace. These are local
+  observations. A bound socket alone cannot confirm DNS resolution or DHCP service.
+- `root` (total, used and available KiB) only when the same client also holds
+  `disk_usage` and the device explicitly allows the root mount. For named
+  services use `service_health` with its allowlist and one-time approval.
+
+Unavailable optional metrics are omitted. Missing or invalid core readings
+fail the call. No raw command output, network addresses, interface names,
+routes, process names or configuration text are returned or logged.

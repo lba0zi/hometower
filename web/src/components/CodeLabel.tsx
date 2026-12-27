@@ -5,6 +5,7 @@ import type { MessageKey, Translate } from "../i18n";
 const labels = {
   action: {
     service_health: "code.service_health",
+    system_health: "code.system_health",
     disk_usage: "code.disk_usage",
     devices_list: "code.devices_list",
     device_profile: "code.device_profile",
@@ -91,6 +92,7 @@ const labels = {
     denied_policy_changed: "code.denied_policy_changed",
     denied_scope: "code.denied_scope",
     denied_file_not_allowed: "code.denied_file_not_allowed",
+    denied_health_unsupported: "code.denied_health_unsupported",
     denied_file_unsupported: "code.denied_file_unsupported",
     file_too_large: "code.file_too_large",
     file_invalid_content: "code.file_invalid_content",

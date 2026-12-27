@@ -20,6 +20,7 @@ import { KeyIcon, ShieldIcon } from "./Icons";
 
 const ALL_ACTIONS: Action[] = [
   "device_profile",
+  "system_health",
   "disk_usage",
   "service_health",
   "file_read",
@@ -132,6 +133,15 @@ export default function Vault({
     return device === undefined ? id : `${device.code} (${device.alias})`;
   };
 
+  const healthAvailable = devices.some((d) => d.id === grantDevice && d.osFamily === "linux" && d.protocol === "ssh");
+  // A save replaces this pair's entire grant. Never carry permissions across devices.
+  const selectGrantPair = (clientId: string, deviceId: string) => {
+    const saved = grants.find((g) => g.clientId === clientId && g.deviceId === deviceId && !g.revoked);
+    setGrantClient(clientId);
+    setGrantDevice(deviceId);
+    setGrantActions(saved?.actions ?? []);
+  };
+
   const toggleAction = (action: Action) => {
     setGrantActions((current) =>
       current.includes(action) ? current.filter((item) => item !== action) : [...current, action],
@@ -190,9 +200,7 @@ export default function Vault({
           busy={busy}
           refresh={refresh}
           grant={(id) => {
-            setGrantClient(id);
-            setGrantActions([]);
-            setGrantDevice("");
+            selectGrantPair(id, "");
           }}
         />
         <details className="mcp-manual">
@@ -530,7 +538,7 @@ export default function Vault({
         <div className="form-grid">
           <label className="field">
             <span>{t("grant.client")}</span>
-            <select className="select" value={grantClient} onChange={(event) => setGrantClient(event.target.value)}>
+            <select className="select" value={grantClient} onChange={(event) => selectGrantPair(event.target.value, grantDevice)}>
               <option value="">{t("grant.choose")}</option>
               {clients.filter(c => !c.revoked).map((client) => (
                 <option key={client.id} value={client.id}>
@@ -541,7 +549,7 @@ export default function Vault({
           </label>
           <label className="field">
             <span>{t("grant.device")}</span>
-            <select className="select" value={grantDevice} onChange={(event) => setGrantDevice(event.target.value)}>
+            <select className="select" value={grantDevice} onChange={(event) => selectGrantPair(grantClient, event.target.value)}>
               <option value="">{t("grant.choose")}</option>
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
@@ -557,6 +565,8 @@ export default function Vault({
                 <label className="check" key={action}>
                   <input
                     type="checkbox"
+                    value={action}
+                    disabled={action === "system_health" && !healthAvailable}
                     checked={grantActions.includes(action)}
                     onChange={() => toggleAction(action)}
                   />
@@ -565,6 +575,9 @@ export default function Vault({
               ))}
             </div>
             <span className="hint">{t("grant.actions.required")}</span>
+            {grantDevice && (
+              <span className="hint">{t(healthAvailable ? "grant.health" : "code.denied_health_unsupported")}</span>
+            )}
           </div>
           <button
             type="button"
@@ -576,7 +589,6 @@ export default function Vault({
                   return;
                 }
                 await onSaveGrant(grantClient, grantDevice, grantActions);
-                setGrantActions([]);
               })
             }
           >
