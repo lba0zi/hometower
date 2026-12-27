@@ -341,11 +341,12 @@ func (s *Server) localRemoveDevice(w http.ResponseWriter, r *http.Request) {
 }
 
 type addDeviceRequest struct {
-	Alias    string `json:"alias"`
-	Group    string `json:"group"`
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
+	SSHProfile string `json:"sshProfile"`
+	Alias      string `json:"alias"`
+	Group      string `json:"group"`
+	Address    string `json:"address"`
+	Port       int    `json:"port"`
+	Username   string `json:"username"`
 	// OSFamily and Protocol are optional. An empty value means linux over
 	// ssh; an unknown or unsupported combination is refused with 400.
 	OSFamily string `json:"osFamily"`
@@ -360,7 +361,7 @@ func (s *Server) localAddDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	device, err := s.cfg.Onboarding.AddDevice(onboarding.AddRequest{
 		Alias: body.Alias, Group: body.Group, Address: body.Address, Port: body.Port, Username: body.Username,
-		OSFamily: body.OSFamily, Protocol: body.Protocol,
+		OSFamily: body.OSFamily, Protocol: body.Protocol, SSHProfile: body.SSHProfile,
 	})
 	if err != nil {
 		s.writeLocalError(w, err, nil)
@@ -687,8 +688,10 @@ func (s *Server) localLeadUnsupported(w http.ResponseWriter, r *http.Request) {
 }
 
 type adoptRequest struct {
-	Username string `json:"username"`
-	Alias    string `json:"alias"`
+	SSHProfile string `json:"sshProfile"`
+	Port       int    `json:"port"`
+	Username   string `json:"username"`
+	Alias      string `json:"alias"`
 }
 
 func (s *Server) localLeadAdopt(w http.ResponseWriter, r *http.Request) {
@@ -697,7 +700,7 @@ func (s *Server) localLeadAdopt(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
 		return
 	}
-	device, err := s.cfg.Onboarding.AdoptLeadWithAlias(r.PathValue("id"), body.Username, body.Alias)
+	device, err := s.cfg.Onboarding.AdoptLeadWithSSH(r.PathValue("id"), body.Username, body.Alias, body.SSHProfile, body.Port)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return

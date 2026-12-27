@@ -148,12 +148,42 @@ A host key that differs from the binding aborts the connection and shows both
 fingerprints. The binding is never overwritten: probe again and confirm
 explicitly.
 
+### OpenWrt and iStoreOS routers
+
+In **Discovery** or **Add device**, confirm the firmware in the router's
+own settings. Its name and vendor only suggest a match. A web login alone
+does not establish SSH access. A different router has its own account.
+For stock firmware without SSH, keep using the manufacturer's interface.
+
+- Prefer a dedicated account and standard SSH where available.
+- For a router using **Dropbear with root**, choose **Use OpenWrt settings**
+  yourself. Check LAN access and the SSH port in System → Administration
+  (typically 22). Do not enable WAN access. Root has full device privileges.
+- Probe and compare the fingerprint over a trusted channel. In LuCI, add
+  the complete line under SSH Keys, keeping every option. If root password
+  authentication is already allowed, you may instead enter the current
+  device password in the local console once. Never send it to an agent.
+- Verify the connection. HomeTower checks the Dropbear server banner, uid 0,
+  OpenWrt release file, and the restricted key in the existing
+  `/etc/dropbear/authorized_keys` location. See the [OpenWrt 22.03 key layout](https://github.com/openwrt/openwrt/blob/openwrt-22.03/package/network/services/dropbear/patches/100-pubkey_path.patch).
+  The automatic path needs standard BusyBox tools including sha256sum
+  and mktemp, plus support for restricted Ed25519 keys. Custom paths
+  and incompatible firmware are unsupported. Keep all key restrictions.
+- Local revocation uses the saved profile. If cleanup is pending, remove
+  only the matching marked key in LuCI and confirm its removal separately.
+  Agent permissions remain a separate decision. Disk checks use KiB
+  blocks and service status uses procd via ubus and jsonfilter.
+
+Schema 11 preserves the original SSH layout for existing devices. An old
+registration never changes profile based on a scan. For an existing entry
+with the wrong layout, check for leftover keys before registering again.
+
 ## 8. Revoke
 
 Revoking removes the local authorization first, then tries to remove exactly
 the device key from the remote account. If the device is offline or the
 removal cannot be confirmed, the device stays **remote cleanup pending**: the
-console shows the manual removal command, local access stays refused, and the
+console shows manual removal instructions, local access stays refused, and the
 pending state is cleared only by the review action that confirms the removal.
 
 ## 9. Automatic LAN discovery

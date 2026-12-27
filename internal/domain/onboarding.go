@@ -210,18 +210,27 @@ func NormalizeDeviceTarget(osFamily, protocol string) (OSFamily, DeviceProtocol,
 	return family, transport, nil
 }
 
+// SSHProfileOpenWrt selects OpenWrt's root Dropbear key file. Only an
+// explicit local owner choice may set it. Empty means the existing layout.
+const SSHProfileOpenWrt = "openwrt"
+
+func ValidSSHProfile(profile string, family OSFamily, transport DeviceProtocol, username string) bool {
+	return profile == "" || (profile == SSHProfileOpenWrt && family == OSFamilyLinux && transport == ProtocolSSH && username == "root")
+}
+
 // OnboardDevice is a device in the real takeover ledger.
 //
 // It is a different type from Device on purpose: the demo engine keeps its own
 // synthetic model, and nothing in the demo path ever constructs one of these.
 type OnboardDevice struct {
-	ID       string `json:"id"`
-	Code     string `json:"code"`
-	Alias    string `json:"alias"`
-	Address  string `json:"address"`
-	Port     int    `json:"port"`
-	Username string `json:"username"`
-	Platform string `json:"platform,omitempty"`
+	ID         string `json:"id"`
+	Code       string `json:"code"`
+	Alias      string `json:"alias"`
+	Address    string `json:"address"`
+	Port       int    `json:"port"`
+	Username   string `json:"username"`
+	SSHProfile string `json:"sshProfile,omitempty"`
+	Platform   string `json:"platform,omitempty"`
 
 	// OSFamily is the operating system family of the device. It decides
 	// which fixed read-only command an inspection runs, and it is detected

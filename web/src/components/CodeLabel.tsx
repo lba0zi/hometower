@@ -102,6 +102,7 @@ const labels = {
     audit_unavailable: "code.audit_unavailable",
     denied_host_key_mismatch: "code.denied_host_key_mismatch",
     denied_approval_expired: "code.denied_approval_expired",
+    router_key_unconfirmed: "router.keyError",
     ssh_key_rejected: "code.ssh_key_rejected",
     account_permission_insufficient: "code.account_permission_insufficient",
     probe_command_failed: "code.probe_command_failed",

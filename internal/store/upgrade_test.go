@@ -33,7 +33,7 @@ func TestV012ActualLedger(t *testing.T) {
 	if err != nil || len(backups) != 1 {
 		t.Fatal("migration backup missing")
 	}
-	if v, err := s.SchemaVersion(); err != nil || v != 10 {
+	if v, err := s.SchemaVersion(); err != nil || v != 11 {
 		t.Fatal("schema")
 	}
 	for _, id := range []string{"linux", "macos", "windows", "android"} {
@@ -90,5 +90,63 @@ func TestV9FileUpgradeRemainsReadOnly(t *testing.T) {
 	f, err := s.RegisteredFile("dev-1", "file-abcd")
 	if err != nil || f.AllowChange || f.Label != "Home" {
 		t.Fatal("registration changed or expanded")
+	}
+}
+
+// The router layout is never inferred, including for pre-existing root
+// devices with names that look like firmware. A reopened ledger must keep
+// an explicit choice, the binding, and the paused state.
+func TestV10OpenWrtProfileUpgrade(t *testing.T) {
+	path := filepath.Join(t.TempDir(), FileName)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range migrations {
+		if step.Version > 10 {
+			break
+		}
+		for _, stmt := range step.Statements {
+			if _, err = db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err = db.Exec(`INSERT INTO devices (id,code,alias,address,port,username,adoption,reachability,source,created_at,updated_at,paused,host_key_fingerprint)
+ VALUES('old','old-id','iStoreOS','router.example',22,'root','managed','online','manual','','',1,'fixture')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("PRAGMA user_version = 10"); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	d, err := store.Device("old")
+	if err != nil || d.SSHProfile != "" || !d.Paused || d.HostKeyFingerprint != "fixture" {
+		t.Fatal("legacy entry changed", err)
+	}
+	d.ID, d.Code, d.SSHProfile = "new", "new-id", domain.SSHProfileOpenWrt
+	if err = store.SaveDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	for _, id := range []string{"new", "old"} {
+		entry, err := fresh.Device(id)
+		if err != nil || (entry.SSHProfile == domain.SSHProfileOpenWrt) != (id == "new") || !entry.Paused || entry.HostKeyFingerprint != "fixture" {
+			t.Fatal("lost device metadata after restart", err)
+		}
 	}
 }

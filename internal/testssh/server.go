@@ -106,6 +106,8 @@ var CommandWriteKeys = sshclient.AtomicWriteCommand
 
 // Options configures a Server.
 type Options struct {
+	// OpenWrt simulates a Dropbear server with a separate root file.
+	OpenWrt bool
 	// AuthorizedKeysPath is the file that plays the role of the restricted
 	// account's authorized_keys. It lives in a temporary directory.
 	AuthorizedKeysPath string
@@ -645,7 +647,12 @@ func (s *Server) serve(conn net.Conn) {
 	signer := s.hostSigner
 	s.mu.Unlock()
 
+	var version string
+	if s.opts.OpenWrt {
+		version = "SSH-2.0-dropbear_2022.82"
+	}
 	config := &ssh.ServerConfig{
+		ServerVersion: version,
 		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			if meta.User() != s.opts.Username {
 				return nil, fmt.Errorf("testssh: unknown user %q", meta.User())
@@ -818,6 +825,9 @@ func (s *Server) run(channel ssh.Channel, raw string) int {
 		time.Sleep(delay)
 	}
 	if meta, ok := parseCASMeta(command); ok {
+		if s.opts.OpenWrt != strings.Contains(command, "d=/etc/dropbear;") {
+			return 1
+		}
 		return s.casWriteAuthorizedKeys(channel, meta)
 	}
 	if command == sshclient.FileWriteCommand {
@@ -903,7 +913,24 @@ func (s *Server) run(channel ssh.Channel, raw string) int {
 		}
 		_, _ = io.WriteString(channel, out)
 		return 0
+	case sshclient.OpenWrtReadKeysCommand:
+		if !s.opts.OpenWrt || s.failReadKeys() {
+			return 1
+		}
+		b, err := os.ReadFile(s.opts.AuthorizedKeysPath)
+		if os.IsNotExist(err) {
+			_, _ = io.WriteString(channel, "HT_AK_ABSENT\n")
+			return 0
+		}
+		if err != nil {
+			return 1
+		}
+		_, _ = fmt.Fprintf(channel, "HT_AK_RAW\n%s\n%s\nHT_AK_END\n", sshclient.AuthorizedKeysSHA256(b), b)
+		return 0
 	case CommandReadKeys:
+		if s.opts.OpenWrt {
+			return 1
+		}
 		return s.serveReadFramed(channel)
 	case CommandWriteKeys:
 		// Legacy fixed command key: treat it as an unconditional staged

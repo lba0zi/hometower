@@ -191,9 +191,10 @@ func targetOSFamily(target Target) domain.OSFamily {
 
 // Target describes one managed device connection.
 type Target struct {
-	Address  string
-	Port     int
-	Username string
+	SSHProfile string
+	Address    string
+	Port       int
+	Username   string
 	// OSFamily decides which fixed read-only command runs. An empty value
 	// means linux, which is what every device was before macOS support.
 	OSFamily domain.OSFamily
@@ -268,6 +269,9 @@ func New(opts Options) *Executor {
 func (e *Executor) Timeout() time.Duration { return e.timeout }
 
 func (e *Executor) run(ctx context.Context, target Target, command string, hooks Hooks) ([]byte, error) {
+	if !domain.ValidSSHProfile(target.SSHProfile, targetOSFamily(target), targetProtocol(target), target.Username) {
+		return nil, ErrUnsupportedOSFamily
+	}
 	callCtx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
 
@@ -292,6 +296,9 @@ func (e *Executor) run(ctx context.Context, target Target, command string, hooks
 		hooks.OnConn(conn)
 	}
 
+	if target.SSHProfile == domain.SSHProfileOpenWrt && !conn.IsDropbear() {
+		return nil, sshclient.ErrNotDropbear
+	}
 	out, err := conn.RunLimited(callCtx, command, nil, e.maxOutput)
 	if err != nil {
 		if callCtx.Err() != nil || ctx.Err() != nil {
@@ -344,6 +351,10 @@ func (e *Executor) DiskUsage(ctx context.Context, target Target, hooks Hooks) ([
 	parse := ParseDiskUsage
 	switch targetOSFamily(target) {
 	case domain.OSFamilyLinux:
+		if target.SSHProfile == domain.SSHProfileOpenWrt {
+			command = "LC_ALL=C df -kP"
+			parse = ParseDiskUsageKilobytes
+		}
 	case domain.OSFamilyMacOS:
 		command = MacOSDiskUsageCommand
 		parse = ParseDiskUsageKilobytes
@@ -368,12 +379,18 @@ func (e *Executor) DiskUsage(ctx context.Context, target Target, hooks Hooks) ([
 func (e *Executor) ServiceHealth(ctx context.Context, target Target, service string, hooks Hooks) (domain.Service, error) {
 	family := targetOSFamily(target)
 	command, err := ServiceCommandFor(family, service)
+	if err == nil && target.SSHProfile == domain.SSHProfileOpenWrt {
+		command, err = openWrtServiceCommand(service)
+	}
 	if err != nil {
 		return domain.Service{}, err
 	}
 	out, err := e.run(ctx, target, command, hooks)
 	if err != nil {
 		return domain.Service{}, err
+	}
+	if target.SSHProfile == domain.SSHProfileOpenWrt {
+		return parseOpenWrtService(out, service)
 	}
 	switch family {
 	case domain.OSFamilyMacOS:
@@ -859,4 +876,38 @@ func (e *Executor) ApplyRegisteredFile(ctx context.Context, target Target, file 
 		return sshclient.FileSnapshot{}, err
 	}
 	return conn.ReadTextFile(callCtx, file.Path, domain.MaxRegisteredFileBytes)
+}
+
+// Inspect only the allowlisted procd service. Filter on the appliance:
+// raw ubus output can contain arguments and environment variables.
+// Do not source or execute service scripts as root.
+func openWrtServiceCommand(name string) (string, error) {
+	if err := policy.ValidService(name); err != nil {
+		return "", err
+	}
+	return `command -v jsonfilter >/dev/null || exit 1; ` +
+		`data=$(ubus call service list '{"name":"` + name + `"}') || exit 1; ` +
+		`enabled=0; for f in /etc/rc.d/S[0-9][0-9]` + name + `; do [ ! -L "$f" ] || enabled=1; done; ` +
+		`echo "$enabled"; printf '%s\n' "$data" | jsonfilter -e '@["` + name + `"].instances[*].running'`, nil
+}
+
+func parseOpenWrtService(out []byte, name string) (domain.Service, error) {
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 || (fields[0] != "0" && fields[0] != "1") {
+		return domain.Service{}, ErrUnparsableOutput
+	}
+	state := "unknown"
+	for _, field := range fields[1:] {
+		switch field {
+		case "true":
+			state = "active"
+		case "false":
+			if state != "active" {
+				state = "inactive"
+			}
+		default:
+			return domain.Service{}, ErrUnparsableOutput
+		}
+	}
+	return domain.Service{Name: safeText(name, MaxDetailLen), State: state, Enabled: fields[0] == "1", Detail: "procd"}, nil
 }

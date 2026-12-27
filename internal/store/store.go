@@ -35,7 +35,7 @@ import (
 const FileName = "hometower.db"
 
 // SchemaVersion is the schema version this build expects.
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 // ErrNotFound is returned when a record does not exist.
 var ErrNotFound = errors.New("store: record not found")
@@ -227,7 +227,7 @@ const deviceColumns = `id, code, alias, address, port, username, platform, adopt
 	observed_algorithm, observed_fingerprint, observed_at,
 	key_ref, public_key, key_comment, unsupported_reason,
 	remote_cleanup_pending, source, created_at, updated_at, last_seen, cleanup_note,
-	cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure`
+	cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure, ssh_profile`
 
 // SaveDevice inserts or replaces one device.
 func (s *Store) SaveDevice(device domain.OnboardDevice) error {
@@ -236,50 +236,7 @@ func (s *Store) SaveDevice(device domain.OnboardDevice) error {
 	if s.db == nil {
 		return errors.New("store: the ledger is closed")
 	}
-	if strings.TrimSpace(device.ID) == "" {
-		return errors.New("store: a device needs an id")
-	}
-	_, err := s.db.Exec(`INSERT INTO devices (
-		id, code, alias, address, port, username, platform, adoption, reachability,
-		host_key_algorithm, host_key_fingerprint, host_key_confirmed_at,
-		observed_algorithm, observed_fingerprint, observed_at,
-		key_ref, public_key, key_comment, unsupported_reason,
-		remote_cleanup_pending, source, created_at, updated_at, last_seen, cleanup_note,
-		cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(id) DO UPDATE SET
-		code = excluded.code, alias = excluded.alias, address = excluded.address,
-		port = excluded.port, username = excluded.username, platform = excluded.platform,
-		adoption = excluded.adoption, reachability = excluded.reachability,
-		host_key_algorithm = excluded.host_key_algorithm,
-		host_key_fingerprint = excluded.host_key_fingerprint,
-		host_key_confirmed_at = excluded.host_key_confirmed_at,
-		observed_algorithm = excluded.observed_algorithm,
-		observed_fingerprint = excluded.observed_fingerprint,
-		observed_at = excluded.observed_at,
-		key_ref = excluded.key_ref, public_key = excluded.public_key,
-		key_comment = excluded.key_comment, unsupported_reason = excluded.unsupported_reason,
-		remote_cleanup_pending = excluded.remote_cleanup_pending,
-		source = excluded.source, updated_at = excluded.updated_at, last_seen = excluded.last_seen,
-		cleanup_note = excluded.cleanup_note,
-		cleanup_verification = excluded.cleanup_verification,
-		os_family = excluded.os_family, protocol = excluded.protocol,
-		group_name = excluded.group_name, paused = excluded.paused, paused_at = excluded.paused_at,
-		last_failure = excluded.last_failure`,
-		device.ID, device.Code, device.Alias, device.Address, device.Port, device.Username,
-		device.Platform, string(device.Adoption), string(device.Reachability),
-		device.HostKeyAlgorithm, device.HostKeyFingerprint, formatTime(device.HostKeyConfirmedAt),
-		device.ObservedAlgorithm, device.ObservedFingerprint, formatTime(device.ObservedAt),
-		device.KeyRef, device.PublicKey, device.KeyComment, device.UnsupportedReason,
-		boolToInt(device.RemoteCleanupPending), device.Source,
-		formatTime(device.CreatedAt), formatTime(device.UpdatedAt), formatTime(device.LastSeen),
-		device.CleanupNote, string(device.CleanupVerification),
-		deviceOSFamily(device), deviceProtocol(device), device.Group,
-		boolToInt(device.Paused), formatTime(device.PausedAt), encodeFailure(device.LastFailure))
-	if err != nil {
-		return fmt.Errorf("store: save device: %w", err)
-	}
-	return nil
+	return saveDeviceExec(s.db, device)
 }
 
 // Device returns one device by id.
@@ -352,7 +309,7 @@ func scanDevice(row scanner) (domain.OnboardDevice, error) {
 		&device.ObservedAlgorithm, &device.ObservedFingerprint, &observedAt,
 		&device.KeyRef, &device.PublicKey, &device.KeyComment, &device.UnsupportedReason,
 		&remoteCleanupPending, &device.Source, &createdAt, &updatedAt, &lastSeen, &device.CleanupNote,
-		&cleanupVerification, &osFamily, &protocol, &device.Group, &paused, &pausedAt, &lastFailure)
+		&cleanupVerification, &osFamily, &protocol, &device.Group, &paused, &pausedAt, &lastFailure, &device.SSHProfile)
 	if err != nil {
 		return domain.OnboardDevice{}, err
 	}
@@ -367,6 +324,9 @@ func scanDevice(row scanner) (domain.OnboardDevice, error) {
 	device.CleanupVerification = domain.CleanupVerification(cleanupVerification)
 	device.OSFamily = domain.OSFamily(osFamily)
 	device.Protocol = domain.DeviceProtocol(protocol)
+	if !domain.ValidSSHProfile(device.SSHProfile, device.OSFamily, device.Protocol, device.Username) {
+		return domain.OnboardDevice{}, errors.New("store: incompatible SSH profile")
+	}
 	device.Paused = paused != 0
 	device.PausedAt = parseTime(pausedAt)
 	device.LastFailure = decodeFailure(lastFailure)

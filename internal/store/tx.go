@@ -124,6 +124,9 @@ func saveClientExec(execer sqlExecer, client domain.Client) error {
 }
 
 func saveDeviceExec(execer sqlExecer, device domain.OnboardDevice) error {
+	if !domain.ValidSSHProfile(device.SSHProfile, device.OSFamily, device.Protocol, device.Username) {
+		return errors.New("store: incompatible SSH profile")
+	}
 	if strings.TrimSpace(device.ID) == "" {
 		return errors.New("store: a device needs an id")
 	}
@@ -133,8 +136,8 @@ func saveDeviceExec(execer sqlExecer, device domain.OnboardDevice) error {
 		observed_algorithm, observed_fingerprint, observed_at,
 		key_ref, public_key, key_comment, unsupported_reason,
 		remote_cleanup_pending, source, created_at, updated_at, last_seen, cleanup_note,
-		cleanup_verification, os_family, protocol
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		cleanup_verification, os_family, protocol, group_name, paused, paused_at, last_failure, ssh_profile
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		code = excluded.code, alias = excluded.alias, address = excluded.address,
 		port = excluded.port, username = excluded.username, platform = excluded.platform,
@@ -151,7 +154,9 @@ func saveDeviceExec(execer sqlExecer, device domain.OnboardDevice) error {
 		source = excluded.source, updated_at = excluded.updated_at, last_seen = excluded.last_seen,
 		cleanup_note = excluded.cleanup_note,
 		cleanup_verification = excluded.cleanup_verification,
-		os_family = excluded.os_family, protocol = excluded.protocol`,
+		os_family = excluded.os_family, protocol = excluded.protocol,
+		group_name = excluded.group_name, paused = excluded.paused, paused_at = excluded.paused_at,
+		last_failure = excluded.last_failure, ssh_profile = excluded.ssh_profile`,
 		device.ID, device.Code, device.Alias, device.Address, device.Port, device.Username,
 		device.Platform, string(device.Adoption), string(device.Reachability),
 		device.HostKeyAlgorithm, device.HostKeyFingerprint, formatTime(device.HostKeyConfirmedAt),
@@ -160,7 +165,8 @@ func saveDeviceExec(execer sqlExecer, device domain.OnboardDevice) error {
 		boolToInt(device.RemoteCleanupPending), device.Source,
 		formatTime(device.CreatedAt), formatTime(device.UpdatedAt), formatTime(device.LastSeen),
 		device.CleanupNote, string(device.CleanupVerification),
-		deviceOSFamily(device), deviceProtocol(device))
+		deviceOSFamily(device), deviceProtocol(device), device.Group,
+		boolToInt(device.Paused), formatTime(device.PausedAt), encodeFailure(device.LastFailure), device.SSHProfile)
 	if err != nil {
 		return fmt.Errorf("store: save device: %w", err)
 	}

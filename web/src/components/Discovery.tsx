@@ -1,3 +1,4 @@
+import { RouterGuide, routerHint, suggestedSSHPort } from "./RouterGuide";
 import { Hardware } from "./Hardware";
 import { useMemo, useState } from "react";
 import type { DiscoveryLead, OSFamily } from "../types";
@@ -14,7 +15,7 @@ interface DiscoveryProps {
   onScan: () => Promise<void>;
   onIgnore: (id: string) => Promise<void>;
   onUnsupported: (id: string, reason: string) => Promise<void>;
-  onAdopt: (id: string, username: string, alias: string) => Promise<void>;
+  onAdopt: (id: string, username: string, alias: string, profile?: "openwrt", port?: number) => Promise<void>;
   onCorrect: (
     id: string,
     correction: { alias?: string; group?: string; kind?: string; osFamily?: string },
@@ -218,6 +219,7 @@ export default function Discovery({
 }: DiscoveryProps) {
   const t = useT();
   const lang = useLang();
+  const [routerPorts, setRouterPorts] = useState<Record<string, string | undefined>>({});
   const [users, setUsers] = useState<Record<string, string>>({});
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [scanning, setScanning] = useState<boolean>(false);
@@ -448,6 +450,11 @@ export default function Discovery({
                   const randomized = isRandomizedLead(lead);
                   const effectiveKind = (lead.kindOverride ?? "").trim() || lead.deviceKind || "";
                   const effectiveOS = ((lead.osOverride ?? "").trim() || lead.osHint || "") as OSFamily | "";
+                  const canGuide = !adb && (!effectiveOS || effectiveOS === "linux");
+                  const hint = routerHint([aliasDraft, observedName, hostname, lead.vendor, effectiveKind, ...services]);
+                  const routerPort = canGuide ? routerPorts[lead.id] : undefined;
+                  const openWrt = routerPort !== undefined;
+                  const portOK = !openWrt || (/^[0-9]+$/.test(routerPort) && +routerPort >= 1 && +routerPort <= 65535);
                   const evidence = lead.evidence ?? [];
                   const lastDiscovered = lead.lastDiscoveredAt ?? lead.discoveredAt;
                   return (
@@ -610,6 +617,23 @@ export default function Discovery({
 
                       {!adopted && (
                         <div className="discovery-actions">
+                          {canGuide && (
+                            <RouterGuide compact hint={hint} active={openWrt} disabled={busy || scanning}
+                              onChange={(selected) => setRouterPorts((prev) => ({
+                                ...prev, [lead.id]: selected ? suggestedSSHPort(lead) : undefined,
+                              }))} />
+                          )}
+                          {openWrt && (
+                            <label className="field router-port">
+                              <span>SSH · {t("reg.port")}</span>
+                              <input className="input" inputMode="numeric" value={routerPort}
+                                aria-invalid={!portOK}
+                                onChange={(event) => {
+                                  const value = event.target.value;
+                                  setRouterPorts((prev) => ({ ...prev, [lead.id]: value }));
+                                }} />
+                            </label>
+                          )}
                           <input
                             className="input discovery-alias"
                             value={aliasDraft}
@@ -622,7 +646,8 @@ export default function Discovery({
                           {!adb && (
                             <input
                               className="input discovery-user"
-                              value={username}
+                              readOnly={openWrt}
+                              value={openWrt ? "root" : username}
                               placeholder={t("disc.user")}
                               aria-label={t("disc.user")}
                               onChange={(event) =>
@@ -633,9 +658,10 @@ export default function Discovery({
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"
-                            disabled={busy || scanning || (!adb && username.trim() === "")}
+                            disabled={busy || scanning || !portOK || (!adb && !openWrt && username.trim() === "")}
                             onClick={() =>
-                              void guard(() => onAdopt(lead.id, adb ? "" : username.trim(), aliasDraft.trim()))
+                              void guard(() => onAdopt(lead.id, adb ? "" : openWrt ? "root" : username.trim(),
+                                aliasDraft.trim(), openWrt ? "openwrt" : undefined, openWrt ? Number(routerPort) : undefined))
                             }
                           >
                             {t("disc.adopt")}

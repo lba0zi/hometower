@@ -62,6 +62,7 @@ func TestSchemaV4UpgradesAnExistingLedgerWithABackup(t *testing.T) {
 		"ALTER TABLE devices DROP COLUMN paused",
 		"ALTER TABLE devices DROP COLUMN paused_at",
 		"ALTER TABLE devices DROP COLUMN last_failure",
+		"ALTER TABLE devices DROP COLUMN ssh_profile",
 		"ALTER TABLE leads DROP COLUMN device_name",
 		"ALTER TABLE leads DROP COLUMN vendor",
 		"ALTER TABLE leads DROP COLUMN mac_prefix",

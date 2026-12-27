@@ -122,6 +122,14 @@ func (m *Manager) DeviceDetail(id string) (DeviceDetail, error) {
 // failureNextStep returns a platform specific executable next step for a
 // failed onboarding or connection step.
 func failureNextStep(code string, device domain.OnboardDevice) string {
+	if device.SSHProfile == domain.SSHProfileOpenWrt {
+		switch code {
+		case "ssh_unreachable", "connection_timeout":
+			return "Check LAN SSH access and the configured Dropbear port in System > Administration."
+		case "ssh_key_rejected", "account_permission_insufficient", "probe_command_failed", "router_key_unconfirmed":
+			return "Check the router firmware, the root account and the complete restricted public key in LuCI SSH Keys. Keep password login disabled if it is key-only."
+		}
+	}
 	family := deviceOSFamily(device)
 	switch code {
 	case "keyring_locked":
@@ -214,6 +222,8 @@ func newFailure(stage, code, message string, device domain.OnboardDevice, retrya
 // vocabulary without copying raw remote output or credentials into a message.
 func classifyConnectFailure(stage string, device domain.OnboardDevice, err error, commandPhase bool) *domain.OperationFailure {
 	switch {
+	case errors.Is(err, errRouterKeyUnconfirmed):
+		return newFailure(stage, "router_key_unconfirmed", "Could not confirm the restricted key in the OpenWrt SSH key list.", device, true)
 	case errors.Is(err, ErrDevicePaused):
 		return newFailure(stage, "device_paused", "Access to this device is paused; no connection was attempted.", device, true)
 	case errors.Is(err, ErrEmergencyStopEngaged):
@@ -378,6 +388,7 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 			break
 		}
 	}
+	wizard.SSHProfile = device.SSHProfile
 	wizard.Steps = steps
 	wizard.CurrentStep = current
 	wizard.Failure = device.LastFailure

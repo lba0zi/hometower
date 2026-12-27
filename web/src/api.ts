@@ -404,10 +404,12 @@ export async function addLocalDevice(
   osFamily: OSFamily,
   protocol: DeviceProtocol = osFamily === "android" ? "adb-tls" : "ssh",
   group = "",
+  sshProfile?: "openwrt",
 ): Promise<OnboardDevice> {
   const payload = await post<{ device: OnboardDevice }>("/api/local/devices", {
     alias,
     group,
+    sshProfile,
     address,
     port,
     username,
@@ -786,10 +788,12 @@ export async function setLocalEmergencyStop(
   return post<{ emergencyStop: boolean; result: ActionResult }>(path, {});
 }
 
-export async function adoptLead(id: string, username: string, alias = ""): Promise<OnboardDevice> {
+export async function adoptLead(
+  id: string, username: string, alias = "", sshProfile?: "openwrt", port?: number,
+): Promise<OnboardDevice> {
   const payload = await post<{ device: OnboardDevice }>(
     `/api/local/leads/${encodeURIComponent(id)}/adopt`,
-    { username, alias },
+    { username, alias, sshProfile, port },
   );
   return normalizeOnboardDevice(payload.device);
 }

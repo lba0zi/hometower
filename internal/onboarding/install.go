@@ -181,18 +181,15 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 	}
 	defer conn.Close()
 
-	var read func(context.Context) ([]byte, error)
-	write := func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
-		return conn.WriteAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
+	// A generic Linux profile is not consent to edit a router system file.
+	// An unselected Dropbear root layout is ambiguous. Refuse rather than
+	// leaving an orphaned key in the home directory.
+	if device.SSHProfile == "" && device.Username == "root" && conn.IsDropbear() {
+		m.audit("device_key_install", &device, domain.AuditDecisionBlocked, domain.ResultError,
+			"automatic root installation refused for an unspecified Dropbear layout")
+		return VerifyResult{Device: device}, fmt.Errorf("%w: confirm the router firmware and choose the OpenWrt profile for Dropbear root, or use a dedicated SSH account", ErrInvalidState)
 	}
-	if deviceOSFamily(device) == domain.OSFamilyWindows {
-		read = conn.ReadWindowsAuthorizedKeys
-		write = func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
-			return conn.WriteWindowsAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
-		}
-	} else {
-		read = conn.ReadAuthorizedKeys
-	}
+	read, write := keyFileOperations(conn, device)
 	content, readErr := read(dialCtx)
 	present := true
 	if readErr != nil {
@@ -207,6 +204,10 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 		} else {
 			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
 				"one-time password key installation failed while reading the remote account file; the existing file was left untouched")
+			if device.SSHProfile == domain.SSHProfileOpenWrt {
+				failure := classifyConnectFailure("credentials", device, errRouterKeyUnconfirmed, true)
+				return VerifyResult{Device: m.present(device), Failure: failure}, fmt.Errorf("%w: the OpenWrt Dropbear layout could not be verified; no key was written", ErrInvalidState)
+			}
 			return VerifyResult{Device: device}, fmt.Errorf("%w: the remote account file could not be read safely", ErrInvalidState)
 		}
 	}
@@ -346,11 +347,31 @@ func (m *Manager) recheckInstallable(id string, original domain.OnboardDevice) e
 	if !current.Bound() {
 		return ErrNotBound
 	}
-	if current.HostKeyAlgorithm != original.HostKeyAlgorithm ||
+	if current.SSHProfile != original.SSHProfile || current.Username != original.Username ||
+		current.Address != original.Address || current.Port != original.Port ||
+		current.HostKeyAlgorithm != original.HostKeyAlgorithm ||
 		current.HostKeyFingerprint != original.HostKeyFingerprint ||
 		current.PublicKey != original.PublicKey ||
 		current.KeyRef != original.KeyRef {
 		return fmt.Errorf("%w: the device changed before the key could be written", ErrInvalidState)
 	}
 	return nil
+}
+
+// keyFileOperations binds both installation and revocation to the same
+// persisted layout. Never search other directories on a failed read.
+func keyFileOperations(conn *sshclient.Conn, device domain.OnboardDevice) (
+	func(context.Context) ([]byte, error),
+	func(context.Context, bool, string, []byte) error,
+) {
+	if device.SSHProfile == domain.SSHProfileOpenWrt {
+		return conn.ReadOpenWrtKeys, conn.WriteOpenWrtKeysCAS
+	}
+	read, write := conn.ReadAuthorizedKeys, conn.WriteAuthorizedKeysCAS
+	if deviceOSFamily(device) == domain.OSFamilyWindows {
+		read, write = conn.ReadWindowsAuthorizedKeys, conn.WriteWindowsAuthorizedKeysCAS
+	}
+	return read, func(ctx context.Context, present bool, oldSHA string, content []byte) error {
+		return write(ctx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
+	}
 }

@@ -1005,3 +1005,71 @@ test("the live orbit carries its wake, follows device changes and respects motio
   doc.dispatchEvent(new win.Event("visibilitychange"));
   assert.equal(pending, undefined);
 });
+
+test("router hints never confer privileges or turn a web port into SSH", async () => {
+  const { routerHint, suggestedSSHPort } = await vite.ssrLoadModule("/src/components/RouterGuide.tsx");
+  assert.equal(routerHint(["iStoreOS.local"]), "openwrt");
+  assert.equal(routerHint(["edge-OpenWrt"]), "openwrt");
+  assert.equal(routerHint(["Cudy TR3000"]), "router");
+  assert.equal(routerHint(["Office Printer"]), "");
+  assert.equal(suggestedSSHPort({ serviceType: "_https._tcp", port: 443 }), "22");
+  assert.equal(suggestedSSHPort({ serviceType: "_ssh._tcp", port: 2222 }), "2222");
+});
+
+test("only the chosen lead adopts the explicit OpenWrt profile and edited SSH port", async (t) => {
+  const { default: Discovery } = await vite.ssrLoadModule("/src/components/Discovery.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  Object.assign(globalThis, globals);
+  const { createRoot } = await import("react-dom/client");
+  const root = createRoot(document.querySelector("main"));
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const actions = [];
+  const lead = { id: "l1", deviceName: "iStoreOS", address: "router.example", hostname: "gw.example",
+    serviceType: "_http._tcp.local.", port: 80, state: "pending", source: "mdns", services: ["Router"] };
+  await act(() => root.render(createElement(Discovery, {
+    leads: [lead, { ...lead, id: "l2", deviceName: "Cudy TR3000", address: "other.example" }],
+    busy: false, discoveryEnabled: true, onAdopt: async (...args) => actions.push(args),
+    onToggle: assert.fail, onScan: assert.fail, onIgnore: assert.fail, onUnsupported: assert.fail,
+  })));
+  const cards = [...document.querySelectorAll(".discovery-card")];
+  const card = cards.find((c) => c.querySelector(".device-name").textContent === "iStoreOS");
+  const other = cards.find((c) => c !== card);
+  assert.equal(card.querySelector(".discovery-user").value, "");
+  const toggle = card.querySelector(".router-guide button");
+  await act(() => toggle.click());
+  assert.equal(actions.length, 0);
+  assert.equal(card.querySelector(".discovery-user").value, "root");
+  assert.equal(other.querySelector(".discovery-user").value, "");
+  const port = card.querySelector(".router-port input");
+  const submit = [...card.querySelectorAll("button")].find((b) => b.textContent === translate("en", "disc.adopt"));
+  assert.equal(port.value, "22");
+  const change = (v) => act(() => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(port, v);
+    port.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  await change("70000");
+  assert.ok(submit.disabled);
+  await change("2244");
+  await act(() => submit.click());
+  assert.deepEqual(actions, [["l1", "root", "iStoreOS", "openwrt", 2244]]);
+  await act(() => toggle.click());
+  assert.equal(card.querySelector(".discovery-user").value, "");
+  assert.equal(card.querySelector(".router-port"), null);
+});
+
+test("OpenWrt manual guide shows the exact key and never suggests home directory writes", async () => {
+  const { default: Guide } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  const wizard = { deviceId: "device", sshProfile: "openwrt", username: "root", port: 22, address: "router.example",
+    protocol: "ssh", osFamily: "linux", authorizedKeyLine: "restricted-key-fixture", keyComment: "device-tag",
+    hostKeyFingerprint: "fixture", installCommand: "wrong-home-setup", removalCommand: "wrong-home-removal" };
+  const html = renderToStaticMarkup(createElement(Guide, { wizard }));
+  assert.ok(html.includes("/etc/dropbear/authorized_keys"));
+  assert.ok(html.includes("restricted-key-fixture"));
+  assert.ok(html.includes("device-tag"));
+  assert.doesNotMatch(html, /wrong-home|type="password"/);
+});

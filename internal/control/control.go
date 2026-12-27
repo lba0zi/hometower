@@ -1659,9 +1659,10 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 
 	protocol := deviceProtocol(next.device)
 	target := executor.Target{
-		Address:  next.device.Address,
-		Port:     next.device.Port,
-		Username: next.device.Username,
+		Address:    next.device.Address,
+		Port:       next.device.Port,
+		Username:   next.device.Username,
+		SSHProfile: next.device.SSHProfile,
 		// The OS family of the device decides which fixed read-only command
 		// runs; an unset family is a Linux device.
 		OSFamily: next.device.OSFamily,

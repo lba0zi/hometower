@@ -158,6 +158,7 @@ export interface WizardStep {
 }
 
 export interface OnboardDevice {
+  sshProfile?: "openwrt";
   id: string;
   code: string;
   alias: string;
@@ -199,6 +200,7 @@ export interface OnboardDevice {
 }
 
 export interface Wizard {
+  sshProfile?: "openwrt";
   deviceId: string;
   code: string;
   alias: string;

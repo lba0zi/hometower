@@ -301,6 +301,13 @@ var migrations = []migration{
 			"CREATE INDEX IF NOT EXISTS idx_change_requests_status ON change_requests(status)",
 		},
 	},
+	{
+		Version: 11,
+		Statements: []string{
+			// Never infer a privileged key location for an existing device.
+			"ALTER TABLE devices ADD COLUMN ssh_profile TEXT NOT NULL DEFAULT '' CHECK (ssh_profile IN ('', 'openwrt'))",
+		},
+	},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

@@ -68,11 +68,14 @@ const AtomicWriteCommandPrefix = AuthorizedKeysCASMarker
 // before the final compare-and-swap check. A concurrent edit made while stdin
 // was streaming therefore fails closed with AuthorizedKeysConflictMarker; an
 // existing inaccessible .ssh directory is never chmodded or overwritten.
-const AtomicWriteCommand = `d=~/.ssh; f="$d/authorized_keys"; tmp=""; lock="$d/.hometower-ak.lock"; locked=0; ` +
+const AtomicWriteCommand = `d=~/.ssh; f="$d/authorized_keys"; ` + createSSHDir + atomicReplace
+
+const createSSHDir = `if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
+	`if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -m 700 "$d" || { printf 'hometower: cannot create the .ssh directory\n' >&2; exit 1; }; fi; `
+
+const atomicReplace = `tmp=""; lock="$d/.hometower-ak.lock"; locked=0; ` +
 	`cleanup() { if [ -n "$tmp" ]; then rm -f "$tmp"; fi; if [ "$locked" = "1" ]; then rmdir "$lock" 2>/dev/null || true; fi; }; ` +
 	`trap cleanup EXIT HUP INT TERM; ` +
-	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
-	`if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -m 700 "$d" || { printf 'hometower: cannot create the .ssh directory\n' >&2; exit 1; }; fi; ` +
 	`if [ -L "$d" ]; then printf 'hometower: the .ssh directory is a symlink\n' >&2; exit 1; fi; ` +
 	`if [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then printf 'hometower: the .ssh directory is not an accessible directory\n' >&2; exit 1; fi; ` +
 	`sha_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'; elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | awk '{print $1}'; else return 1; fi; }; ` +
@@ -847,6 +850,10 @@ func validCASExpectation(expectedPresent bool, expectedSHA256 string, content []
 }
 
 func posixCASWriteCommand(expectedPresent bool, expectedSHA256 string, newLen int, newSHA256 string) string {
+	return casCommand(AtomicWriteCommand, expectedPresent, expectedSHA256, newLen, newSHA256)
+}
+
+func casCommand(body string, expectedPresent bool, expectedSHA256 string, newLen int, newSHA256 string) string {
 	present := 0
 	old := "-"
 	if expectedPresent {
@@ -855,7 +862,7 @@ func posixCASWriteCommand(expectedPresent bool, expectedSHA256 string, newLen in
 	}
 	return fmt.Sprintf("%s present=%d old=%s len=%d new=%s\nHOMETOWER_EXPECT_PRESENT=%d\nHOMETOWER_EXPECT_SHA=%s\nHOMETOWER_EXPECT_NEW_LEN=%d\nHOMETOWER_EXPECT_NEW_SHA=%s\n%s",
 		AuthorizedKeysCASMarker, present, old, newLen, newSHA256,
-		present, old, newLen, newSHA256, AtomicWriteCommand)
+		present, old, newLen, newSHA256, body)
 }
 
 func windowsCASWriteCommand(expectedPresent bool, expectedSHA256 string, newLen int, newSHA256 string) string {

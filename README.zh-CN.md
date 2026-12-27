@@ -34,6 +34,12 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 > 已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
 
+### 接入 OpenWrt 或 iStoreOS 路由器
+
+在「发现设备」或「添加设备」中，先核实路由器固件和局域网 SSH 端口。使用 Dropbear 和 root 账号时，选择「使用 OpenWrt 设置」，按提示核对指纹。可在路由器后台手动添加整行受限公钥，也可在设备已允许密码登录时，仅在本机输入一次这台设备的 root 密码。不要向 Agent 发送密码。root 拥有完整管理权限，有专用普通账号时优先使用普通 SSH。
+
+此模式按 OpenWrt 的目录安装、验证和移除密钥。不会因设备名称或厂商自动选择管理员账号。若原厂固件未提供 SSH，请继续使用厂商后台。[接入条件与限制](docs/quickstart.md)
+
 ## 快速开始
 
 需要 Go 1.26+、Node.js 22.13+ 与 pnpm 12.11.2；使用发行包则无需这些工具链。在仓库根目录运行：

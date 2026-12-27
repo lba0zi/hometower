@@ -328,6 +328,12 @@ func (m *Manager) AdoptLead(id, username string) (domain.OnboardDevice, error) {
 // AdoptLeadWithAlias turns a lead into a device in pending_verify, using the
 // optional operator edited alias when it is not empty.
 func (m *Manager) AdoptLeadWithAlias(id, username, requestedAlias string) (domain.OnboardDevice, error) {
+	return m.AdoptLeadWithSSH(id, username, requestedAlias, "", 0)
+}
+
+// AdoptLeadWithSSH accepts an explicit local choice, never a discovered path.
+// Agent proposals continue to use the unprivileged, unmodified lead.
+func (m *Manager) AdoptLeadWithSSH(id, username, requestedAlias, profile string, port int) (domain.OnboardDevice, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -357,15 +363,23 @@ func (m *Manager) AdoptLeadWithAlias(id, username, requestedAlias string) (domai
 	if alias == "" {
 		alias = safeLeadAlias(lead)
 	}
+	portForDevice := lead.Port
+	if port != 0 {
+		if (protocol != "" && protocol != string(domain.ProtocolSSH)) || port < 1 || port > 65535 {
+			return domain.OnboardDevice{}, fmt.Errorf("%w: invalid SSH port override", ErrInvalidInput)
+		}
+		portForDevice = port
+	}
 	device, err := m.addLocked(AddRequest{
-		Alias:    alias,
-		Group:    lead.Group,
-		Address:  lead.Address,
-		Port:     lead.Port,
-		Username: username,
-		Source:   "discovery",
-		OSFamily: family,
-		Protocol: protocol,
+		SSHProfile: profile,
+		Alias:      alias,
+		Group:      lead.Group,
+		Address:    lead.Address,
+		Port:       portForDevice,
+		Username:   username,
+		Source:     "discovery",
+		OSFamily:   family,
+		Protocol:   protocol,
 	})
 	if err != nil {
 		return domain.OnboardDevice{}, err

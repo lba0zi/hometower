@@ -1,3 +1,4 @@
+import { routerNextStep } from "./RouterGuide";
 import { CodeLabel, Identifiers, labelFor } from "./CodeLabel";
 import { useState } from "react";
 import type { AgentClient, DeviceDetail as DeviceDetailData, OnboardDevice } from "../types";
@@ -228,7 +229,7 @@ export default function DeviceDetail({
             </span>
             <span>{device.lastFailure.message}</span>
             <span className="hint">
-              {t("detail.nextStep")}: {device.lastFailure.nextStep}
+              {t("detail.nextStep")}: {routerNextStep(t, device.sshProfile, device.lastFailure.code, device.lastFailure.nextStep)}
             </span>
           </div>
         </div>

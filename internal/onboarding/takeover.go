@@ -32,6 +32,8 @@ const windowsProbeCommand = "powershell -NoProfile -NonInteractive -Command \"[C
 // lines and is the only command verification runs.
 const AndroidProbeCommand = executor.AndroidProbeCommand
 
+var errRouterKeyUnconfirmed = errors.New("onboarding: cannot confirm the OpenWrt restricted key")
+
 // probeCommandFor returns the fixed read-only probe of a device family.
 func probeCommandFor(device domain.OnboardDevice) string {
 	switch deviceOSFamily(device) {
@@ -468,6 +470,17 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 			m.audit(action, &device, domain.AuditDecisionDenied, domain.ResultError,
 				"the emergency stop engaged before the SSH probe dispatch")
 			return failVerify("connection", "", ErrEmergencyStopEngaged, false)
+		}
+		// Manual LuCI installation must preserve every restriction too.
+		// Do not promote a router using a key from an unexpected location.
+		if device.SSHProfile == domain.SSHProfileOpenWrt {
+			contents, readErr := conn.ReadOpenWrtKeys(dialCtx)
+			state := sshkey.InspectKey(contents, signer.PublicKey())
+			if readErr != nil || state.Total == 0 || state.Unrestricted != 0 {
+				m.audit(action, &device, domain.AuditDecisionBlocked, domain.ResultError,
+					"the restricted key could not be confirmed in the OpenWrt account file")
+				return failVerify("credentials", "Check the complete restricted key in the router SSH settings.", errRouterKeyUnconfirmed, true)
+			}
 		}
 		out, err = conn.Run(dialCtx, probeCommandFor(device), nil)
 		if err != nil {
@@ -1011,25 +1024,15 @@ func (m *Manager) tryRemoteCleanup(ctx context.Context, device domain.OnboardDev
 	}
 	defer conn.Close()
 
-	// A Windows OpenSSH target is read and rewritten with its own fixed
-	// PowerShell commands; the POSIX commands stay untouched for every
-	// other family. Both writes are compare-and-swap: the helper re-verifies
-	// the state that was read and the staged content digest before rename.
-	read := conn.ReadAuthorizedKeys
-	writeCAS := func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
-		return conn.WriteAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
-	}
-	if deviceOSFamily(device) == domain.OSFamilyWindows {
-		read = conn.ReadWindowsAuthorizedKeys
-		writeCAS = func(callCtx context.Context, present bool, oldSHA string, content []byte) error {
-			return conn.WriteWindowsAuthorizedKeysCAS(callCtx, present, oldSHA, content, len(content), sshclient.AuthorizedKeysSHA256(content))
-		}
-	}
+	read, writeCAS := keyFileOperations(conn, device)
 
 	content, err := read(dialCtx)
 	present := true
 	if err != nil {
 		if errors.Is(err, sshclient.ErrAuthorizedKeysNotFound) {
+			if device.Username == "root" && conn.IsDropbear() {
+				return "Dropbear accepted the device key but the expected key file is absent; confirm its location manually", false
+			}
 			// The account file does not exist, so the device key cannot be
 			// installed there either.
 			return "", true
@@ -1049,6 +1052,9 @@ func (m *Manager) tryRemoteCleanup(ctx context.Context, device domain.OnboardDev
 		return "the remote account file could not be processed", false
 	}
 	if removed == 0 {
+		if device.Username == "root" && conn.IsDropbear() {
+			return "Dropbear accepted the device key but the expected key entry was not found; check the router", false
+		}
 		return "", true
 	}
 	if err := writeCAS(dialCtx, present, oldSHA, updated); err != nil {

@@ -1,3 +1,4 @@
+import { routerNextStep } from "./RouterGuide";
 import { CodeLabel, labelFor } from "./CodeLabel";
 import { useEffect, useState } from "react";
 import type { VerifyResult, Wizard, WizardStep } from "../types";
@@ -116,6 +117,8 @@ export default function TakeoverWizard({
           : t("common.unknown"),
     authorization: labelFor(t, "authorization", wizard.authorizationState),
   };
+  const openWrt = wizard.sshProfile === "openwrt";
+  const [acknowledged, acknowledge] = useState(false);
   const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
   const [mode, setMode] = useState<"manual" | "password">("manual");
   const [password, setPassword] = useState<string>("");
@@ -129,7 +132,7 @@ export default function TakeoverWizard({
     }
   }, [passwordAvailable, mode]);
 
-  const localizedHint =
+  const localizedHint = openWrt ? t("router.setup") :
     wizard.osFamily === "macos"
       ? t("wiz.setupHint.macos")
       : wizard.osFamily === "windows"
@@ -147,12 +150,13 @@ export default function TakeoverWizard({
         : undefined;
 
   const submitPassword = async () => {
-    if (onInstallKey === undefined || password === "") {
+    if (onInstallKey === undefined || password === "" || (openWrt && !acknowledged)) {
       return;
     }
     const oneTimePassword = password;
     // Clear the password from React state immediately after submit.
     setPassword("");
+    acknowledge(false);
     setInstalling(true);
     setInstalled(false);
     setInstallError("");
@@ -183,6 +187,16 @@ export default function TakeoverWizard({
         </div>
       </div>
 
+      {openWrt && (
+        <div className="router-guide" data-selected="true">
+          <div className="router-guide-copy">
+            <strong className="mono">{info.ssh_reachable}</strong>
+            <p className="router-warning">{t("router.root")}</p>
+            <p>{t("router.password")}</p>
+            <code>/etc/dropbear/authorized_keys</code>
+          </div>
+        </div>
+      )}
       <ol className="steps">
         {steps.map((step, index) => (
           <li key={step.key}>
@@ -249,7 +263,7 @@ export default function TakeoverWizard({
             </span>
             <span>{wizard.failure.message}</span>
             <span className="hint">
-              {t("detail.nextStep")}: {wizard.failure.nextStep}
+              {t("detail.nextStep")}: {routerNextStep(t, wizard.sshProfile, wizard.failure.code, wizard.failure.nextStep)}
             </span>
           </div>
         </div>
@@ -276,7 +290,7 @@ export default function TakeoverWizard({
         <div className="wizard-block">
           <p className="block-title">{t("wiz.platform")}</p>
           <p className="hint">
-            {osFamilyLabel(t, wizard.osFamily)} · {protocolLabel(t, wizard.protocol)}
+            {openWrt ? "OpenWrt / iStoreOS · Dropbear" : osFamilyLabel(t, wizard.osFamily)} · {protocolLabel(t, wizard.protocol)}
           </p>
           {wizard.protocol === "adb-tcp" && <p className="chip plaintext">{t("dev.adb.plaintext")}</p>}
           {setupHint !== undefined && (
@@ -311,6 +325,7 @@ export default function TakeoverWizard({
                 aria-pressed={mode === "manual"}
                 onClick={() => {
                   setPassword("");
+                  acknowledge(false);
                   setMode("manual");
                 }}
               >
@@ -322,13 +337,13 @@ export default function TakeoverWizard({
                 aria-pressed={mode === "password"}
                 onClick={() => setMode("password")}
               >
-                {t("wiz.tab.password")}
+                {t(openWrt ? "router.usePassword" : "wiz.tab.password")}
               </button>
             </div>
           </div>
         )}
 
-        {mode === "manual" && (
+        {mode === "manual" && wizard.authorizedKeyLine && (
           <>
             <div className="wizard-block fold back">
               <p className="block-title">{t("wiz.authorized")}</p>
@@ -339,18 +354,20 @@ export default function TakeoverWizard({
             </div>
 
             <div className="wizard-block">
-              <p className="block-title">{t("wiz.install")}</p>
-              <div className="copy-row">
-                <pre className="code">{wizard.installCommand}</pre>
-                <CopyButton value={wizard.installCommand} />
-              </div>
+              <p className="block-title">{t(openWrt ? "wiz.setup" : "wiz.install")}</p>
+              {openWrt ? <p>{t("router.manual")}</p> : (
+                <div className="copy-row">
+                  <pre className="code">{wizard.installCommand}</pre>
+                  <CopyButton value={wizard.installCommand} />
+                </div>
+              )}
             </div>
           </>
         )}
 
         {mode === "password" && passwordAvailable && (
           <div className="wizard-block fold">
-            <p className="block-title">{t("wiz.password.title")}</p>
+            <p className="block-title">{t(openWrt ? "router.usePassword" : "wiz.password.title")}</p>
             <div className="notice warn">
               <span className="notice-dot" />
               <div className="notice-body">
@@ -358,16 +375,23 @@ export default function TakeoverWizard({
                 <span className="hint">{t("wiz.password.caution")}</span>
               </div>
             </div>
+            {openWrt && (
+              <label className="check router-ack">
+                <input type="checkbox" checked={acknowledged} disabled={busy || installing}
+                  onChange={(event) => acknowledge(event.target.checked)} />
+                <span>{t("router.confirm")}</span>
+              </label>
+            )}
             <div className="form-grid">
               <label className="field">
-                <span>{t("wiz.password.input")}</span>
+                <span>{openWrt ? "root · " : ""}{t("wiz.password.input")}</span>
                 <input
                   className="input"
                   type="password"
                   autoComplete="off"
                   spellCheck={false}
                   value={password}
-                  placeholder={t("wiz.password.placeholder")}
+                  placeholder={t(openWrt ? "wiz.password.input" : "wiz.password.placeholder")}
                   disabled={installing || !passwordAvailable || onInstallKey === undefined}
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -376,7 +400,7 @@ export default function TakeoverWizard({
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={busy || installing || password === "" || !passwordAvailable || onInstallKey === undefined}
+                disabled={busy || installing || password === "" || !passwordAvailable || onInstallKey === undefined || (openWrt && !acknowledged)}
                 onClick={() => void submitPassword()}
               >
                 {installing ? t("wiz.password.busy") : t("wiz.password.submit")}
@@ -395,6 +419,7 @@ export default function TakeoverWizard({
                 <span className="notice-dot" />
                 <div className="notice-body">
                   <span>{installError}</span>
+                  {openWrt && <span>{t("router.check")}</span>}
                 </div>
               </div>
             )}
@@ -404,7 +429,7 @@ export default function TakeoverWizard({
         <div className="wizard-block">
           <p className="block-title">{t("wiz.steps")}</p>
           <ul className="check-list">
-            {(wizard.verifySteps ?? []).map((step) => (
+            {(openWrt ? [t("wiz.probeHint"), t("router.manual"), t("router.check")] : wizard.verifySteps ?? []).map((step) => (
               <li className="check-item" key={step}>
                 <span className="fact-mark">→</span>
                 <span>{step}</span>
@@ -415,13 +440,15 @@ export default function TakeoverWizard({
 
         <div className="wizard-block">
           <p className="block-title">{t("wiz.removal")}</p>
-          <div className="copy-row">
-            <pre className="code">{wizard.removalCommand}</pre>
-            <CopyButton value={wizard.removalCommand} />
-          </div>
-          <p className="hint">
-            {t("wiz.marker")}: {wizard.removalMarkerHint}
-          </p>
+          {openWrt ? <p>{t("router.remove")}</p> : wizard.removalCommand && (
+            <div className="copy-row">
+              <pre className="code">{wizard.removalCommand}</pre>
+              <CopyButton value={wizard.removalCommand} />
+            </div>
+          )}
+          {wizard.keyComment && <p className="hint">
+            {t("wiz.marker")}: {openWrt ? wizard.keyComment : wizard.removalMarkerHint}
+          </p>}
         </div>
       </div>
     </article>

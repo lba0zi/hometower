@@ -424,12 +424,13 @@ func (m *Manager) AuditEvents(limit int) ([]domain.AuditEvent, error) {
 
 // AddRequest describes a manually registered device.
 type AddRequest struct {
-	Alias    string
-	Group    string
-	Address  string
-	Port     int
-	Username string
-	Source   string
+	Alias      string
+	Group      string
+	Address    string
+	Port       int
+	Username   string
+	SSHProfile string
+	Source     string
 	// OSFamily is the operating system family of the device. An empty value
 	// means linux, which is what every device registered before the family
 	// existed was.
@@ -512,6 +513,9 @@ func (m *Manager) buildDevice(req AddRequest) (domain.OnboardDevice, error) {
 		return domain.OnboardDevice{}, err
 	}
 	username := strings.TrimSpace(req.Username)
+	if !domain.ValidSSHProfile(req.SSHProfile, family, transport, username) {
+		return domain.OnboardDevice{}, fmt.Errorf("%w: OpenWrt Dropbear requires Linux, SSH and the root account", ErrInvalidInput)
+	}
 	port := req.Port
 	if isADBProtocol(transport) {
 		// ADB has no SSH account: the username is optional and defaults to
@@ -552,6 +556,7 @@ func (m *Manager) buildDevice(req AddRequest) (domain.OnboardDevice, error) {
 		Address:      address,
 		Port:         port,
 		Username:     username,
+		SSHProfile:   req.SSHProfile,
 		OSFamily:     family,
 		Protocol:     transport,
 		Adoption:     domain.AdoptionPendingVerify,
@@ -670,6 +675,7 @@ func (m *Manager) MarkUnsupported(id, reason string) (domain.OnboardDevice, erro
 // Wizard is the takeover guide and resumable step state shown to the
 // operator. It never contains private key material.
 type Wizard struct {
+	SSHProfile         string   `json:"sshProfile,omitempty"`
 	DeviceID           string   `json:"deviceId"`
 	Code               string   `json:"code"`
 	Alias              string   `json:"alias"`
@@ -817,7 +823,14 @@ func wizardFor(device domain.OnboardDevice) (Wizard, error) {
 		install = fmt.Sprintf(windowsInstallTemplate, quoted)
 		removal = fmt.Sprintf(windowsRemovalTemplate, quoted)
 	}
+	if device.SSHProfile == domain.SSHProfileOpenWrt {
+		// LuCI manages this file. Never offer shell snippets intended for
+		// OpenSSH or ask the operator to overwrite the whole key list.
+		install, removal = "", ""
+		setupHint = "Use LuCI → System → Administration → SSH Keys. Add the complete restricted line to /etc/dropbear/authorized_keys. To remove it, delete only that line."
+	}
 	return Wizard{
+		SSHProfile:         device.SSHProfile,
 		DeviceID:           device.ID,
 		Code:               device.Code,
 		Alias:              device.Alias,

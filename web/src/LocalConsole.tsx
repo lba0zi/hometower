@@ -1,3 +1,4 @@
+import { RouterGuide, routerHint } from "./components/RouterGuide";
 import { Fleet } from "./components/Fleet";
 import { Navigation, Overview, Surface, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -167,6 +168,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [username, setUsername] = useState<string>("");
   const [osFamily, setOsFamily] = useState<OSFamily>("linux");
   const [protocol, setProtocol] = useState<DeviceProtocol>("ssh");
+  const [openWrt, setOpenWrt] = useState(false);
+  const account = openWrt ? "root" : username.trim();
   const isAndroid = osFamily === "android";
   const numericPort = Number(port);
   const portValid = Number.isInteger(numericPort) && numericPort >= 1 && numericPort <= 65535;
@@ -178,10 +181,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       ? protocol === "adb-tls"
         ? !portValid
         : port.trim() !== "" && !portValid
-      : username.trim() === "" || (port.trim() !== "" && !portValid));
+      : account === "" || (port.trim() !== "" && !portValid));
 
   const selectOS = (value: OSFamily) => {
     setOsFamily(value);
+    setOpenWrt(false);
     if (value === "android") {
       setProtocol("adb-tls");
       if (port === "22" || port === "") {
@@ -744,6 +748,13 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     <p className="card-sub">{t("reg.sub")}</p>
                   </div>
                 </div>
+                {osFamily === "linux" && (
+                  <RouterGuide hint={routerHint([alias, address])} active={openWrt} disabled={busy}
+                    onChange={(selected) => {
+                      setOpenWrt(selected);
+                      if (selected && !port.trim()) setPort("22");
+                    }} />
+                )}
                 <div className="form-grid">
                   <label className="field">
                     <span>{t("reg.alias")}</span>
@@ -770,8 +781,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   </label>
                   {!isAndroid && (
                     <label className="field">
-                      <span>{t("reg.user")}</span>
-                      <input className="input" value={username} onChange={(event) => setUsername(event.target.value)} />
+                      <span>{openWrt ? t("disc.user") : t("reg.user")}</span>
+                      <input className="input" readOnly={openWrt} value={openWrt ? account : username} onChange={(event) => setUsername(event.target.value)} />
                     </label>
                   )}
                   <label className="field">
@@ -813,7 +824,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                             ? 5555
                             : Number(port)
                           : Number(port) || 22;
-                        const nextUsername = isAndroid ? "adb" : username.trim();
+                        const nextUsername = isAndroid ? "adb" : account;
                         await act(async () => {
                           await addLocalDevice(
                             alias.trim(),
@@ -823,6 +834,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                             osFamily,
                             nextProtocol,
                             group.trim(),
+                            openWrt ? "openwrt" : undefined,
                           );
                         });
                         setQuery("");
@@ -831,6 +843,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                         setGroup("");
                         setAddress("");
                         setUsername("");
+                        setOpenWrt(false);
                       })
                     }
                   >
@@ -866,9 +879,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     await markLeadUnsupported(id, reason);
                   })
                 }
-                onAdopt={(id, user, alias) =>
+                onAdopt={(id, user, alias, profile, sshPort) =>
                   act(async () => {
-                    await adoptLead(id, user, alias);
+                    await adoptLead(id, user, alias, profile, sshPort);
                     setQuery("");
                     navigate("devices");
                   })

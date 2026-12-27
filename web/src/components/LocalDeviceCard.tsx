@@ -129,7 +129,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         </span>
         <span className={adoptionTone(device.adoption)}>{labelFor(t, "adoption", device.adoption)}</span>
         <span className={device.protocol === "adb-tcp" ? "chip warn os" : "chip os"}>
-          {osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
+          {device.sshProfile === "openwrt" ? "OpenWrt · Dropbear" : osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
         </span>
         {device.protocol === "adb-tcp" && <span className="chip plaintext">{t("dev.adb.plaintext")}</span>}
         {(device.group ?? "") !== "" && (

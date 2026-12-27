@@ -803,3 +803,39 @@ func TestDiscoveryStartsPausedAndLeadsStayUnverified(t *testing.T) {
 		t.Fatalf("an adopted lead must start in pending_verify: %v", adopted)
 	}
 }
+
+func TestRouterOwnerAPIAndReopen(t *testing.T) {
+	dir := t.TempDir()
+	ring := keyring.NewMemory()
+	c := startLocalConsole(t, dir, ring, discovery.NewStatic())
+	defer func() { c.stop() }()
+	server, err := testssh.New(testssh.Options{OpenWrt: true, Username: "root", Password: "local-fixture-only", AuthorizedKeysPath: filepath.Join(t.TempDir(), "authorized_keys")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	host, port := server.Host()
+	req := map[string]any{"address": host, "port": port, "alias": "OpenWrt", "username": "root", "sshProfile": "openwrt"}
+	device := deviceOf(t, c.mustPost("/api/local/devices", req, http.StatusCreated))
+	base := "/api/local/devices/" + stringOf(t, device, "id")
+	if device["sshProfile"] != "openwrt" || server.ExecCount() != 0 {
+		t.Fatal("registration must be local")
+	}
+	probe := c.mustPost(base+"/probe", map[string]any{}, http.StatusOK)["probe"].(map[string]any)
+	w := c.mustPost(base+"/confirm", map[string]any{"algorithm": probe["algorithm"], "fingerprint": probe["fingerprint"]}, http.StatusOK)["wizard"].(map[string]any)
+	if w["sshProfile"] != "openwrt" || w["installCommand"] != "" {
+		t.Fatal("bad profile in guide")
+	}
+	c.mustPost(base+"/install-key", map[string]any{"password": "local-fixture-only"}, http.StatusOK)
+	c.stop()
+	c = startLocalConsole(t, dir, ring, discovery.NewStatic())
+	c.mustPost(base+"/reconnect", map[string]any{}, http.StatusOK)
+	result := c.mustPost(base+"/revoke", map[string]any{}, http.StatusOK)["result"].(map[string]any)
+	if result["cleaned"] != true || server.AtomicWrites() != 2 {
+		t.Fatal("cleanup did not use persisted OpenWrt choice")
+	}
+	audit, err := json.Marshal(c.mustGet("/api/local/audit", http.StatusOK))
+	if err != nil || bytes.Contains(audit, []byte("local-fixture-only")) || bytes.Contains(audit, []byte("/etc/dropbear")) {
+		t.Fatal("unexpected audit content")
+	}
+}

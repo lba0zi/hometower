@@ -401,3 +401,22 @@ func TestTargetOSFamilyDefaultsToLinux(t *testing.T) {
 		t.Fatalf("a stated target family must be kept, got %q", got)
 	}
 }
+
+func TestOpenWrtServiceReadOnly(t *testing.T) {
+	if _, err := openWrtServiceCommand("outside/name"); err == nil {
+		t.Fatal("accepted a path")
+	}
+	cmd, err := openWrtServiceCommand("dnsmasq")
+	if err != nil || !strings.Contains(cmd, `ubus call service list '{"name":"dnsmasq"}'`) || strings.Contains(cmd, "systemctl") || strings.Contains(cmd, "/etc/init.d/") {
+		t.Fatal(cmd, err)
+	}
+	for data, state := range map[string]string{"1\ntrue\nfalse\n": "active", "1\nfalse\n": "inactive", "1\n": "unknown"} {
+		s, err := parseOpenWrtService([]byte(data), "dnsmasq")
+		if err != nil || !s.Enabled || s.State != state {
+			t.Fatal("invalid service", s, err)
+		}
+	}
+	if _, err := parseOpenWrtService([]byte("0\nraw data"), "dnsmasq"); !errors.Is(err, ErrUnparsableOutput) {
+		t.Fatal("unrecognized output accepted")
+	}
+}

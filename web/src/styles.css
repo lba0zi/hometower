@@ -2065,3 +2065,44 @@ section.fold {
 .state i {
   border-radius: 0;
 }
+
+/* Firmware hints stay separate from the operator's selected SSH layout. */
+.router-guide {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  margin-block: 4px 12px;
+  transition: border-color 180ms ease-out;
+}
+.router-guide[data-selected="true"] {
+  border-inline-start: 3px solid var(--brand);
+}
+.router-guide-copy {
+  flex: 1 1 18rem;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.router-guide-copy strong,
+.router-guide-copy code {
+  color: var(--brand);
+}
+.router-guide-copy p,
+.router-ack {
+  margin-block: 6px;
+}
+.router-guide-copy .router-warning {
+  color: var(--warn);
+}
+.router-port {
+  flex: 1 1 6rem;
+}
+.router-guide .btn, .router-help {
+  white-space: normal;
+  max-inline-size: 100%;
+  height: auto;
+}
