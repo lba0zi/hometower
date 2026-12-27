@@ -251,6 +251,8 @@ export const ko: Record<MessageKey, string> = {
   "dev.unknownReach": "알 수 없음",
   "dev.adoption.pending_verify": "검증 대기",
   "dev.adoption.pairable": "페어링 가능",
+  "dev.notManaged": "미등록",
+  "dev.awaitingConnection": "연결 확인 대기",
   "dev.adoption.managed": "관리 중",
   "dev.adoption.revoked": "회수됨",
   "dev.adoption.unsupported": "지원 안 함",

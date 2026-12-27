@@ -251,6 +251,8 @@ export const ru: Record<MessageKey, string> = {
   "dev.unknownReach": "неизвестно",
   "dev.adoption.pending_verify": "ждёт проверки",
   "dev.adoption.pairable": "можно связать",
+  "dev.notManaged": "Не подключено",
+  "dev.awaitingConnection": "Проверьте связь",
   "dev.adoption.managed": "Под управлением",
   "dev.adoption.revoked": "отозвано",
   "dev.adoption.unsupported": "не поддерживается",

@@ -1,4 +1,5 @@
-import { CodeLabel, labelFor } from "./CodeLabel";
+import { DeviceStatus, deviceStatus } from "./DeviceStatus";
+import { CodeLabel } from "./CodeLabel";
 import { useState } from "react";
 import type { OnboardDevice, ProbeResult } from "../types";
 import { deviceSourceLabel, osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
@@ -26,18 +27,6 @@ interface LocalDeviceCardProps {
   probe: ProbeResult | null;
   verifyNote: { online: boolean; message?: string } | null;
   actions: DeviceActions;
-}
-
-function adoptionTone(adoption: OnboardDevice["adoption"]): string {
-  switch (adoption) {
-    case "managed":
-      return "chip ok";
-    case "pairable":
-    case "pending_verify":
-      return "chip warn";
-    default:
-      return "chip stop";
-  }
 }
 
 export default function LocalDeviceCard({ device, busy, probe, verifyNote, actions }: LocalDeviceCardProps) {
@@ -111,23 +100,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
       </div>
 
       <div className="chip-row">
-        <span className="chip">
-          <span
-            className={
-              device.reachability === "online"
-                ? "pulse"
-                : device.reachability === "offline"
-                  ? "pulse stop"
-                  : "pulse idle"
-            }
-          />
-          {device.reachability === "online"
-            ? t("dev.online")
-            : device.reachability === "offline"
-              ? t("dev.offline")
-              : t("dev.unknownReach")}
-        </span>
-        <span className={adoptionTone(device.adoption)}>{labelFor(t, "adoption", device.adoption)}</span>
+        <DeviceStatus status={deviceStatus(t, device)} />
         <span className={device.protocol === "adb-tcp" ? "chip warn os" : "chip os"}>
           {device.sshProfile === "openwrt" ? "OpenWrt · Dropbear" : osFamilyLabel(t, device.osFamily)} · {protocolLabel(t, device.protocol)}
         </span>
@@ -137,7 +110,6 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
             {t("disc.group")}: {device.group}
           </span>
         )}
-        {device.paused === true && <span className="chip warn">{t("detail.paused")}</span>}
       </div>
 
       {device.sshProfile === "openwrt" && active && !device.hostKeyFingerprint && (

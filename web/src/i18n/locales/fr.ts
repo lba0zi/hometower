@@ -251,6 +251,8 @@ export const fr: Record<MessageKey, string> = {
   "dev.unknownReach": "inconnu",
   "dev.adoption.pending_verify": "à vérifier",
   "dev.adoption.pairable": "appairable",
+  "dev.notManaged": "Non géré",
+  "dev.awaitingConnection": "Connexion à vérifier",
   "dev.adoption.managed": "Géré",
   "dev.adoption.revoked": "révoqué",
   "dev.adoption.unsupported": "non pris en charge",

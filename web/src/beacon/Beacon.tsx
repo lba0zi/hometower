@@ -1,3 +1,4 @@
+import { DeviceStatus, deviceStatus, isConnected, needsSetup } from "../components/DeviceStatus";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
@@ -72,6 +73,8 @@ export function Beacon<D extends Unit>({
   const count = devices.length,
     index = devices.indexOf(current),
     start = Math.floor(index / 6) * 6;
+  const managed = devices.filter((d) => d.adoption === "managed").length;
+  const pending = devices.filter(needsSetup).length;
   const group = devices.slice(start, start + 6);
   const bearing = slot(index - start, group.length);
   const reduced = () =>
@@ -254,9 +257,10 @@ export function Beacon<D extends Unit>({
           </div>
           <h2>{t(pure ? "beacon.points" : "beacon.title")}</h2>
           <div className="b-numbers">
-            <b>{String(count).padStart(2, "0")}</b> {t("stat.policy.devices")} <i />{" "}
-            <b>{String(devices.filter((d) => d.reachability === "online").length).padStart(2, "0")}</b>{" "}
-            {t("dev.online")}
+            <span><b>{String(count).padStart(2, "0")}</b> {t("stat.policy.devices")}</span>
+            <span className="b-managed"><b>{managed}</b> {t("dev.adoption.managed")}</span>
+            {pending > 0 && <span className="b-pending"><b>{pending}</b> {t("dev.notManaged")}</span>}
+            <span className="b-online"><b>{devices.filter(isConnected).length}</b> {t("dev.online")}</span>
           </div>
         </div>
         <div className="b-tools">
@@ -350,6 +354,7 @@ export function Beacon<D extends Unit>({
         />
         <div className="b-points">
           {group.map((d, i) => {
+            const status = deviceStatus(t, d);
             const alpha = slot(i, group.length);
             const [x, y] = position(alpha, 1000, 1000),
               mobile = position(alpha, 500, 500);
@@ -371,26 +376,16 @@ export function Beacon<D extends Unit>({
                   alpha === 90 || alpha === 270 ? "middle" : alpha === 315 || alpha === 45 ? "upper" : "lower"
                 }
                 data-side={x < 500 ? "west" : "east"}
-                data-status={d.reachability}
+                data-link={status.state}
                 aria-pressed={d.id === current.id}
-                title={name(d)}
+                title={[name(d), d.code, status.text].join(" · ")}
+                aria-label={[name(d), d.code, status.text].join(" · ")}
                 onClick={() => select(d.id)}
               >
                 <i />
-                <span>
+                <span className="b-marker-label">
                   <strong>{label(d)}</strong>
-                  <small>
-                    {d.code} ·{" "}
-                    {t(
-                      "paused" in d && d.paused
-                        ? "detail.paused"
-                        : d.reachability === "online"
-                          ? "dev.online"
-                          : d.reachability === "offline"
-                            ? "dev.offline"
-                            : "dev.unknownReach",
-                    )}
-                  </small>
+                  <DeviceStatus status={status} />
                 </span>
               </button>
             );
@@ -424,6 +419,7 @@ export function Beacon<D extends Unit>({
             const out = Math.abs(pos) > 2;
             if (!grid && out) return null;
             const focused = d.id === current.id;
+            const status = deviceStatus(t, d);
             return (
               <button
                 type="button"
@@ -431,8 +427,8 @@ export function Beacon<D extends Unit>({
                 className="b-card"
                 data-slot={d.id}
                 data-pos={out ? "out" : pos}
-                data-status={d.reachability}
-                aria-label={name(d) + (focused && !grid ? " · " + t("beacon.open") : "")}
+                data-link={status.state}
+                aria-label={name(d) + " · " + status.text + (focused && !grid ? " · " + t("beacon.open") : "")}
                 aria-pressed={focused}
                 disabled={busy && !options.scanning}
                 tabIndex={focused || grid ? 0 : -1}
@@ -449,22 +445,11 @@ export function Beacon<D extends Unit>({
                   else if (!busy) inspect();
                 }}
               >
-                <Hardware kind={kind(d)} online={d.reachability === "online"} />
+                <Hardware kind={kind(d)} online={status.state === "online"} />
                 <span className="b-info">
-                  <small>
-                    <i />
-                    {t(
-                      "paused" in d && d.paused
-                        ? "detail.paused"
-                        : d.reachability === "online"
-                          ? "dev.online"
-                          : d.reachability === "offline"
-                            ? "dev.offline"
-                            : "dev.unknownReach",
-                    )}
-                  </small>
+                  <DeviceStatus status={status} />
                   <b>{label(d)}</b>
-                  <span>{d.address}</span>
+                  <span className="b-address">{d.address}</span>
                 </span>
                 <span className="b-serial" aria-hidden="true">
                   {String(i + 1).padStart(2, "0")}

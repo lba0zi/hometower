@@ -252,6 +252,8 @@ export const en = {
   "dev.unknownReach": "unknown",
   "dev.adoption.pending_verify": "pending verify",
   "dev.adoption.pairable": "pairable",
+  "dev.notManaged": "Not managed",
+  "dev.awaitingConnection": "Verify connection",
   "dev.adoption.managed": "Managed",
   "dev.adoption.revoked": "revoked",
   "dev.adoption.unsupported": "unsupported",

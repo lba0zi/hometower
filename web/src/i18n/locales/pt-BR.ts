@@ -251,6 +251,8 @@ export const ptBR: Record<MessageKey, string> = {
   "dev.unknownReach": "desconhecido",
   "dev.adoption.pending_verify": "aguardando verificação",
   "dev.adoption.pairable": "emparelhável",
+  "dev.notManaged": "Não gerenciado",
+  "dev.awaitingConnection": "Verificar conexão",
   "dev.adoption.managed": "Gerenciado",
   "dev.adoption.revoked": "revogado",
   "dev.adoption.unsupported": "não suportado",

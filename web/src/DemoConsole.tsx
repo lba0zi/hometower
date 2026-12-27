@@ -1,3 +1,4 @@
+import { isConnected } from "./components/DeviceStatus";
 import { Fleet } from "./components/Fleet";
 import { Navigation, Overview, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -290,7 +291,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                   }}
                   {...navigation}
                   total={devices.length}
-                  online={devices.filter((d) => d.reachability === "online").length}
+                  online={devices.filter(isConnected).length}
                 >
                   <Topology
                     clients={topoClients}

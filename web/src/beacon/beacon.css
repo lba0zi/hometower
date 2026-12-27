@@ -33,11 +33,9 @@
 .b-numbers,
 .b-instruction,
 .b-dial,
-.b-info > span,
-.b-info small,
+.b-info > .b-address,
 .b-pager,
-.b-serial,
-.b-marker small {
+.b-serial {
   font: 12px/1.45 var(--font-mono);
 }
 .b-index {
@@ -66,15 +64,19 @@
   font-weight: 600;
   color: var(--ink);
 }
-.b-numbers b:last-child {
-  color: var(--brand);
+.b-numbers > span {
+  white-space: nowrap;
 }
-.b-numbers i {
-  display: block;
-  background: var(--line-strong);
-  height: 0.8em;
-  width: 1px;
-  margin: 0 4px;
+.b-numbers > span + span {
+  padding-left: 9px;
+  border-left: 1px solid var(--line-strong);
+}
+.b-numbers .b-managed b,
+.b-numbers .b-online b {
+  color: var(--ok);
+}
+.b-numbers .b-pending b {
+  color: var(--warn);
 }
 .b-tools {
   pointer-events: auto;
@@ -215,17 +217,16 @@
   height: 10px;
   border: 1px solid currentColor;
   transform: rotate(45deg);
-  color: var(--ink-3);
+  color: var(--link-color);
+}
+.b-marker[data-link="online"] i {
+  background: currentColor;
+  box-shadow: 0 0 9px color-mix(in srgb, currentColor 44%, transparent);
 }
 .b-marker:is([aria-pressed="true"], :hover) {
-  color: var(--brand);
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--brand) 6%, transparent);
-}
-.b-marker[aria-pressed="true"] i {
-  color: var(--brand);
-  background: currentColor;
-  box-shadow: 0 0 9px color-mix(in srgb, var(--brand) 44%, transparent);
+  color: var(--ink);
+  border-color: var(--link-color);
+  background: color-mix(in srgb, var(--link-color) 7%, var(--paper));
 }
 .b-marker:after {
   content: "";
@@ -245,40 +246,52 @@
 .b-marker[aria-pressed="true"]:after {
   height: 8px;
   background:
-    linear-gradient(var(--brand), var(--brand)) left center / 100% 2px,
-    linear-gradient(var(--ok), var(--ok)) left top / 65% 1px,
+    linear-gradient(var(--link-color), var(--link-color)) left center / 100% 2px,
+    linear-gradient(var(--link-color), var(--link-color)) left top / 65% 1px,
     linear-gradient(var(--line-strong), var(--line-strong)) left bottom / 42% 1px;
   background-repeat: no-repeat;
 }
 .b-marker[data-side="east"][aria-pressed="true"]:after {
   transform: scaleX(-1);
 }
-.b-marker span {
-  max-width: 100%;
+.b-marker-label {
   display: grid;
   gap: 5px;
+  width: 100%;
+}
+.b-marker[data-side="east"] .device-status {
+  justify-content: end;
 }
 .b-marker strong,
-.b-marker small,
 .b-info b,
-.b-info > span {
+.b-address {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.b-marker .device-status {
+  /* Let a long hint wrap out of view as a whole. The selected device
+     readout below always shows the full next step. */
+  font-family: inherit;
+  font-size: clamp(11px, 0.9vw, 14px);
+  gap: 6px;
+  flex-wrap: wrap;
+  max-height: calc(1.35em + 4px);
+  overflow: hidden;
+}
+.b-marker .link-detail {
+  flex: none;
+}
+.b-marker .link-tag {
+  flex: none;
+  max-width: 100%;
+  padding: 1px 5px;
+  gap: 3px;
 }
 .b-marker strong {
   font-size: clamp(14px, 1.18vw, 21px);
   font-weight: 650;
   line-height: 1.22;
-}
-.b-marker small {
-  color: var(--ink-3);
-  font-size: clamp(10px, 0.8vw, 14px);
-  letter-spacing: 0.055em;
-  text-transform: uppercase;
-}
-.b-marker[data-status="online"] small {
-  color: var(--ok);
 }
 .b-dial {
   user-select: none;
@@ -368,35 +381,24 @@
 .b-info {
   display: grid;
   gap: 1px;
-  margin-right: auto;
+  flex: 1;
 }
 .b-info b {
   font-size: clamp(17px, 1.45vw, 24px);
   line-height: 1.35;
   letter-spacing: -0.02em;
 }
-.b-info small,
-.b-info > span {
+.b-address {
   color: var(--ink-3);
   font-size: 13px;
 }
-.b-info small {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-.b-info small i {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  background: currentColor;
-}
-.b-card[data-status="online"] small {
-  color: var(--ok);
+.b-info .device-status {
+  flex-wrap: wrap;
+  font-family: inherit;
+  margin-bottom: 3px;
 }
 .b-card:hover .b-info b {
-  color: var(--brand);
+  text-decoration: underline;
 }
 .b-serial {
   order: -1;
@@ -410,6 +412,8 @@
   padding-right: 0.7em;
 }
 .b-enter {
+  flex: none;
+  white-space: nowrap;
   color: var(--brand);
   font-size: 16px;
   display: flex;
@@ -468,8 +472,11 @@
 }
 .beacon[data-grid="true"] .b-card[aria-pressed="true"],
 .beacon[data-grid="true"] .b-card:hover {
-  border-color: var(--brand);
+  border-color: var(--link-color);
   background: var(--well);
+}
+.beacon[data-grid="true"] .b-info {
+  padding-right: 17px;
 }
 .beacon[data-grid="true"] .hardware {
   width: 74px;
@@ -550,11 +557,15 @@
   }
 }
 @media (max-width: 980px), (max-height: 710px) {
+  .b-numbers .b-online,
   .b-tools button span {
     display: none;
   }
   .b-index {
     display: none;
+  }
+  .b-numbers {
+    font-size: 11px;
   }
 }
 @media (max-width: 760px) {
@@ -575,6 +586,16 @@
   .b-heading h2 {
     font-size: 18px;
     text-wrap: balance;
+  }
+  .b-numbers > span + span {
+    padding-left: 5px;
+  }
+  .b-numbers > span:first-child {
+    display: none;
+  }
+  .b-numbers > .b-managed {
+    padding: 0;
+    border: none;
   }
   .b-numbers {
     gap: 4px;
@@ -601,15 +622,24 @@
     min-height: 40px;
     padding: 3px 6px;
   }
-  .b-marker span {
+  .b-marker-label {
     gap: 1px;
   }
   .b-marker strong {
     font-size: 13px;
   }
-  .b-marker small {
-    line-height: 1.25;
-    letter-spacing: 0;
+  .b-marker .device-status {
+    font-size: 11px;
+    line-height: 1.2;
+    max-height: calc(1.2em + 4px);
+  }
+  .b-marker .link-tag {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  .b-marker .link-tag svg {
+    width: 12px;
+    height: 12px;
   }
   .b-dial,
   .b-graticule,
@@ -634,8 +664,8 @@
     padding: 0 5px 3px;
     min-width: 34px;
   }
-  .b-info small,
-  .b-info > span {
+  .b-info .device-status,
+  .b-address {
     font-size: 11px;
   }
   .b-enter {
@@ -670,9 +700,7 @@
   .b-numbers {
     font-size: 10px;
   }
-  .b-numbers i {
-    margin: 0;
-  }
+
   .b-pager,
   .b-card {
     gap: 5px;
@@ -682,9 +710,23 @@
   }
 }
 
+@media (min-width: 761px) and (max-width: 1050px) {
+  .b-marker {
+    width: 18cqw;
+  }
+}
+@media (max-width: 365px), (min-width: 761px) and (max-width: 940px) {
+  .b-marker i {
+    display: none;
+  }
+  .b-marker .link-tag {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
 @media (max-width: 760px) and (max-height: 650px) {
   .beacon {
-    --bank: 73px;
+    --bank: 88px;
     --view: max(425px, calc(100dvh - var(--hnav) - var(--foot)));
   }
   .b-heading h2 {
@@ -701,10 +743,23 @@
   }
   .b-marker {
     min-height: 34px;
+    padding-block: 1px;
+  }
+  .b-marker strong {
+    font-size: 12px;
+  }
+  .b-card {
     padding-block: 3px;
   }
-  .b-marker small {
-    display: none;
+  .b-info .device-status {
+    row-gap: 1px;
+    margin-bottom: 0;
+  }
+  .b-marker-label {
+    gap: 0;
+  }
+  .b-marker .device-status {
+    font-size: 10px;
   }
   .b-transmission {
     width: min(80cqw, 54cqh);

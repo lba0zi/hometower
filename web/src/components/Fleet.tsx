@@ -2,7 +2,7 @@ import { Beacon, type BeaconOptions } from "../beacon/Beacon";
 import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
-import { labelFor } from "./CodeLabel";
+import { connectionState, DeviceStatus, deviceStatus, isConnected } from "./DeviceStatus";
 import { StationID } from "./BrandMark";
 import { Hardware } from "./Hardware";
 
@@ -110,11 +110,13 @@ export function Fleet<D extends Device | OnboardDevice>({
         {!devices.length && <p className="empty">{empty}</p>}
         {devices.map((device, index) => {
           const local = "alias" in device;
+          const status = deviceStatus(t, device);
           return (
             <button
               type="button"
               key={device.id}
               className="unit"
+              data-link={status.state}
               aria-pressed={device.id === current?.id}
               disabled={busy}
               onClick={(e) => {
@@ -130,7 +132,7 @@ export function Fleet<D extends Device | OnboardDevice>({
                 });
               }}
             >
-              <Hardware kind={kind(device)} online={device.reachability === "online"} />
+              <Hardware kind={kind(device)} online={status.state === "online"} />
               <span>
                 <b>
                   {pins.includes(device.id) && <span className="star">★ </span>}
@@ -141,17 +143,7 @@ export function Fleet<D extends Device | OnboardDevice>({
                   {local && device.group ? "  ·  " + device.group : ""}
                 </small>
               </span>
-              <span className="state">
-                <span className={device.reachability}>
-                  <i />
-                  {device.reachability === "online"
-                    ? t("dev.online")
-                    : device.reachability === "offline"
-                      ? t("dev.offline")
-                      : t("dev.unknownReach")}
-                </span>
-                <small>{local && device.paused ? t("detail.paused") : labelFor(t, "adoption", device.adoption)}</small>
-              </span>
+              <DeviceStatus status={status} />
               <span aria-hidden="true">›</span>
             </button>
           );
@@ -174,7 +166,7 @@ export function Fleet<D extends Device | OnboardDevice>({
             ← {t("dev.title")}
           </button>
           <div key={current.id} className={back ? "sheet back" : "sheet"} data-working={working === current.id}>
-            <div className="plate">
+            <div className="plate" data-link={connectionState(current)}>
               <div className="plate-head">
                 <span className="mono">{current.code}</span>
                 <button
@@ -190,7 +182,7 @@ export function Fleet<D extends Device | OnboardDevice>({
                   {pins.includes(current.id) ? "★" : "☆"}
                 </button>
               </div>
-              <Hardware kind={kind(current)} online={current.reachability === "online"} />
+              <Hardware kind={kind(current)} online={isConnected(current)} />
             </div>
             {render(current)}
           </div>

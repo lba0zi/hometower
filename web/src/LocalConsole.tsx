@@ -1,3 +1,4 @@
+import { isConnected } from "./components/DeviceStatus";
 import { RouterGuide, routerHint } from "./components/RouterGuide";
 import { Fleet } from "./components/Fleet";
 import { Navigation, Overview, Surface, type Tab } from "./components/Workspace";
@@ -923,7 +924,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   }}
                   {...navigation}
                   total={devices.length}
-                  online={devices.filter((d) => d.reachability === "online").length}
+                  online={devices.filter(isConnected).length}
                 >
                   <Topology
                     clients={topoClients}

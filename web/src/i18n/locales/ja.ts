@@ -251,6 +251,8 @@ export const ja: Record<MessageKey, string> = {
   "dev.unknownReach": "不明",
   "dev.adoption.pending_verify": "検証待ち",
   "dev.adoption.pairable": "ペアリング可能",
+  "dev.notManaged": "未登録",
+  "dev.awaitingConnection": "接続確認待ち",
   "dev.adoption.managed": "管理中",
   "dev.adoption.revoked": "失効済み",
   "dev.adoption.unsupported": "非対応",

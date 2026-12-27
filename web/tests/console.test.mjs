@@ -1164,3 +1164,55 @@ test("SSH password errors explain what happened in the router wizard and immedia
     assert.equal(sshActionError(tr, new ApiError("placeholder", { code }), "fallback"), tr("code." + code));
   }
 });
+
+test("home, device list and inspection distinguish setup from a successful network probe", async () => {
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const { default: Card } = await vite.ssrLoadModule("/src/components/LocalDeviceCard.tsx");
+  const { LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  await ensureCatalog("zh-CN");
+  const cases = [
+    ["pending_verify", "unknown", false, "pending", "未接入", "待核对指纹"],
+    ["pairable", "online", false, "pending", "未接入", "待验证连接"],
+    ["managed", "online", false, "online", "已接入", "在线"],
+    ["managed", "offline", false, "offline", "已接入", "离线"],
+    ["managed", "unknown", false, "unknown", "已接入", "未知"],
+    ["managed", "online", true, "paused", "已接入", "访问已暂停"],
+    ["revoked", "online", false, "revoked", "已撤销", ""],
+    ["unsupported", "online", false, "unsupported", "暂不支持", ""],
+  ];
+  const devices = cases.map(([adoption, reachability, paused], i) => ({
+    id: String(i), alias: "Gateway " + i, code: "HT-" + i, address: "router.example",
+    username: "operator", port: 22, protocol: "ssh", osFamily: "linux", adoption, reachability, paused,
+  }));
+  const props = {
+    devices, query: "", search: assert.fail, choose: assert.fail, pin: assert.fail,
+    pins: [], kind: () => "router", busy: false,
+    render: device => createElement(Card, { device, actions: {}, busy: false, probe: null, verifyNote: null }),
+  };
+  const draw = overrides => JSDOM.fragment(renderToStaticMarkup(
+    createElement(LangContext.Provider, { value: "zh-CN" }, createElement(Fleet, { ...props, ...overrides })),
+  ));
+  for (const [i, [, , , state, label, detail]] of cases.entries()) {
+    const selected = String(i);
+    const home = draw({ selected, beacon: { day: false, motion: false, stopped: false, list: assert.fail } });
+    const list = draw({ selected });
+    assert.equal(home.querySelector(".b-managed b").textContent, "4");
+    assert.equal(home.querySelector(".b-pending b").textContent, "2");
+    assert.equal(home.querySelector(".b-online b").textContent, "1");
+    for (const node of [
+      home.querySelector(".b-marker[aria-pressed=true]"),
+      home.querySelector(".b-card[aria-pressed=true]"),
+      list.querySelector(".unit[aria-pressed=true]"),
+      list.querySelector(".inspect .chip-row"),
+    ]) {
+      assert.equal(node.querySelector(".device-status").dataset.link, state);
+      assert.equal(node.querySelector(".link-tag").textContent, label);
+      assert.equal(node.querySelector(".link-detail")?.textContent ?? "", detail);
+      if (node.hasAttribute("aria-label")) {
+        assert.ok(node.getAttribute("aria-label").includes(label));
+        assert.ok(node.getAttribute("aria-label").includes(detail));
+      }
+    }
+    assert.equal(list.querySelector(".plate").dataset.link, state);
+  }
+});

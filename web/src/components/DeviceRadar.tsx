@@ -1,4 +1,5 @@
-import { CodeLabel, labelFor } from "./CodeLabel";
+import { DeviceStatus, deviceStatus } from "./DeviceStatus";
+import { CodeLabel } from "./CodeLabel";
 import type { Device, Grant } from "../types";
 import { useLang, useT } from "../i18n";
 import { formatBytes, formatStamp, isUnset } from "../format";
@@ -9,18 +10,6 @@ interface DeviceRadarProps {
   devices: Device[];
   busy: boolean;
   onRevoke: (client: string, deviceId: string) => void;
-}
-
-function adoptionTone(adoption: Device["adoption"]): string {
-  switch (adoption) {
-    case "managed":
-      return "chip ok";
-    case "pairable":
-    case "pending_verify":
-      return "chip warn";
-    default:
-      return "chip stop";
-  }
 }
 
 function serviceTone(state: string): string {
@@ -66,23 +55,7 @@ export default function DeviceRadar({ devices, busy, onRevoke }: DeviceRadarProp
             </div>
 
             <div className="chip-row">
-              <span className="chip">
-                <span
-                  className={
-                    device.reachability === "online"
-                      ? "pulse"
-                      : device.reachability === "offline"
-                        ? "pulse stop"
-                        : "pulse idle"
-                  }
-                />
-                {device.reachability === "online"
-                  ? t("dev.online")
-                  : device.reachability === "offline"
-                    ? t("dev.offline")
-                    : t("dev.unknownReach")}
-              </span>
-              <span className={adoptionTone(device.adoption)}>{labelFor(t, "adoption", device.adoption)}</span>
+              <DeviceStatus status={deviceStatus(t, device)} />
             </div>
 
             {device.remoteCleanupPending && (
