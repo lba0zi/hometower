@@ -831,7 +831,18 @@ func TestRouterOwnerAPIAndReopen(t *testing.T) {
 	pin := probe["fingerprint"]
 	remember := map[string]any{"password": pw, "passwordMode": "remember", "expectedFingerprint": pin}
 	use := map[string]any{"passwordMode": "saved", "expectedFingerprint": pin}
+	_, bad := c.do(http.MethodPost, base+"/install-key", map[string]any{"password": "incorrect-fixture", "passwordMode": "remember", "expectedFingerprint": pin})
+	if bad["code"] != "ssh_password_rejected" || len(ring.Refs()) != 1 || server.AtomicWrites() != 0 {
+		t.Fatalf("unexpected password failure: %v", bad)
+	}
+	guideBefore := c.mustGet(base+"/wizard", http.StatusOK)["wizard"].(map[string]any)
+	if failure, ok := guideBefore["failure"].(map[string]any); !ok || failure["code"] != "ssh_password_rejected" || !strings.Contains(stringOf(t, failure, "nextStep"), "root") {
+		t.Fatal("missing router password guidance")
+	}
 	response := c.mustPost(base+"/install-key", remember, http.StatusOK)
+	if c.mustGet(base+"/wizard", http.StatusOK)["wizard"].(map[string]any)["failure"] != nil {
+		t.Fatal("stale password guidance after success")
+	}
 	if response["result"].(map[string]any)["rootPasswordState"] != "saved" || len(ring.Refs()) != 2 {
 		t.Fatal("explicit root consent not recorded")
 	}

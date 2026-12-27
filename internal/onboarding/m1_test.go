@@ -97,6 +97,40 @@ func TestClassifyConnectFailureUsesStableCodes(t *testing.T) {
 	}
 }
 
+func TestLegacyPasswordFailureDisplayIsReadOnly(t *testing.T) {
+	m, _, ledger := newTestManager(t)
+	d := managedDevice(t, m, ledger)
+	d.Username = "root"
+	d.SSHProfile = domain.SSHProfileOpenWrt
+	d.Protocol = domain.ProtocolSSH
+	d.OSFamily = domain.OSFamilyLinux
+	d.LastFailure = newFailure("credentials", "ssh_key_rejected", "legacy message", d, true)
+	if err := ledger.SaveDevice(d); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := m.DeviceDetail(d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wizard, err := m.Wizard(d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []*domain.OperationFailure{detail.Device.LastFailure, detail.Wizard.Failure, wizard.Failure} {
+		if f == nil || f.Code != "ssh_password_rejected" || !strings.Contains(f.NextStep, "root") || f.Outcome != domain.OutcomeDenied {
+			t.Fatalf("legacy password display: %+v", f)
+		}
+	}
+	original, err := ledger.Device(d.ID)
+	if err != nil || original.LastFailure.Code != "ssh_key_rejected" {
+		t.Fatal("history was rewritten", err)
+	}
+	original.LastFailure.Stage = "connection"
+	if displayedFailure(original).Code != "ssh_key_rejected" {
+		t.Fatal("the key verification failed, not password login")
+	}
+}
+
 func TestCorrectionValidationAndPauseLifecycle(t *testing.T) {
 	manager, _, ledger := newTestManager(t)
 	device := managedDevice(t, manager, ledger)

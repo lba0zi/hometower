@@ -1133,3 +1133,34 @@ test("root password storage needs separate consent, never prefills, and can be f
   assert.equal(find("root.forget"), undefined);
   assert.ok(password());
 });
+
+test("SSH password errors explain what happened in the router wizard and immediate feedback", async () => {
+  const { default: TakeoverWizard } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  const { ApiError } = await vite.ssrLoadModule("/src/api.ts");
+  const { sshActionError } = await vite.ssrLoadModule("/src/components/RouterGuide.tsx");
+  const { LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
+  await ensureCatalog("zh-CN");
+  const tr = (key) => translate("zh-CN", key);
+  for (const [code, hint] of [
+    ["ssh_password_rejected", "auth.checkRouter"],
+    ["ssh_password_unavailable", "auth.manual"],
+  ]) {
+    const failure = { code, stage: "credentials", message: "legacy-placeholder", nextStep: "old-key-hint" };
+    const wizard = {
+      deviceId: "router", sshProfile: "openwrt", username: "root", port: 22, address: "router.example",
+      protocol: "ssh", osFamily: "linux", hostKeyFingerprint: "fixture", failure,
+    };
+    const html = renderToStaticMarkup(createElement(LangContext.Provider, { value: "zh-CN" },
+      createElement(TakeoverWizard, { wizard })));
+    assert.ok(html.includes(tr("code." + code)));
+    assert.ok(html.includes(tr(hint)));
+    assert.ok(html.includes(tr("auth.noWrite")));
+    assert.doesNotMatch(html, /legacy-placeholder|old-key-hint|SSH 密钥被拒绝/);
+    const message = sshActionError(tr, new ApiError("legacy-placeholder", { failure }), "fallback");
+    assert.ok(message.includes(tr("code." + code)));
+    assert.doesNotMatch(message, /legacy-placeholder|fallback/);
+  }
+  for (const code of ["ssh_key_rejected", "connection_timeout", "ssh_unreachable"]) {
+    assert.equal(sshActionError(tr, new ApiError("placeholder", { code }), "fallback"), tr("code." + code));
+  }
+});

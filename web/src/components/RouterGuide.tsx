@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Translate } from "../i18n";
 import { useT } from "../i18n";
-import type { DiscoveryLead } from "../types";
+import type { DiscoveryLead, OperationFailure } from "../types";
+import { ApiError } from "../api";
 import { KeyIcon } from "./Icons";
 
 // Discovery data is an untrusted suggestion. A vendor or model can describe
@@ -18,7 +19,37 @@ export function suggestedSSHPort(lead: DiscoveryLead): string {
   return String(ssh && lead.port > 0 && lead.port <= 65535 ? lead.port : 22);
 }
 
+// Use the same local vocabulary for the immediate API error and the
+// persisted failure. Never echo an SSH prompt or submitted credential.
+export function sshActionError(t: Translate, cause: unknown, fallback: string) {
+  if (cause instanceof ApiError) {
+    const failure = cause.payload.failure as Partial<OperationFailure> | undefined;
+    switch (failure?.code ?? cause.payload.code) {
+      case "ssh_password_rejected":
+        return t("code.ssh_password_rejected") + " · " + t("auth.checkPassword");
+      case "ssh_password_unavailable":
+        return t("code.ssh_password_unavailable") + " · " + t("auth.manual");
+      case "ssh_key_rejected":
+        return t("code.ssh_key_rejected");
+      case "ssh_unreachable":
+        return t("code.ssh_unreachable");
+      case "connection_timeout":
+        return t("code.connection_timeout");
+    }
+  }
+  return cause instanceof Error && cause.message ? cause.message : fallback;
+}
+
+export function failureMessage(t: Translate, failure: OperationFailure) {
+  if (failure.code === "ssh_password_rejected" || failure.code === "ssh_password_unavailable") {
+    return t("auth.noWrite");
+  }
+  return failure.message;
+}
+
 export function routerNextStep(t: Translate, profile: string | undefined, code: string, fallback: string) {
+  if (code === "ssh_password_rejected") return t(profile === "openwrt" ? "auth.checkRouter" : "auth.checkPassword");
+  if (code === "ssh_password_unavailable") return t("auth.manual");
   if (profile !== "openwrt") return fallback;
   switch (code) {
     case "ssh_unreachable":

@@ -139,19 +139,19 @@ func TestKeyboardInteractiveRejectsEchoedMultiQuestionAndRepeatedPrompts(t *test
 	echoed, host, port := startKeyboardServer(t, password, testssh.Options{
 		KeyboardQuestions: []string{"Password: "}, KeyboardEchos: []bool{true},
 	})
-	if err := dialPassword(t, echoed, host, port, password); err == nil {
+	if err := dialPassword(t, echoed, host, port, password); !errors.Is(err, sshclient.ErrPasswordUnavailable) {
 		t.Fatal("an echoed password prompt must be refused")
 	}
 
 	multi, host, port := startKeyboardServer(t, password, testssh.Options{
 		KeyboardQuestions: []string{"Password: ", "OTP: "}, KeyboardEchos: []bool{false, false},
 	})
-	if err := dialPassword(t, multi, host, port, password); err == nil {
+	if err := dialPassword(t, multi, host, port, password); !errors.Is(err, sshclient.ErrPasswordUnavailable) {
 		t.Fatal("a multi-question prompt must be refused")
 	}
 
 	repeated, host, port := startKeyboardServer(t, password, testssh.Options{KeyboardRounds: 2})
-	if err := dialPassword(t, repeated, host, port, password); err == nil {
+	if err := dialPassword(t, repeated, host, port, password); !errors.Is(err, sshclient.ErrPasswordUnavailable) {
 		t.Fatal("a repeated second-factor prompt must be refused")
 	}
 }

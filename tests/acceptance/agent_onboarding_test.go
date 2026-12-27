@@ -309,6 +309,23 @@ func TestOneTimePasswordKeyInstallRefusesUnpinnedAndMismatchedHosts(t *testing.T
 	}
 }
 
+func TestSSHKeyOnlyLoginIsNotAWrongPassword(t *testing.T) {
+	target, _ := newIsolatedSSH(t)
+	c := startLocalConsole(t, t.TempDir(), keyring.NewMemory(), discovery.NewStatic())
+	defer c.stop()
+	id, _ := onboard(t, c, target)
+	base := "/api/local/devices/" + id
+	before := target.remoteKeys(t)
+	status, answer := c.do(http.MethodPost, base+"/install-key", map[string]any{"password": "unused-fixture"})
+	if status == http.StatusOK || answer["code"] != "ssh_password_unavailable" || target.remoteKeys(t) != before {
+		t.Fatalf("key-only login: %v", answer)
+	}
+	wizard := c.mustGet(base+"/wizard", http.StatusOK)["wizard"].(map[string]any)
+	if f, ok := wizard["failure"].(map[string]any); !ok || f["code"] != "ssh_password_unavailable" || f["retryable"] != false {
+		t.Fatal("missing key-only hint")
+	}
+}
+
 func TestOneTimePasswordKeyInstallSucceedsAndLeavesNoSecret(t *testing.T) {
 	const password = "OneTime-Pass-42"
 	target := newPasswordSSH(t, password, false)
@@ -327,6 +344,14 @@ func TestOneTimePasswordKeyInstallSucceedsAndLeavesNoSecret(t *testing.T) {
 	status, payload := c.do(http.MethodPost, "/api/local/devices/"+id+"/install-key", map[string]any{"password": "wrong-password-value"})
 	if status == http.StatusOK {
 		t.Fatalf("a wrong password must be refused: %v", payload)
+	}
+	failure, ok := payload["failure"].(map[string]any)
+	if !ok || failure["code"] != "ssh_password_rejected" || payload["code"] != failure["code"] || failure["stage"] != "credentials" || failure["outcome"] != "denied" || failure["retryable"] != true {
+		t.Fatalf("misclassified password failure: %v", payload)
+	}
+	response, _ := json.Marshal(payload)
+	if bytes.Contains(response, []byte("wrong-password-value")) || bytes.Contains(response, []byte("ssh_key_rejected")) {
+		t.Fatal("leaking or incorrect password response")
 	}
 	if strings.Contains(target.remoteKeys(t), "hometower-device-"+id) {
 		t.Fatal("a failed password install must not write the key")

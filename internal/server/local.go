@@ -181,6 +181,11 @@ func (s *Server) writeFailureLocalError(w http.ResponseWriter, err error, failur
 	payload := map[string]any{"error": err.Error(), "code": code}
 	if failure != nil {
 		payload["failure"] = failure
+		switch failure.Code {
+		case "ssh_password_rejected", "ssh_password_unavailable", "ssh_key_rejected":
+			payload["code"] = failure.Code
+			payload["error"] = failure.Message
+		}
 	}
 	for key, value := range extra {
 		payload[key] = value

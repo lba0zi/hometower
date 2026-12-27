@@ -62,6 +62,7 @@ import {
 import ApprovalCards, { needsDecision } from "./components/ApprovalCards";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceDetail from "./components/DeviceDetail";
+import { sshActionError } from "./components/RouterGuide";
 import Discovery from "./components/Discovery";
 import { AuditCard, Receipts, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
@@ -74,7 +75,7 @@ import Topology from "./components/Topology";
 import type { TopoClient, TopoDevice } from "./components/Topology";
 import Vault from "./components/Vault";
 import { formatClock } from "./format";
-import { useT } from "./i18n";
+import { translate, useT } from "./i18n";
 import type { Lang } from "./i18n";
 import type {
   Action,
@@ -344,7 +345,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           if (diff !== undefined && typeof diff === "object") {
             setMismatch(diff as HostKeyDiff);
           }
-          setActionError(cause.message);
+          setActionError(sshActionError((key, vars) => translate(lang, key, vars), cause, cause.message));
         } else {
           setActionError(cause instanceof Error ? cause.message : "the request failed");
         }
@@ -354,7 +355,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         setWorking("");
       }
     },
-    [refresh],
+    [refresh, lang],
   );
 
   const deviceActions = useMemo<DeviceActions>(

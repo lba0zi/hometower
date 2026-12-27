@@ -10,6 +10,7 @@ import (
 
 	"github.com/lba0zi/hometower/internal/domain"
 	"github.com/lba0zi/hometower/internal/keyring"
+	"github.com/lba0zi/hometower/internal/sshclient"
 	"github.com/lba0zi/hometower/internal/store"
 )
 
@@ -51,7 +52,23 @@ func (m *Manager) deriveCredentialStatus(device domain.OnboardDevice) domain.Cre
 	return domain.CredentialStored
 }
 
+// Builds through 87d6b3a used ssh_key_rejected for both handshakes.
+// The installer ran in credentials, while actual public-key authentication
+// ran in connection. Correct the view without rewriting historical records.
+func displayedFailure(device domain.OnboardDevice) *domain.OperationFailure {
+	f := device.LastFailure
+	if f != nil && f.Code == "ssh_key_rejected" && f.Stage == "credentials" && deviceProtocol(device) == domain.ProtocolSSH {
+		return passwordLoginFailure(device)
+	}
+	return f
+}
+
+func passwordLoginFailure(device domain.OnboardDevice) *domain.OperationFailure {
+	return newFailure("credentials", "ssh_password_rejected", "SSH password login failed before any public key was written.", device, true)
+}
+
 func (m *Manager) present(device domain.OnboardDevice) domain.OnboardDevice {
+	device.LastFailure = displayedFailure(device)
 	device.CredentialStatus = m.deriveCredentialStatus(device)
 	return device
 }
@@ -124,6 +141,8 @@ func (m *Manager) DeviceDetail(id string) (DeviceDetail, error) {
 func failureNextStep(code string, device domain.OnboardDevice) string {
 	if device.SSHProfile == domain.SSHProfileOpenWrt {
 		switch code {
+		case "ssh_password_rejected":
+			return "Check this router's root SSH password and whether SSH permits root password login. You can also add the full restricted public key in SSH Keys."
 		case "ssh_unreachable", "connection_timeout":
 			return "Check LAN SSH access and the configured Dropbear port in System > Administration."
 		case "ssh_key_rejected", "account_permission_insufficient", "probe_command_failed", "router_key_unconfirmed":
@@ -132,6 +151,10 @@ func failureNextStep(code string, device domain.OnboardDevice) string {
 	}
 	family := deviceOSFamily(device)
 	switch code {
+	case "ssh_password_rejected":
+		return "Check the SSH account and its password. If password login is disabled, install the restricted public key manually."
+	case "ssh_password_unavailable":
+		return "Use the manual public key option. Do not disable additional authentication requirements."
 	case "keyring_locked":
 		return "Unlock your system keyring or credential manager, then retry."
 	case "keyring_unavailable":
@@ -200,7 +223,7 @@ func outcomeForFailure(code string) domain.OperationOutcome {
 		return domain.OutcomeConflict
 	case "ssh_unreachable":
 		return domain.OutcomeDisconnected
-	case "emergency_stop", "device_paused", "ssh_key_rejected", "account_permission_insufficient":
+	case "emergency_stop", "device_paused", "ssh_key_rejected", "ssh_password_rejected", "ssh_password_unavailable", "account_permission_insufficient":
 		return domain.OutcomeDenied
 	default:
 		return domain.OutcomeFailed
@@ -222,6 +245,10 @@ func newFailure(stage, code, message string, device domain.OnboardDevice, retrya
 // vocabulary without copying raw remote output or credentials into a message.
 func classifyConnectFailure(stage string, device domain.OnboardDevice, err error, commandPhase bool) *domain.OperationFailure {
 	switch {
+	case errors.Is(err, sshclient.ErrPasswordRejected):
+		return passwordLoginFailure(device)
+	case errors.Is(err, sshclient.ErrPasswordUnavailable):
+		return newFailure(stage, "ssh_password_unavailable", "This SSH server did not offer a supported password login. No key was written.", device, false)
 	case errors.Is(err, errRouterKeyUnconfirmed):
 		return newFailure(stage, "router_key_unconfirmed", "Could not confirm the restricted key in the OpenWrt SSH key list.", device, true)
 	case errors.Is(err, ErrDevicePaused):
@@ -242,6 +269,9 @@ func classifyConnectFailure(stage string, device domain.OnboardDevice, err error
 	case strings.Contains(text, "unable to authenticate") ||
 		strings.Contains(text, "public key rejected") ||
 		strings.Contains(text, "no supported methods"):
+		if stage == "credentials" && !commandPhase && deviceProtocol(device) == domain.ProtocolSSH {
+			return passwordLoginFailure(device)
+		}
 		return newFailure(stage, "ssh_key_rejected", "The device rejected the stored SSH key for this account.", device, true)
 	case strings.Contains(text, "host key mismatch") || strings.Contains(text, "different host key") ||
 		strings.Contains(text, "certificate mismatch"):
@@ -397,7 +427,7 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 	wizard.SSHProfile = device.SSHProfile
 	wizard.Steps = steps
 	wizard.CurrentStep = current
-	wizard.Failure = device.LastFailure
+	wizard.Failure = displayedFailure(device)
 	wizard.SSHReachable = sshReachable
 	wizard.FingerprintVerified = fingerprintVerified
 	wizard.ConnectionVerified = connectionVerified

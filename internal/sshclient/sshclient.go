@@ -215,6 +215,10 @@ var (
 	// ErrNoExpectedHostKey means a real connection was asked for without a
 	// confirmed host key binding.
 	ErrNoExpectedHostKey = errors.New("sshclient: refusing to connect without a confirmed host key binding")
+	// A password-only handshake can be refused before the client ever gets
+	// to submit a password. Never infer a bad secret from that case.
+	ErrPasswordUnavailable = errors.New("sshclient: no supported SSH password login was offered")
+	ErrPasswordRejected    = errors.New("sshclient: SSH password authentication failed")
 	// ErrProbeStopped is the internal signal that ends a probe handshake.
 	errProbeStopped = errors.New("sshclient: probe finished")
 	// ErrAuthorizedKeysNotFound means the remote read helper explicitly
@@ -489,25 +493,12 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		// through keyboard-interactive instead of the password method.
 		supplied := false
 		auth = append(auth, ssh.KeyboardInteractive(func(_, _ string, questions []string, echos []bool) ([]string, error) {
-			if supplied {
-				return nil, errors.New("sshclient: refusing a repeated keyboard-interactive challenge")
-			}
-			if len(questions) != 1 || len(echos) != 1 {
-				return nil, errors.New("sshclient: refusing a multi-question or ambiguous keyboard-interactive challenge")
-			}
-			if echos[0] {
-				return nil, errors.New("sshclient: refusing to send a password to an echoed challenge")
-			}
-			prompt := strings.ToLower(strings.TrimSpace(questions[0]))
-			if prompt == "" {
-				return nil, errors.New("sshclient: refusing an empty keyboard-interactive challenge")
-			}
 			// The SSH password may only answer a single prompt whose
 			// entire normalized text is on the strict password allowlist.
 			// One-time passwords, new-password prompts, PIN or verification
 			// questions and any other ambiguous challenge are refused.
-			if !allowedPasswordPrompt(questions[0]) {
-				return nil, fmt.Errorf("sshclient: refusing a non-password keyboard-interactive challenge %q", prompt)
+			if supplied || len(questions) != 1 || len(echos) != 1 || echos[0] || !allowedPasswordPrompt(questions[0]) {
+				return nil, ErrPasswordUnavailable
 			}
 			supplied = true
 			passwordUsed = true
@@ -539,12 +530,26 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("sshclient: connect aborted: %w", ctxErr)
 		}
+		if len(cfg.Password) > 0 && cfg.Signer == nil {
+			if errors.Is(err, ErrPasswordUnavailable) {
+				return nil, ErrPasswordUnavailable
+			}
+			// x/crypto/ssh reports exhausted methods as an untyped error.
+			// Use the callback, not a remote banner or a list of method names,
+			// to decide whether we actually supplied a password.
+			if strings.Contains(err.Error(), "ssh: unable to authenticate, attempted methods ") {
+				if passwordUsed {
+					return nil, ErrPasswordRejected
+				}
+				return nil, ErrPasswordUnavailable
+			}
+		}
 		return nil, fmt.Errorf("sshclient: connect failed: %w", err)
 	}
 	// A server accepting "none" did not verify the operator's password.
 	if cfg.Signer == nil && len(cfg.Password) > 0 && !passwordUsed {
 		_ = clientConn.Close()
-		return nil, errors.New("sshclient: the server did not authenticate the password")
+		return nil, ErrPasswordUnavailable
 	}
 	return &Conn{client: ssh.NewClient(clientConn, chans, reqs), raw: raw, hostKey: presented}, nil
 }

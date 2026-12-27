@@ -107,6 +107,8 @@ const labels = {
     denied_approval_expired: "code.denied_approval_expired",
     router_key_unconfirmed: "router.keyError",
     ssh_key_rejected: "code.ssh_key_rejected",
+    ssh_password_rejected: "code.ssh_password_rejected",
+    ssh_password_unavailable: "code.ssh_password_unavailable",
     account_permission_insufficient: "code.account_permission_insufficient",
     probe_command_failed: "code.probe_command_failed",
     ssh_unreachable: "code.ssh_unreachable",

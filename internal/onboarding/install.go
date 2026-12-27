@@ -223,8 +223,8 @@ func (m *Manager) InstallLocalKey(ctx context.Context, id string, password []byt
 		}
 		m.mu.Unlock()
 		m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,
-			"password key installation failed before any command ran")
-		return VerifyResult{Device: device, Failure: failure}, fmt.Errorf("%w: the device rejected the password or could not be reached", ErrInvalidInput)
+			"password key installation stopped before any command ran: "+failure.Code)
+		return VerifyResult{Device: device, Failure: failure}, fmt.Errorf("%w: %s", ErrInvalidInput, failure.Message)
 	}
 	defer conn.Close()
 

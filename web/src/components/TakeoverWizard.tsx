@@ -1,4 +1,4 @@
-import { routerNextStep } from "./RouterGuide";
+import { failureMessage, routerNextStep, sshActionError } from "./RouterGuide";
 import { CodeLabel, labelFor } from "./CodeLabel";
 import { useEffect, useState } from "react";
 import type { KeyInstallOptions, VerifyResult, Wizard, WizardStep } from "../types";
@@ -185,7 +185,7 @@ export default function TakeoverWizard({
       if (result.online === true) setInstalled(true);
       else setInstallError(result.message || t("ld.verify.offline"));
     } catch (cause) {
-      setInstallError(cause instanceof Error && cause.message !== "" ? cause.message : t("wiz.password.error"));
+      setInstallError(sshActionError(t, cause, t("wiz.password.error")));
     } finally {
       setPassword("");
       setInstalling(false);
@@ -281,7 +281,7 @@ export default function TakeoverWizard({
             <span className="notice-title">
               {t("wiz.failure")} · <CodeLabel raw={wizard.failure.code} kind="result" />
             </span>
-            <span>{wizard.failure.message}</span>
+            <span>{failureMessage(t, wizard.failure)}</span>
             <span className="hint">
               {t("detail.nextStep")}: {routerNextStep(t, wizard.sshProfile, wizard.failure.code, wizard.failure.nextStep)}
             </span>
