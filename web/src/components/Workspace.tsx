@@ -32,11 +32,11 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
     };
   }, [more]);
   const links = [
-    ["devices", ServerIcon, t("ui.home")],
+    ["devices", ServerIcon, t("nav.home")],
     ["discovery", RadarIcon, t("ui.discovery")],
-    ["vault", KeyIcon, t("vault.title")],
+    ["vault", KeyIcon, t("nav.clients")],
     ["approvals", CheckIcon, t("appr.title")],
-    ["audit", ClockIcon, t("audit.title")],
+    ["audit", ClockIcon, t("nav.audit")],
     ["safety", ShieldIcon, t("ui.safety")],
   ] as const;
   return (
@@ -69,7 +69,7 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
         onClick={() => setMore(!more)}
       >
         <span aria-hidden="true">•••</span>
-        {t("ui.more")}
+        {t("nav.more")}
       </button>
     </nav>
   );

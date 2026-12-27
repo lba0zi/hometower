@@ -3,6 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { labelFor } from "./CodeLabel";
+import { StationID } from "./BrandMark";
 import { Hardware } from "./Hardware";
 
 export function Fleet<D extends Device | OnboardDevice>({
@@ -54,6 +55,19 @@ export function Fleet<D extends Device | OnboardDevice>({
       (opener.current ?? document.querySelector<HTMLButtonElement>(".unit[aria-pressed=true]"))?.focus(),
     );
   };
+  if (beacon && !current && !query) {
+    return (
+      <div className="bench first-use">
+        <StationID light={beacon.day} />
+        <p className="empty">{empty}</p>
+        {beacon.discover && (
+          <button className="btn btn-primary" type="button" onClick={beacon.discover}>
+            {t("ui.discovery")} →
+          </button>
+        )}
+      </div>
+    );
+  }
   if (beacon && current) {
     return (
       <Beacon

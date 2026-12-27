@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SUPPORTED_LANGS, useT } from "../i18n";
 import type { Lang } from "../i18n";
-import BrandMark from "./BrandMark";
+import BrandMark, { Wordmark } from "./BrandMark";
 import { MoonIcon, RefreshIcon, SparkIcon, ShieldIcon, StopIcon, SunIcon } from "./Icons";
 
 export type Theme = "dark" | "light";
@@ -89,7 +89,10 @@ export default function TopBar({
     <header className="topbar">
       <div className="brand" title={t(`app.sub.${mode}`)}>
         <BrandMark />
-        <h1 className="brand-title">HomeTower</h1>
+        <h1 className="brand-title">
+          <Wordmark />
+          <span className="sr">HomeTower</span>
+        </h1>
         <span className={mode === "demo" ? "chip warn" : "chip brand"}>{t(`stat.mode.${mode}`)}</span>
       </div>
       <div className="island-slot">
@@ -172,7 +175,7 @@ export default function TopBar({
         ) : (
           <>
             <StopIcon width={16} height={16} />
-            {t("stop.engage")}
+            {t("nav.stop")}
           </>
         )}
       </button>

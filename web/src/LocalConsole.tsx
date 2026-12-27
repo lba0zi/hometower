@@ -555,25 +555,27 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         trigger.current = event.target instanceof Element ? event.target.closest("button") : null;
       }}
     >
-      <TopBar
-        mode="local"
-        lang={lang}
-        onLang={onLang}
-        theme={theme}
-        onTheme={onTheme}
-        motion={motion}
-        onMotion={onMotion}
-        stop={stop}
-        stopping={stopping}
-        onStop={engage}
-        safety={() => navigate("safety")}
-        error={syncError}
-        scanning={scanning}
-        scanDone={scanDone}
-        lastSync={lastSync}
-        onRefresh={() => refresh(true)}
-      />
-      <Navigation {...navigation} />
+      <div className="station-nav">
+        <TopBar
+          mode="local"
+          lang={lang}
+          onLang={onLang}
+          theme={theme}
+          onTheme={onTheme}
+          motion={motion}
+          onMotion={onMotion}
+          stop={stop}
+          stopping={stopping}
+          onStop={engage}
+          safety={() => navigate("safety")}
+          error={syncError}
+          scanning={scanning}
+          scanDone={scanDone}
+          lastSync={lastSync}
+          onRefresh={() => refresh(true)}
+        />
+        <Navigation {...navigation} />
+      </div>
       {stopError && (
         <div className="notice stop" role="alert">
           {stopError}

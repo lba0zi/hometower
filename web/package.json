@@ -6,6 +6,7 @@
   "packageManager": "pnpm@12.11.2",
   "scripts": {
     "dev": "vite",
+    "brand:write": "node scripts/brand.mjs --write",
     "typecheck": "tsc --noEmit",
     "check:i18n": "node scripts/check-i18n.mjs",
     "build": "tsc --noEmit && vite build",

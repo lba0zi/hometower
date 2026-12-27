@@ -1,112 +1,213 @@
 import { useId } from "react";
 
-// Inline counterpart of docs/assets/hometower-mark.svg. The title beside it names the app.
-export default function BrandMark() {
-  const id = `ht-brand-${useId()}`;
+// One set of vector masters for the monitor, the header, the manual
+// and the small icon. The letter outlines don't depend on installed fonts.
+const sigil =
+  "M0 0H30V30H70V20H39V0H132V20H101V57H70V50H30V57H0ZM0 61H30V69H0ZM70 61H101V69H70ZM0 74H30V82H0ZM70 74H101V82H70Z";
+const iconPath = "M0 0H30V30H70V21H39V0H132V21H101V82H70V51H30V82H0Z";
+const O =
+  "M16 0H52Q68 0 68 16V44Q68 60 52 60H16Q0 60 0 44V16Q0 0 16 0ZM21 15Q18 15 18 19V41Q18 45 21 45H47Q50 45 50 41V19Q50 15 47 15Z";
+const E = "M0 0H60V14H18V23H56V36H18V46H60V60H0Z";
+const type = [
+  [0, "M0 0H18V22H46V0H64V60H46V37H18V60H0Z"],
+  [70, O],
+  [144, "M0 0H25L40 32 55 0H80V60H63V21L46 60H34L17 21V60H0Z"],
+  [230, E],
+  [296, "M0 0H62V15H40V60H22V15H0Z"],
+  [364, O],
+  [438, "M0 0H19L28 38 38 0H54L64 38 73 0H92L76 60H54L46 30 38 60H16Z"],
+  [536, E],
+  [
+    602,
+    "M0 0H52Q67 0 67 14V23Q67 34 56 36Q65 37 66 45L68 60H49L48 47Q48 42 42 42H18V60H0ZM18 14V28H45Q49 28 49 24V18Q49 14 45 14Z",
+  ],
+] as const;
 
+export const meridians = Array.from({ length: 14 }, (_, i) => i);
+export function meridian(i: number, phase: number) {
+  // Each longitude is a half ellipse, projected orthographically.
+  // Wrap the rear half to the opposite limb as the globe turns.
+  const angle = (i * Math.PI) / meridians.length + phase;
+  const u = Math.sin(angle - Math.PI * Math.floor(angle / Math.PI + 0.5));
+  return "M0 -96 A" + Math.max(0.01, Math.abs(u) * 96).toFixed(2) + " 96 0 0 " + (u > 0 ? 1 : 0) + " 0 96";
+}
+
+function Dial({ light = false }: { light?: boolean }) {
+  const id = "ht" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const phosphor = light ? "#005c35" : "#5aff81";
+  const paper = light ? "#f3f1dc" : "#010402";
+  const grid = light ? "#087342" : "#2fec60";
   return (
-    <svg className="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false">
+    <g>
       <defs>
-        <linearGradient id={`${id}-taper`} x1="0" y1="0" x2="0" y2="100%">
-          <stop offset="0" stopColor="#3385eb" />
-          <stop offset="1" stopColor="#163b9a" />
+        <linearGradient id={id + "face"} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor={light ? "#027341" : "#b1ffc0"} />
+          <stop offset=".46" stopColor={phosphor} />
+          <stop offset="1" stopColor={light ? "#003522" : "#18d449"} />
         </linearGradient>
-        <linearGradient id={`${id}-facet`} x1="0" y1="0" x2="0" y2="100%">
-          <stop offset="0" stopColor="#0a2254" />
-          <stop offset="1" stopColor="#194391" />
-        </linearGradient>
-        <radialGradient id={`${id}-glow`} cx=".5" cy=".5" r=".5">
-          <stop offset="0" stopColor="#ffbd27" stopOpacity="0.7" />
-          <stop offset="0.5" stopColor="#ffac15" stopOpacity="0.22" />
-          <stop offset="1" stopColor="#ffac15" stopOpacity="0" />
-        </radialGradient>
+        <filter id={id + "bloom"} x="-30%" y="-40%" width="160%" height="180%">
+          <feGaussianBlur stdDeviation="3.2" />
+        </filter>
+        <g id={id + "earth"} fill="none" stroke={grid} strokeWidth="1.12">
+          <circle r="96" strokeWidth="2" />
+          {meridians.map((i) => (
+            <path key={i} className="ht-meridian" d={meridian(i, -1.48)} />
+          ))}
+          {Array.from({ length: 13 }, (_, i) => {
+            const phi = ((i - 6) * Math.PI) / 14,
+              r = 96 * Math.cos(phi);
+            return <ellipse key={i} cy={94.52 * Math.sin(phi)} rx={r} ry={r * 0.175} />;
+          })}
+        </g>
+        <path
+          id={id + "orbit"}
+          d="M-155 0A155 36 0 1 1 155 0A155 36 0 1 1-155 0"
+          fill="none"
+          stroke={phosphor}
+          strokeWidth="2.9"
+        />
+        <path id={id + "letter"} d={sigil} transform="translate(90 59) skewX(-14) scale(1.27)" />
       </defs>
-
-      {/* Orbit and device links */}
-      <ellipse cx="64" cy="74" rx="49" ry="28.29015" stroke="#0fc9df" strokeWidth="4.5" fill="none" />
-      <ellipse cx="64" cy="74" rx="38" ry="21.939300000000003" stroke="#1456b7" strokeWidth="4" fill="none" />
-      <path fill="none" stroke="#0fc9df" strokeWidth="5.5" d="M20 48.6L64 74L106 49.75M64 74L104 97.1" />
-      <path fill="none" stroke="#18dcbc" strokeWidth="2" d="M20 48.6L64 74L106 49.75M64 74L105 97.67" />
-
-      {/* Tower and beacon */}
-      <path fill="#091e4e" d="M59 58.57L89 75.89L89 79.89L69 91.43L39 74.11L39 70.11Z" />
-      <path fill="#1456b7" d="M39 70.11L69 87.43L69 91.43L39 74.11Z" />
-      <path fill="#baf5ff" d="M59 58.57L89 75.89L69 87.43L39 70.11Z" />
-      <path fill={`url(#${id}-taper)`} d="M46.5 29L69 41.99L80 35.64L87 75.31L69 85.7L41 69.54Z" />
-      <path fill={`url(#${id}-facet)`} d="M69 41.99L80 35.64L87 75.31L69 85.7Z" />
-      <g transform="translate(48.5 46) scale(0.84)">
-        <path fill="#ffffff" d="M0 0L12 12V16L0 24V17L6 13L0 7ZM11 21L22 25V31L11 27Z" />
+      <g transform="translate(160 110) rotate(-16)">
+        <circle r="96" fill={paper} />
+        {!light && <use href={"#" + id + "earth"} opacity=".47" filter={"url(#" + id + "bloom)"} />}
+        <use href={"#" + id + "earth"} opacity=".86" />
+        <use href={"#" + id + "orbit"} />
       </g>
-      <path fill="#ffbd27" d="M73 65L81 60.4L82 65.4L73 70.6Z" />
-      <path fill="#1456b7" d="M64 16.88L85 29L85 35L64 47.12L43 35L43 29Z" />
-      <path fill="#39c7ff" d="M43 29L64 41.12L64 47.12L43 35Z" />
-      <path fill="#baf5ff" d="M64 16.88L85 29L64 41.12L43 29Z" />
-      <circle cx="64" cy="21" r="19" fill={`url(#${id}-glow)`} />
-      <g transform="translate(64 18)">
-        <path fill="#f57512" d="M0 -6.93L12 0L12 12L0 18.93L-12 12L-12 0Z" />
-        <path fill="#ffbd27" d="M-12 0L0 6.93L0 18.93L-12 12Z" />
-        <path fill="#ffda5d" d="M0 -6.93L12 0L0 6.93L-12 0Z" />
-        <g transform="matrix(1 0.57735 0 1 -12 0)">
-          <rect x="2" y="2" width="8" height="8" rx="0" fill="#fff5b9" />
-        </g>
-        <g transform="matrix(1 -0.57735 0 1 0 6.9282)">
-          <rect x="2" y="2" width="8" height="8" rx="0" fill="#ffae25" />
+      {!light && (
+        <use href={"#" + id + "letter"} fill={phosphor} opacity=".72" filter={"url(#" + id + "bloom)"} />
+      )}
+      <use
+        href={"#" + id + "letter"}
+        stroke={paper}
+        strokeLinejoin="round"
+        strokeWidth="7"
+        fill={paper}
+        transform="translate(-2 2)"
+      />
+      <use href={"#" + id + "letter"} fill={light ? "#193825" : "#0a802a"} transform="translate(-2.4 2.8)" />
+      <use href={"#" + id + "letter"} fill={"url(#" + id + "face)"} />
+      <g transform="translate(160 110) rotate(-16)">
+        <path d="M-155 0A155 36 0 0 0 155 0" stroke={paper} strokeWidth="6.5" fill="none" />
+        <path d="M-155 0A155 36 0 0 0 155 0" stroke={phosphor} strokeWidth="3.1" fill="none" />
+        <g className="ht-satellite" transform="translate(144 -13.32)">
+          {!light && <circle r="13" fill="#ff6b18" opacity=".75" filter={"url(#" + id + "bloom)"} />}
+          <circle r="10" fill="#ff681e" stroke={paper} strokeWidth="2.7" />
         </g>
       </g>
-      <path fill="#ffda5d" d="M52 18L64 7L76 18L64 25Z" />
-      <path fill="#ffac15" d="M64 7L76 18L64 25Z" />
-      <path fill="none" stroke="#ffac15" strokeWidth="4" strokeLinecap="round" d="M46 6Q37 14 44 22M82 6Q91 14 84 22" />
+    </g>
+  );
+}
 
-      {/* Workstation */}
-      <path fill="#091e4e" d="M21 38.61L39 49L39 53L21 63.39L3 53L3 49Z" />
-      <path fill="#1456b7" d="M3 49L21 59.39L21 63.39L3 53Z" />
-      <path fill="#baf5ff" d="M21 38.61L39 49L21 59.39L3 49Z" />
-      <g transform="translate(23 48)">
-        <path fill="#091e4e" d="M0 -5.77L10 0L10 2L0 7.77L-10 2L-10 0Z" />
-        <path fill="#2655a1" d="M-10 0L0 5.77L0 7.77L-10 2Z" />
-        <path fill="#39c7ff" d="M0 -5.77L10 0L0 5.77L-10 0Z" />
-        <path fill="#091e4e" d="M0 -11.31L4 -9L4 0L0 2.31L-4 0L-4 -9Z" />
-        <path fill="#2655a1" d="M-4 -9L0 -6.69L0 2.31L-4 0Z" />
-        <path fill="#baf5ff" d="M0 -11.31L4 -9L0 -6.69L-4 -9Z" />
-        <path fill="#091e4e" d="M-13 -11V-32L10 -19V2L7 4L-16 -9V-30L-13 -32Z" />
-        <path fill="#baf5ff" d="M-13 -32L10 -19L7 -17L-16 -30Z" />
-        <g transform="matrix(1 0.57735 0 1 -16 -30)">
-          <rect x="0" y="0" width="23" height="21" rx="0" fill="#2655a1" />
-          <rect x="3" y="3" width="17" height="14" rx="0" fill="#15def4" />
+function Alloy({ light = false, flat = false }: { light?: boolean; flat?: boolean }) {
+  const id = "chrome" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const bands = light
+    ? ["#37493c", "#21322b", "#586356", "#072617", "#173828", "#061c11", "#3a5144"]
+    : ["#fffef2", "#a5b9b0", "#e3eeee", "#596861", "#f2efe1", "#afbbb5", "#fffcf0"];
+  return (
+    <g transform="translate(17 3) skewX(-13)">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          {[0, 0.27, 0.465, 0.49, 0.55, 0.84, 1].map((p, i) => (
+            <stop key={p} offset={p} stopColor={bands[i]} />
+          ))}
+        </linearGradient>
+        <g id={id + "letters"} fillRule="evenodd">
+          {type.map(([x, d]) => (
+            <path key={x} d={d} transform={"translate(" + x + " 0)"} />
+          ))}
         </g>
-      </g>
+      </defs>
+      {!flat && (
+        <use href={"#" + id + "letters"} transform="translate(-1 3)" fill={light ? "#99a295" : "#4a6755"} />
+      )}
+      <use
+        href={"#" + id + "letters"}
+        fill={flat ? "currentColor" : "url(#" + id + ")"}
+        stroke={flat ? "none" : light ? "#263e31" : "#eff8eb"}
+        strokeWidth="1.05"
+      />
+    </g>
+  );
+}
 
-      {/* Server */}
-      <path fill="#091e4e" d="M107 38.61L125 49L125 53L107 63.39L89 53L89 49Z" />
-      <path fill="#1456b7" d="M89 49L107 59.39L107 63.39L89 53Z" />
-      <path fill="#baf5ff" d="M107 38.61L125 49L107 59.39L89 49Z" />
-      <g transform="translate(107 28)">
-        <path fill="#091e4e" d="M0 -7.51L13 0L13 21L0 28.51L-13 21L-13 0Z" />
-        <path fill="#2655a1" d="M-13 0L0 7.51L0 28.51L-13 21Z" />
-        <path fill="#baf5ff" d="M0 -7.51L13 0L0 7.51L-13 0Z" />
-        <g transform="matrix(1 0.57735 0 1 -13 0)">
-          <rect x="2" y="3" width="9" height="3" rx="0" fill="#15def4" />
-          <rect x="2" y="9" width="9" height="3" rx="0" fill="#15def4" />
-        </g>
-        <g transform="matrix(1 -0.57735 0 1 0 7.5)">
-          <rect x="3" y="3" width="4" height="4" rx="0" fill="#ffbd27" />
-          <rect x="3" y="10" width="4" height="3" rx="0" fill="#ffbd27" />
-        </g>
-        <path fill="none" stroke="#f4fdff" strokeWidth="1.2" d="M-13 0L0 7.5L13 0" />
-      </g>
+export function Wordmark() {
+  return (
+    <svg viewBox="0 0 694 68" className="ht-word" aria-hidden="true" focusable="false">
+      <Alloy flat />
+    </svg>
+  );
+}
 
-      {/* Phone */}
-      <path fill="#091e4e" d="M106 94.14L126 105.69L126 108.69L98 124.86L78 113.31L78 110.31Z" />
-      <path fill="#1456b7" d="M78 110.31L98 121.86L98 124.86L78 113.31Z" />
-      <path fill="#39c7ff" d="M106 94.14L126 105.69L98 121.86L78 110.31Z" />
-      <g transform="translate(102 105)">
-        <path fill="#1456b7" d="M5 -10.97L19 -2.89L19 0.11L-5 13.97L-19 5.89L-19 2.89Z" />
-        <path fill="#39c7ff" d="M-19 2.89L-5 10.97L-5 13.97L-19 5.89Z" />
-        <path fill="#f4fdff" d="M5 -10.97L19 -2.89L-5 10.97L-19 2.89Z" />
-        <path fill="#091e4e" d="M-16 3L5 -9L16 -3L-5 9Z" />
-        <path fill="#15def4" d="M-11 2L5 -7.2L13 -2.6L-3 6.6Z" />
-        <path fill="#f4fdff" d="M-12.8 3L-7.8 5.88L-6.4 5.08L-11.4 2.2Z" />
+export function StationID({
+  light = false,
+  poster = false,
+  mark = false,
+}: {
+  light?: boolean;
+  poster?: boolean;
+  mark?: boolean;
+}) {
+  const key = "screen" + useId().replace(/[^a-zA-Z0-9]/g, "");
+  const paper = light ? "#f3f1dc" : "#000";
+  if (mark)
+    return (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" role="img" aria-label="HomeTower">
+        <Dial light={light} />
+      </svg>
+    );
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className="ht-station"
+      viewBox={poster ? "0 0 800 1000" : "0 0 720 520"}
+      role="img"
+      aria-label="HomeTower — Home Network Systems"
+    >
+      <defs>
+        <pattern id={key} patternUnits="userSpaceOnUse" width="4" height="4">
+          <rect y="3" width="4" height="1" fill="#000" opacity={light ? ".05" : ".21"} />
+        </pattern>
+      </defs>
+      {poster && <rect width="800" height="1000" fill={paper} />}
+      <g transform={poster ? "translate(70 252) scale(.916667)" : "translate(0 0)"}>
+        <g transform="translate(96 -4) scale(1.65)">
+          <Dial light={light} />
+        </g>
+        <g transform="translate(17 383) scale(.99)">
+          <Alloy light={light} />
+        </g>
+        <text
+          x="364"
+          y="494"
+          textAnchor="middle"
+          fontFamily="Arial,Helvetica,sans-serif"
+          fontSize="18"
+          fontWeight="700"
+          letterSpacing="6.5"
+          fill={light ? "#15432b" : "#d4e2d3"}
+        >
+          HOME NETWORK SYSTEMS
+        </text>
+        <rect width="720" height="520" fill={"url(#" + key + ")"} />
       </g>
+    </svg>
+  );
+}
+
+export default function BrandMark({ icon = false }: { icon?: boolean }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      className="brand-mark"
+      viewBox={icon ? "0 -25 162 162" : "0 0 162 112"}
+      aria-hidden="true"
+      focusable="false"
+      fill={icon ? "#61ff81" : "currentColor"}
+    >
+      {icon && <rect x="0" y="-25" width="162" height="162" fill="#030704" />}
+      <path d={icon ? iconPath : sigil} transform="translate(26 14) skewX(-14)" />
+      <circle cx="137" cy="83" r="14" fill="#ff681e" />
     </svg>
   );
 }

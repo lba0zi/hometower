@@ -1,209 +1,108 @@
-import { useId } from "react";
-
-// Illustrations represent broad classes only. Never classify by a name,
-// address, group or vendor. A platform string may itself be a class.
+// Technical plates identify device classes, never a specific product.
+// Only the provided platform determines the drawing. Labels carry status.
 export function Hardware({ kind, online }: { kind?: string; online?: boolean }) {
-  const id = useId();
-  const paint = (name: string) => `url(#${id}-${name})`;
-  const led = online === false ? "#8c9190" : online ? "#68ffb1" : "#ff8135";
-  const gradient = (name: string, colors: string[]) => (
-    <linearGradient id={id + "-" + name} x2="100%" y2="30%">
-      {colors.map((color, i) => (
-        <stop key={i} offset={i / (colors.length - 1)} stopColor={color} />
-      ))}
-    </linearGradient>
+  const light = (x: number, y: number) => (
+    <rect x={x} y={y} width="6" height="4" stroke="none" fill={online ? "var(--brand)" : "var(--ink-3)"} />
   );
-  const repeat = (n: number, draw: (i: number) => React.ReactNode) =>
-    Array.from({ length: n }, (_, i) => <g key={i}>{draw(i)}</g>);
-  function casework(x: number, y: number, w: number, h: number, d: number, front: React.ReactNode, black = false) {
-    return (
-      <g transform={`translate(${x} ${y})`}>
-        <path
-          d={`M0 0l${d} ${-d * 0.56}l${w} ${w * 0.18}l${-d} ${d * 0.56}Z`}
-          fill={paint(black ? "dark" : "cap")}
-          stroke="#ffffff55"
-        />
-        <g transform={`translate(${w} ${w * 0.18}) skewY(-29.25)`}>
-          <rect width={d} height={h} fill={paint(black ? "dark" : "side")} />
-          {d > 15 &&
-            repeat(9, (i) => (
-              <rect
-                x={d * 0.14 + i * d * 0.08}
-                y={h * 0.64}
-                width={d * 0.037}
-                height={h * 0.21}
-                rx=".6"
-                fill="#141616"
-                opacity=".65"
-              />
-            ))}
-        </g>
-        <g transform="skewY(10.2)">
-          <rect width={w} height={h} rx="1.4" fill={paint(black ? "dark" : "face")} stroke="#fff6" strokeWidth=".65" />
-          {front}
-        </g>
-      </g>
-    );
-  }
-  const socket = (
-    <g>
-      <rect width="8" height="3.5" rx=".6" fill="#111516" stroke="#8a8e90" strokeWidth=".5" />
-      <path d="M1 2h6" stroke="#478abc" />
-    </g>
+  const face = <path d="M53 41l7 5-7 5M65 51h12" strokeWidth="3" />;
+  const slots = (x: number, y: number, n: number) => (
+    <path d={Array.from({ length: n }, (_, i) => "M" + (x + 5 * i) + " " + y + "v6").join("")} />
   );
-  const screen = (
-    <>
-      <rect x="2" y="2" width="80" height="47" rx="1" fill={paint("screen")} />
-      <path d="M2 45Q30 15 82 13V49H2" fill="#ffffff16" />
-      <circle cx="42" cy="1" r=".65" fill="#859296" />
-    </>
-  );
-  const art = () => {
+  function plate() {
     switch (kind?.toLowerCase()) {
       case "server":
       case "nas":
-        return casework(
-          17,
-          35,
-          73,
-          61,
-          34,
+        return (
           <>
-            {repeat(4, (i) => (
-              <g transform={`translate(${4 + i * 14} 5)`}>
-                <rect width="13" height="51" rx="2" fill="#101314" />
-                <rect x="1" y="1" rx="1" width="11" height="42" fill={paint("dark")} />
-                <rect x="4" y="4" width="5" height="1.6" rx=".8" fill={led} />
-                <circle cx="6.5" cy="47" r="2.1" fill="#999" />
-                <path d="M6.5 46v2" stroke="#222" />
+            <path d="M35 27l16-12h61v73l-16 14H35zM35 27h61l16-12M96 27v75" />
+            {[0, 1].map((i) => (
+              <g key={i} transform={"translate(" + (44 + i * 25) + " 36)"}>
+                <rect width="19" height="48" rx="2" />
+                <path d="M5 41h9M4 8h11M4 12h11M4 16h11" />
               </g>
             ))}
-            <circle cx="66" cy="10" r="3.6" fill="#3b4346" />
-            <circle cx="66" cy="10" r="1" fill={led} />
-            <g transform="translate(62 49)">{socket}</g>
-          </>,
+            <path d="M101 36l6-5m-6 11 6-5m-6 11 6-5m-6 11 6-5M44 93h25" />
+            {light(81, 91)}
+          </>
         );
       case "router":
       case "network":
         return (
           <>
-            {[36, 111].map((x) => (
-              <g key={x} transform={`translate(${x} ${x * 0.18})`}>
-                <rect y="8" width="5" height="59" rx="2" fill={paint("dark")} />
-                <rect y="54" width="6" height="12" rx="1" />
-              </g>
-            ))}
-            {casework(
-              10,
-              67,
-              95,
-              18,
-              29,
-              <>
-                {repeat(6, (i) => (
-                  <g transform={`translate(${6 + 12 * i} 5)`}>
-                    <rect width="10" height="8" fill="#101111" stroke={i ? "#999" : "#fd7936"} />
-                    <path d="M2 2h6" stroke="#ceb171" strokeDasharray=".8 .5" />
-                  </g>
-                ))}
-                <circle cx="87" cy="9" r="2" fill={led} />
-              </>,
-              true,
-            )}
+            <path d="M29 70V28q2-6 5 0v42M109 62V24q2-6 5 0v38" />
+            <path d="M14 76l21-17h96v19l-21 17H14zM14 76h96l21-17M110 76v19" />
+            {slots(23, 83, 7)}
+            {light(94, 83)}
+            <path d="M51 32q19-19 38 0M57 39q13-13 26 0M63 46q7-7 14 0" />
+            <path d="M54 67h49M50 70h49" strokeWidth="1" />
           </>
         );
       case "phone":
       case "android":
         return (
-          <g transform="translate(0 4) skewX(-6)">
-            {casework(
-              52,
-              6,
-              45,
-              91,
-              5,
-              <>
-                <rect x="2" y="2" width="41" height="87" fill={paint("screen")} rx="4" />
-                <path d="M2 82Q15 35 43 31V84Q43 89 39 89H6Q2 89 2 82" fill="#ffffff22" />
-                <rect x="17" y="4" width="11" height="3" rx="1.5" />
-                <path stroke="white" d="M17 86h12" />
-              </>,
-              true,
-            )}
-          </g>
+          <>
+            <rect x="50" y="13" width="46" height="93" rx="6" />
+            <rect x="55" y="25" width="36" height="65" />
+            <path d="M68 19h10M60 81v-4m5 4v-8m5 8V69m5 12V65M78 33h7v4h-7z" />
+            {light(70, 96)}
+          </>
         );
       case "macos":
       case "laptop":
         return (
           <>
-            {casework(42, 19, 84, 51, 4, screen, true)}
-            {casework(10, 88, 84, 5, 32, null)}
-            <g transform="matrix(1 .18 1 -.56 10 88)">
-              {repeat(5, (j) =>
-                repeat(12, (i) => (
-                  <rect x={5 + i * 6.25} y={13 + j * 3.5} width="5.6" height="3" rx=".5" fill="#282928" />
-                )),
-              )}
-              <rect x="29" y="1" width="26" height="10" fill="#afb1b3" />
-            </g>
+            <path d="M21 75V22q0-4 4-4h94q4 0 4 4v53L136 92v6H8v-6zM21 75h102M8 92h128" />
+            <rect x="28" y="25" width="88" height="43" />
+            <path d="M31 81h82M27 86h90M60 95h24" />
+            {face}
+            {light(113, 93)}
           </>
         );
       case "tv":
         return (
-          <g transform="translate(1 12) scale(1.37)">
-            {casework(6, 8, 84, 51, 4, screen, true)}
-            <path d="M21 62l-6 6m61 4 5 7" stroke="#282828" strokeWidth="3" />
-          </g>
+          <>
+            <rect x="12" y="20" width="120" height="76" rx="6" />
+            <rect x="19" y="27" width="91" height="62" rx="12" />
+            <circle cx="121" cy="37" r="5" />
+            <circle cx="121" cy="54" r="5" />
+            <path d="M115 69h11m-11 4h11M26 96v6h10v-6M108 96v6h10v-6M55 42l24 16-24 16z" />
+            {light(118, 81)}
+          </>
         );
       case "windows":
       case "computer":
       case "workstation":
-        return casework(
-          32,
-          24,
-          43,
-          78,
-          39,
+        return (
           <>
-            <circle cx="32" cy="9" r="4" fill="#282929" />
-            <circle cx="32" cy="9" r="1.8" fill={led} />
-            <g transform="translate(7 8)">{socket}</g>
-            {repeat(13, (i) => (
-              <path d={`M6 ${23 + 3.8 * i}h31`} stroke="#343737" strokeWidth="2" strokeDasharray="1.4 1" />
-            ))}
-          </>,
+            <path d="M28 21l15-9h70v55l-13 9H28zM28 21h72l13-9M100 21v55" />
+            <rect x="34" y="27" width="60" height="39" rx="6" />
+            {face}
+            {light(83, 69)}
+            <path d="M40 76v6h49v-6M28 82h75l12 15v6H15v-6zM15 97h100M32 87h66M28 92h74" />
+          </>
         );
       default:
-        return casework(
-          18,
-          53,
-          73,
-          36,
-          33,
+        return (
           <>
-            <circle cx="12" cy="18" r="4" stroke="#606566" fill="#242726" />
-            <circle cx="12" cy="18" r="1.4" fill={led} />
-            <g transform="translate(44 16)">{socket}</g>
-            <g transform="translate(56 16)">{socket}</g>
-          </>,
+            <path d="M17 57l25-21h87v29l-25 21H17zM17 57h87l25-21M104 57v29" />
+            {slots(27, 69, 8)}
+            {light(88, 69)}
+            <path d="M114 58l8-7m-8 13 8-7m-8 13 8-7M46 45h34M41 49h34" />
+          </>
         );
     }
-  };
+  }
   return (
-    <svg className="hardware" viewBox="0 0 144 120" aria-hidden="true">
-      <defs>
-        {gradient("cap", ["#ecebe5", "#fff", "#c4c6c7"])}
-        {gradient("face", ["#b8bab9", "#eeede8", "#c3c3be", "#a7a9a8"])}
-        {gradient("side", ["#545858", "#8b9193"])}
-        {gradient("dark", ["#454948", "#242626", "#121516"])}
-        {gradient("screen", ["#212323", "#73402e", "#f57233"])}
-        <radialGradient id={id + "-shadow"}>
-          <stop stopOpacity=".48" />
-          <stop offset="1" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <ellipse cx="73" cy="96" rx="70" ry="21" fill={paint("shadow")} />
-      {art()}
+    <svg
+      className="hardware"
+      viewBox="0 0 144 120"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinejoin="round"
+    >
+      {plate()}
     </svg>
   );
 }

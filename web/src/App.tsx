@@ -1,4 +1,4 @@
-import BrandMark from "./components/BrandMark";
+import { StationID } from "./components/BrandMark";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { loadSession } from "./api";
 import type { Theme } from "./components/TopBar";
@@ -101,7 +101,7 @@ export default function App() {
   const entry = (
     <main className="boot">
       <section className="landing">
-        <BrandMark />
+        <StationID light={theme === "light"} />
         {!error && (
           <div className="fusion" aria-hidden="true">
             <i />
@@ -109,7 +109,7 @@ export default function App() {
             <i />
           </div>
         )}
-        <h1>HomeTower</h1>
+        <h1 className="sr">HomeTower</h1>
         {error ? (
           <div role="alert">
             <p>{translate(lang, "app.bootError")}</p>
@@ -134,7 +134,10 @@ export default function App() {
   const Console = mode === "local" ? LocalConsole : DemoConsole;
   return (
     <LangContext.Provider value={lang}>
-      <div className={`app theme-${theme}`} data-still={!motion || hidden || navigator.hardwareConcurrency <= 2}>
+      <div
+        className={`app theme-${theme}`}
+        data-still={!motion || hidden || navigator.hardwareConcurrency <= 2}
+      >
         {flip && (
           <div
             className="mirror"

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
+import { StationID } from "../components/BrandMark";
 import { Hardware } from "../components/Hardware";
 import { RadarIcon, ServerIcon } from "../components/Icons";
 import { illuminate, nearest, position, slots, wrap, type Target } from "./optics";
@@ -65,8 +66,6 @@ export function Beacon<D extends Unit>({
   const root = useRef<HTMLElement>(null),
     el = useRef<HTMLDivElement>(null),
     dial = useRef<HTMLOutputElement>(null);
-  const rays = useRef<HTMLCanvasElement>(null),
-    tide = useRef<HTMLCanvasElement>(null);
   const count = devices.length,
     index = devices.indexOf(current),
     start = Math.floor(index / 6) * 6;
@@ -80,7 +79,6 @@ export function Beacon<D extends Unit>({
     angle: bearing,
     pure,
     spin: -0.31,
-    day: options.day,
     motion: options.motion,
     parked: false,
     scan: false,
@@ -103,7 +101,7 @@ export function Beacon<D extends Unit>({
     drag.current = null;
     if (!reduced())
       root.current?.querySelectorAll<HTMLElement>(".b-card").forEach((e) => {
-        if (e.dataset.pos !== "out") bounds.set(e.dataset.slot!, e.getBoundingClientRect());
+        if (e.dataset.pos !== "out" && e.offsetWidth) bounds.set(e.dataset.slot!, e.getBoundingClientRect());
       });
     setGrid(open);
   }
@@ -131,8 +129,8 @@ export function Beacon<D extends Unit>({
     before.current.clear();
   }, [grid]);
   useEffect(() => {
-    if (!el.current || !rays.current || !tide.current || !dial.current) return;
-    const renderer = illuminate(el.current, rays.current, tide.current, dial.current, model.current);
+    if (!el.current || !dial.current) return;
+    const renderer = illuminate(el.current, dial.current, model.current);
     engine.current = renderer;
     return () => {
       renderer?.dispose();
@@ -144,7 +142,6 @@ export function Beacon<D extends Unit>({
       parked: grid,
       pure,
       angle: bearing,
-      day: options.day,
       motion: options.motion,
       stop: options.stopped,
       scan: !!options.scanning,
@@ -166,8 +163,8 @@ export function Beacon<D extends Unit>({
       engine.current?.wake();
       return;
     }
-    const x = (e.clientX - r.x - r.width / 2) / (r.width * (r.width < 620 ? 0.372 : 0.341)),
-      y = (e.clientY - r.y - r.height * 0.526) / (0.347 * r.height);
+    const x = (e.clientX - r.x - r.width / 2) / (r.width * (r.width < 761 ? 0.325 : 0.287)),
+      y = (e.clientY - r.y - r.height * 0.526) / (0.313 * r.height);
     if (Math.hypot(x, y) < 0.19) return;
     model.current.drag = (Math.atan2(x, -y) * 180) / Math.PI;
     engine.current?.wake();
@@ -252,6 +249,9 @@ export function Beacon<D extends Unit>({
     >
       <header className="b-head">
         <div className="b-heading">
+          <div className="b-index" aria-hidden="true">
+            CH. {String(index + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
+          </div>
           <h2>{t(pure ? "beacon.points" : "beacon.title")}</h2>
           <div className="b-numbers">
             <b>{String(count).padStart(2, "0")}</b> {t("stat.policy.devices")} <i />{" "}
@@ -330,8 +330,15 @@ export function Beacon<D extends Unit>({
         </div>
       </header>
       <div ref={el} className="b-sea" inert={grid}>
-        <canvas ref={tide} className="b-tide" aria-hidden="true" />
-        <canvas className="b-optics" ref={rays} aria-hidden="true" />
+        <div className="b-transmission">
+          <StationID light={options.day} />
+        </div>
+        <div className="b-graticule" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
         {pure && <div className="b-instruction">{t("beacon.rotate")}</div>}
         <div
           className="b-steer"
@@ -464,7 +471,7 @@ export function Beacon<D extends Unit>({
                 </span>
                 {focused && !grid && (
                   <span className="b-enter" aria-label={t("beacon.open")}>
-                    ↗
+                    <span>{t("beacon.open")}</span> ↗
                   </span>
                 )}
               </button>

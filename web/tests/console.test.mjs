@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { act, createElement } from "react";
@@ -772,112 +773,91 @@ test("the chart selects by id, bounds each sector, and never starts scanning und
   assert.equal(empty.querySelector("canvas"),null);
 });
 
-test("the isolated lighthouse retains a separated 3D lattice without halo, pedestal or sea", async () => {
-  const { lattice, project, colourCount } = await vite.ssrLoadModule("/src/beacon/prism.ts");
-  const frame = { time: 0, yaw: -0.31, boot: 1, pulse: 1, pure: true, live: true };
-  for (const pitch of [6.25, 9, 12]) {
-    const points = lattice(pitch);
-    const draw = (overrides) => {
-      const dots = [];
-      project(points, { ...frame, ...overrides }, (x, y, hue, power) => {
-        assert.ok(Math.abs(x) < 290 && y > 0 && y < 1000);
-        assert.ok(Number.isInteger(hue) && hue >= 0 && hue < colourCount);
-        assert.ok(power > 0 && power < 3);
-        dots.push([x, y]);
-      });
-      return dots;
-    };
-    const isolated = draw({});
-    assert.ok(isolated.length > 1500);
-    assert.ok(isolated.every(([x]) => Math.abs(x) < 175));
-    for (const [lo, hi] of [[12, 90], [110, 180], [210, 250], [300, 350], [470, 600], [830, 912]]) {
-      assert.ok(isolated.some(([, y]) => y >= lo && y <= hi));
+test("the console, manual, poster and icons share the same self-contained masters", async () => {
+  const { default: Mark, StationID } = await vite.ssrLoadModule("/src/components/BrandMark.tsx");
+  for (const [file, component, options] of [
+    ["../docs/assets/hometower-lockup-dark.svg", StationID, {}],
+    ["../docs/assets/hometower-lockup-light.svg", StationID, { light: true }],
+    ["../docs/assets/hometower-mark.svg", StationID, { mark: true }],
+    ["../docs/assets/hometower-1984.svg", StationID, { poster: true }],
+    ["../docs/assets/hometower-favicon.svg", Mark, { icon: true }],
+    ["public/favicon.svg", Mark, { icon: true }],
+  ]) {
+    const asset = await readFile(new URL("../" + file, import.meta.url), "utf8");
+    assert.equal(asset, renderToStaticMarkup(createElement(component, options)) + "\n", file);
+    const doc = new JSDOM(asset, { contentType: "image/svg+xml" }).window.document;
+    assert.equal(doc.querySelector("script, image, foreignObject, a"), null);
+    const ids = Array.from(doc.querySelectorAll("[id]"), (n) => n.id);
+    assert.equal(new Set(ids).size, ids.length);
+    for (const link of doc.querySelectorAll("[href]")) {
+      assert.ok(link.getAttribute("href").startsWith("#"));
+      assert.ok(doc.getElementById(link.getAttribute("href").slice(1)));
     }
-    assert.ok(draw({ pure: false }).some(([x]) => Math.abs(x) > 220));
-    assert.deepEqual(draw({ pure: false, live: false }), isolated);
-    assert.deepEqual(draw({}), isolated);
-    assert.notDeepEqual(draw({ yaw: 0.43 }), isolated);
-    for (const boot of [0, 0.3, 0.76, 1]) draw({ pure: false, time: 2.7, pulse: 0.4, boot });
+    for (const [, target] of asset.matchAll(/url\(#([\w-]+)\)/g)) assert.ok(doc.getElementById(target));
+    if (!options.icon && !options.mark)
+      assert.equal(doc.querySelector("text").textContent, "HOME NETWORK SYSTEMS");
+    if (options.poster) assert.equal(doc.documentElement.getAttribute("viewBox"), "0 0 800 1000");
   }
 });
 
-test("the dense tower moves independently and clears the water rings at every phase", async () => {
-  const { stage } = await vite.ssrLoadModule("/src/beacon/optics.ts");
-  const { lattice, samplePitch, project } = await vite.ssrLoadModule("/src/beacon/prism.ts");
-  for (const [w, h] of [[320, 302], [390, 551], [620, 793], [1440, 673], [1920, 827]]) {
-    const { height, span, base } = stage(w, h, 0, false);
-    const pitch = samplePitch(height, 1);
-    const dots = lattice(pitch, span);
-    assert.ok(samplePitch(height, 1.7) <= pitch);
-    if (w === 1440) {
-      assert.ok(pitch * height / 1000 < 3);
-      assert.ok(height * span * 0.34 > 250);
-    }
-    const offsets = [];
-    for (const time of [0, 1.2, 2.6, 3.9, 5.2]) {
-      const scene = stage(w, h, time, false);
-      offsets.push(scene.top);
-      assert.equal(scene.base, base);
-      let highest = h, lowest = 0;
-      project(dots, { time, yaw: time, boot: 1, pure: true, live: true, pulse: 1 }, (_, y) => {
-        const pixel = scene.top + y * height / 1000;
-        highest = Math.min(highest, pixel);
-        lowest = Math.max(lowest, pixel);
-      });
-      assert.ok(highest > 0);
-      assert.ok(lowest < base - 0.052 * height, "a visible gap must remain above the emitter");
-    }
-    assert.ok(Math.max(...offsets) - Math.min(...offsets) > 0.012 * height);
-    assert.deepEqual(stage(w, h, 0, true), stage(w, h, 1.2, true));
+test("every frame keeps longitudes on both halves and a complete signal orbit", async () => {
+  const { meridian, meridians } = await vite.ssrLoadModule("/src/components/BrandMark.tsx");
+  const { satellite } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  for (let a = -360; a <= 360; a += 3) {
+    const phase = (a * Math.PI) / 180;
+    const lines = meridians.map((i) => meridian(i, phase));
+    assert.ok(lines.every((d) => /^M0 -96 A[\d.]+ 96 0 0 [01] 0 96$/.test(d)));
+    const east = lines.filter((d) => d.endsWith(" 1 0 96")).length;
+    assert.ok(Math.abs(east - lines.length / 2) <= 1);
+    const [x, y] = satellite(phase).slice(10, -1).split(" ").map(Number);
+    assert.ok(Math.abs((x / 155) ** 2 + (y / 36) ** 2 - 1) < 0.001);
   }
 });
 
-test("the fallback ocean animates discrete samples without a GPU context", async () => {
-  const { fallbackSea } = await vite.ssrLoadModule("/src/beacon/field.ts");
-  function water(time) {
-    const samples = [];
-    const context = {
-      save() {}, restore() {},
-      fillRect(x, y, w, h) {
-        assert.ok(Number.isFinite(x + y) && w < 3 && h < 3);
-        samples.push(y);
-      },
-    };
-    fallbackSea(context, 390, 551, time, false);
-    return samples;
-  }
-  const still = water(0);
-  assert.ok(still.length > 1000);
-  assert.deepEqual(water(0), still);
-  assert.notDeepEqual(water(1), still);
+test("mobile stations have two columns, clear the ident, and preserve clockwise order", async () => {
+  const { slots, position } = await vite.ssrLoadModule("/src/beacon/optics.ts");
+  const coords = slots.map((angle) => position(angle, 320, 352));
+  assert.equal(new Set(coords.map(([x, y]) => x.toFixed() + "/" + y.toFixed())).size, 6);
+  assert.ok(coords.every(([, y]) => y - 17 > 352 * 0.59 && y + 17 < 352));
+  assert.ok(coords[0][0] < 160 && coords[1][0] > 160);
+  for (const [a, b] of [
+    [0, 5],
+    [5, 4],
+    [1, 2],
+    [2, 3],
+  ])
+    assert.ok(coords[b][1] - coords[a][1] > 34);
 });
 
-test("the projected strokes leave a gap over the water, even as the field turns", async () => {
-  const { lattice, project, samplePitch } = await vite.ssrLoadModule("/src/beacon/prism.ts");
-  const { stage } = await vite.ssrLoadModule("/src/beacon/optics.ts");
-  for (const [w, h] of [[320, 302], [390, 551], [768, 900], [1440, 673]]) {
-    const { height, span } = stage(w, h, 0, false);
-    const dots = lattice(samplePitch(height, 1), span);
-    for (const [yaw, time] of [[-0.49, 0], [-0.12, 1.9], [0.25, 3.8]]) {
-      let left = 0, gap = 0, right = 0;
-      project(dots, { pure: true, time, boot: 1, pulse: 1, live: true, yaw }, (x, y, _, power) => {
-        if (power < 0.21 || y < 721 || y > 830) return;
-        if (x < -40) left++;
-        else if (x > 40) right++;
-        else gap++;
-      });
-      assert.ok(left > 50 && right > 50, "both tails stay visible");
-      assert.ok(gap < (left + right) * 0.25, "the gap must not fill into a solid pedestal");
-    }
-  }
+test("the empty device view offers discovery without triggering a scan", async () => {
+  const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const props = {
+    devices: [],
+    query: "",
+    pins: [],
+    empty: "No devices",
+    beacon: {
+      day: false,
+      motion: false,
+      stopped: false,
+      discover: assert.fail,
+      scan: assert.fail,
+      list: assert.fail,
+    },
+  };
+  const view = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, props)));
+  assert.ok(view.querySelector(".first-use .ht-station"));
+  assert.equal(view.querySelector(".empty").textContent, props.empty);
+  assert.equal(view.querySelectorAll(".first-use button").length, 1);
+  assert.equal(view.querySelector(".b-marker, .b-scan, .b-steer"), null);
 });
 
-test("the source charges before a pulse leaves for the selected device", async () => {
-  const { signal } = await vite.ssrLoadModule("/src/beacon/optics.ts");
-  assert.deepEqual(signal(0), { rise: 0, charge: 0, flight: 0 });
-  assert.ok(signal(0.3).rise > 0 && signal(0.3).flight === 0);
-  assert.equal(signal(0.62).charge, 1);
-  assert.equal(signal(0.62).flight, 0);
-  assert.ok(signal(0.8).flight > 0 && signal(0.8).flight < 1);
-  assert.deepEqual(signal(1), { rise: 1, charge: 0, flight: 1 });
+test("the small graphic plates distinguish device types without guessing from a label", async () => {
+  const { Hardware } = await vite.ssrLoadModule("/src/components/Hardware.tsx");
+  const draw = (kind) => renderToStaticMarkup(createElement(Hardware, { kind, online: true }));
+  const types = ["nas", "computer", "laptop", "tv", "phone", "network", "unknown"];
+  assert.equal(new Set(types.map(draw)).size, types.length);
+  assert.equal(draw("nas"), draw("SERVER"));
+  assert.equal(draw("nas-office"), draw("unknown"));
+  assert.equal(draw(undefined), draw("unknown"));
 });

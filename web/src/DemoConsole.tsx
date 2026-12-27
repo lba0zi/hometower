@@ -182,23 +182,25 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
 
   return (
     <div className="shell">
-      <TopBar
-        mode="demo"
-        lang={lang}
-        onLang={onLang}
-        theme={theme}
-        onTheme={onTheme}
-        motion={motion}
-        onMotion={onMotion}
-        stop={stop}
-        stopping={stopping}
-        onStop={engage}
-        safety={() => navigate("safety")}
-        error={syncError}
-        lastSync={lastSync}
-        onRefresh={() => refresh()}
-      />
-      <Navigation {...navigation} />
+      <div className="station-nav">
+        <TopBar
+          mode="demo"
+          lang={lang}
+          onLang={onLang}
+          theme={theme}
+          onTheme={onTheme}
+          motion={motion}
+          onMotion={onMotion}
+          stop={stop}
+          stopping={stopping}
+          onStop={engage}
+          safety={() => navigate("safety")}
+          error={syncError}
+          lastSync={lastSync}
+          onRefresh={() => refresh()}
+        />
+        <Navigation {...navigation} />
+      </div>
       {stopError && (
         <div className="notice stop" role="alert">
           {stopError}
