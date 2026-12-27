@@ -21,6 +21,7 @@ import { formatStamp } from "../format";
 import { KeyIcon, ShieldIcon } from "./Icons";
 
 interface VaultProps {
+  initialGrant?: { deviceId: string; clientId: string };
   refresh: () => Promise<boolean>;
   clients: AgentClient[];
   grants: AgentGrant[];
@@ -58,6 +59,7 @@ function splitList(value: string): string[] {
 }
 
 export default function Vault({
+  initialGrant,
   refresh,
   clients,
   grants,
@@ -90,8 +92,11 @@ export default function Vault({
   const [clientName, setClientName] = useState<string>("");
   const [newDiscoveryRead, setNewDiscoveryRead] = useState<boolean>(false);
   const [newOnboardingRequest, setNewOnboardingRequest] = useState<boolean>(false);
-  const [grantClient, setGrantClient] = useState<string>("");
-  const [grantDevice, setGrantDevice] = useState<string>("");
+  // Map links only preselect existing records. Saving still requires a fresh edit.
+  const [grantClient, setGrantClient] = useState(() =>
+    clients.find(c => !c.revoked && c.id === initialGrant?.clientId)?.id ?? "");
+  const [grantDevice, setGrantDevice] = useState(() =>
+    devices.find(d => d.id === initialGrant?.deviceId)?.id ?? "");
   const [policyDevice, setPolicyDevice] = useState<string>("");
   const [mounts, setMounts] = useState<string>("/");
   const [services, setServices] = useState<string>("");

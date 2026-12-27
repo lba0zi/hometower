@@ -192,9 +192,6 @@
   .shell :is(button, details, input, textarea, select, [tabindex], .notice, .surface) {
     scroll-margin-top: calc(var(--hnav) + 14px);
   }
-  .shell .inspect {
-    top: calc(var(--hnav) + 20px);
-  }
   .shell > .footer {
     padding: 18px 0;
     border-top: 1px solid var(--line);

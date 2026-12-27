@@ -272,8 +272,7 @@ pre,
   font: 600 13px var(--font-mono);
   color: var(--brand);
 }
-.more,
-.return {
+.more {
   display: none !important;
 }
 .btn,
@@ -351,7 +350,7 @@ pre,
   background: var(--ink-3);
 }
 @media (hover: hover) {
-  :is(.btn, .tab, .unit, .filter-pill, .tool, .island):hover:not(:disabled) {
+  :is(.btn, .tab, .filter-pill, .tool, .island):hover:not(:disabled) {
     box-shadow:
       inset 0 0 0 1px var(--brand),
       var(--lift);
@@ -420,7 +419,6 @@ button:active:not(:disabled) {
 }
 .metrics,
 .metrics > *,
-.segments,
 .btn-row,
 .card-tools,
 .chip-row,
@@ -456,48 +454,9 @@ button:active:not(:disabled) {
 .metrics div:nth-child(2) strong {
   color: var(--ok);
 }
-.segments {
-  position: relative;
-  isolation: isolate;
-  background: var(--well);
-  padding: 4px;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0;
-  border-radius: 1px;
-}
-.segments button {
-  padding: 7px 14px;
-  font-size: 13px;
-  color: var(--ink-3);
-}
-.segments [aria-pressed="true"] {
-  color: var(--ink);
-  font-weight: 650;
-}
-.segments:before {
-  content: "";
-  position: absolute;
-  inset: 4px auto 4px 4px;
-  width: calc(50% - 4px);
-  background: var(--panel);
-  border-radius: 1px;
-  box-shadow: 0 1px 4px #17130624;
-  z-index: -1;
-}
-.segments[data-map="true"]:before {
-  transform: translateX(100%);
-}
 .stack:has(.surface) > :is(.overview, .bench),
-.overview:has(.chart) ~ .bench,
 .surface ~ .surface {
   display: none;
-}
-.bench {
-  display: grid;
-  grid-template-columns: 1.42fr 1fr;
-  gap: clamp(24px, 3vw, 56px);
-  align-items: start;
 }
 .search {
   padding: 0 14px;
@@ -519,28 +478,6 @@ button:active:not(:disabled) {
 .search:focus-within {
   outline: 2px solid var(--brand);
 }
-.unit {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 80px 1fr auto 14px;
-  text-align: left;
-  gap: 14px;
-  padding: 10px 16px 10px 8px;
-  width: 100%;
-  border-bottom: 1px solid var(--line);
-}
-.unit[aria-pressed="true"] {
-  background: var(--panel);
-  border-radius: 1px;
-  box-shadow:
-    inset 4px 0 var(--ink-2),
-    var(--lift);
-}
-.unit b {
-  font-size: 16px;
-  font-weight: 620;
-}
-.unit small,
 .device-meta,
 .hint,
 .card-sub,
@@ -557,9 +494,6 @@ button:active:not(:disabled) {
   color: var(--ink-3);
   font-size: 13px;
   line-height: 1.6;
-}
-.unit small {
-  margin-top: 4px;
 }
 /* Signal identity: a single phosphor colour, a tiny satellite and the
    hard highlight of the station's aluminium lettering. */
@@ -664,10 +598,6 @@ button:active:not(:disabled) {
     filter: none;
   }
 }
-.unit .device-status {
-  min-width: 152px;
-  max-width: min(38vw, 248px);
-}
 .chip-row > .device-status {
   margin-right: 14px;
   --signal-size: 52px;
@@ -676,32 +606,14 @@ button:active:not(:disabled) {
   padding-left: 12px;
   border-left: 1px solid var(--line);
 }
-@media (max-width: 600px) {
-  .unit .device-status {
-    --signal-size: 44px;
-    min-width: min(34vw, 132px);
-    gap: 6px;
-  }
-  .unit .link-tag {
-    font-size: 13px;
-  }
-  .unit .link-detail {
-    font-size: 11px;
-    letter-spacing: 0;
-    font-family: inherit;
-  }
-  .unit .link-detail::before {
-    display: none;
-  }
-}
 
 /* The active carrier moves continuously. Pending devices only sweep once
    when selected; the animation never initiates a network operation. */
 .beacon:not([data-stop="true"]) :is(.b-marker, .b-card[aria-pressed="true"]) .signal-orbit,
-.unit:is([aria-pressed="true"], :hover) .signal-orbit {
+.cm:not([data-stop="true"]) .cm-node:is([aria-pressed="true"], :hover) .signal-orbit {
   animation: signal-orbit 5.2s linear infinite;
 }
-:is(.unit, .b-card, .b-marker):is([aria-pressed="true"], :hover, :focus-visible) .signal-sweep {
+:is(.cm-node, .b-card, .b-marker):is([aria-pressed="true"], :hover, :focus-visible) .signal-sweep {
   animation: signal-acquire 1.35s cubic-bezier(.24,.64,.18,1);
 }
 @keyframes signal-orbit {
@@ -713,51 +625,15 @@ button:active:not(:disabled) {
   from { transform: rotate(-315deg); }
   to { transform: rotate(45deg); }
 }
-.unit > span:last-child {
-  font-size: 24px;
-  color: var(--ink-3);
-}
 .hardware {
   width: 100%;
   max-width: 100%;
-}
-.inspect {
-  position: sticky;
-  top: 22px;
-  isolation: isolate;
-}
-.sheet {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 1px;
-  box-shadow: var(--lift);
-  position: relative;
-}
-.plate {
-  margin: 8px;
-  background:
-    linear-gradient(var(--line) 1px, transparent 1px) center/22px 22px,
-    linear-gradient(90deg, var(--line) 1px, transparent 1px) center/22px 22px,
-    var(--well);
-  border-radius: 1px;
-  text-align: center;
-  position: relative;
-  padding: 0 0 16px;
-}
-.plate svg {
-  width: 64%;
-  max-height: 212px;
 }
 .card {
   background: var(--panel);
   padding: clamp(18px, 2vw, 32px);
   border: 1px solid var(--line);
   border-radius: 1px;
-}
-.sheet .device {
-  border: none;
-  background: none;
-  padding-top: 14px;
 }
 .device-name,
 .card-title,
@@ -1433,13 +1309,6 @@ textarea.input {
   .app {
     --pad: 24px;
   }
-  .unit {
-    grid-template-columns: 62px 1fr auto 8px;
-    gap: 9px;
-  }
-  .bench {
-    grid-template-columns: 1.2fr 1fr;
-  }
 }
 @media (max-width: 1060px) {
   .table,
@@ -1471,24 +1340,6 @@ textarea.input {
   }
 }
 @media (max-width: 940px) {
-  .bench {
-    grid-template-columns: 1fr;
-  }
-  .bench[data-open="false"] .inspect,
-  .bench[data-open="true"] .roster,
-  .stack:has(.bench[data-open="true"]) .overview {
-    display: none;
-  }
-  .return {
-    display: inline-flex !important;
-    margin-bottom: 14px;
-  }
-  .unit {
-    grid-template-columns: 78px 1fr auto 12px;
-  }
-  .inspect {
-    position: static;
-  }
   .metrics {
     gap: 16px;
   }
@@ -1655,24 +1506,8 @@ textarea.input {
   .metrics strong {
     font-size: 20px;
   }
-  .segments {
-    width: 100%;
-  }
-  .unit {
-    grid-template-columns: 62px 1fr auto 8px;
-    padding: 11px 8px;
-    gap: 9px;
-  }
-  .unit b {
-    font-size: 15px;
-  }
-  .unit small,
   .device-status {
     font-size: 12px;
-  }
-  .unit[aria-pressed="true"] {
-    background: none;
-    box-shadow: none;
   }
   .btn,
   .filter-pill,
@@ -1720,10 +1555,6 @@ textarea.input {
   .app {
     --pad: 11px;
   }
-  .unit {
-    grid-template-columns: 50px 1fr auto 6px;
-    gap: 5px;
-  }
   .island-slot {
     width: 115px;
   }
@@ -1737,17 +1568,6 @@ textarea.input {
   .brand {
     width: 58px;
   }
-}
-.plate-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  text-align: left;
-  padding: 6px 8px 0 16px;
-  color: var(--ink-2);
-}
-.plate-head .mono {
-  padding-top: 8px;
 }
 .pin {
   width: 44px;
@@ -1947,10 +1767,6 @@ section.fold {
   }
 }
 @media (max-width: 760px) {
-  .segments button {
-    min-height: 40px;
-    padding: 5px;
-  }
   .chip-row > .chip {
     max-width: 100%;
   }
@@ -1970,12 +1786,8 @@ section.fold {
 .shell [data-link] .hardware {
   color: var(--link-color);
 }
-.plate .hardware {
-  margin-top: 14px;
-  background: var(--well);
-  border-inline: 1px solid var(--line);
-}
 .shell .bench.first-use {
+  display: grid;
   grid-template-columns: 1fr;
   justify-items: center;
   align-content: center;
@@ -2004,18 +1816,14 @@ section.fold {
   margin-inline-end: 9px;
   background: repeating-linear-gradient(110deg, var(--brand) 0 3px, transparent 3px 5px);
 }
-.plate,
 .card,
-.sheet,
 .wizard-block,
 .receipt,
 .notice,
-.segments,
 .field input {
   border-radius: 1px;
 }
-.shell .card:focus-within,
-.shell .sheet:focus-within {
+.shell .card:focus-within {
   border-color: var(--line-strong);
 }
 .metrics strong,
@@ -2023,9 +1831,6 @@ section.fold {
 .step-status,
 .identifiers {
   font-family: var(--font-mono);
-}
-.segments [aria-pressed="true"] {
-  color: var(--brand);
 }
 .tl-dot {
   border-radius: 0;

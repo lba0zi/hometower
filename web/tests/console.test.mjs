@@ -725,31 +725,134 @@ test("the emergency control exposes only the applicable action", async () => {
   }
 });
 
-test("pinning changes roster order without switching the inspected device", async () => {
+test("the home dial and grid have one map entry and no second device directory", async () => {
   const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
+  const { Overview } = await vite.ssrLoadModule("/src/components/Workspace.tsx");
   const devices = ["a", "b"].map(id => ({
     id, alias: "phone " + id, adoption: "managed", reachability: "online", code: id, address: "example",
   }));
-  const props = {
-    devices, query: "", search: assert.fail, render: d => createElement("output", null, d.id),
-    kind: () => undefined, busy: false, selected: "a", choose: assert.fail, pins: ["b"], pin: assert.fail,
-  };
-  const view = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, props)));
-  assert.equal(view.querySelector(".unit b").textContent, "★ phone b");
-  assert.equal(view.querySelector(".unit[aria-pressed=true] b").textContent, "phone a");
-  assert.equal(view.querySelector("output").textContent, "a");
-  assert.equal(view.querySelectorAll(".inspect").length, 1);
-  const empty = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, { ...props, devices: [], empty: "No match" })));
-  assert.equal(empty.querySelector(".empty").textContent, "No match");
-  assert.equal(empty.querySelector("output"), null);
+  for (const grid of [true, false]) {
+    const props = { devices, kind: () => undefined, busy: false, selected: "a", choose: assert.fail, pins: ["b"],
+      beacon: { motion: false, day: false, stopped: false, grid, setGrid: assert.fail, openMap: assert.fail } };
+    const home = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, props)));
+    assert.equal(home.querySelectorAll(".b-links").length, 1);
+    assert.equal(home.querySelector(".b-list, .roster"), null);
+    assert.equal(home.querySelector(".b-card[aria-pressed=true]").dataset.slot, "a");
+    if (grid) assert.equal(home.querySelector(".b-card").dataset.slot, "b");
+  }
+  const props = { local: true, pending: 0, online: 1, total: 2, navigate: assert.fail, showBeacon: assert.fail };
+  for (const mapOpen of [false, true]) {
+    const view = JSDOM.fragment(renderToStaticMarkup(createElement(Overview, { ...props, mapOpen }, createElement("svg"))));
+    assert.equal(view.querySelector(".map-switch, .segments"), null);
+    assert.equal(!!view.querySelector(".chart"), mapOpen);
+    assert.ok(view.querySelector(".beacon-return"));
+  }
 });
 
-test("the network switch starts on the list and does not mount the network diagram", async () => {
-  const { Overview } = await vite.ssrLoadModule("/src/components/Workspace.tsx");
-  const props = { local: true, pending: 0, online: 0, total: 0, navigate: assert.fail };
-  const view = JSDOM.fragment(renderToStaticMarkup(createElement(Overview, props, createElement("svg"))));
-  assert.equal(view.querySelector(".map-switch").getAttribute("aria-pressed"), "false");
-  assert.equal(view.querySelector(".chart"), null);
+test("map search, grouping, issue filters, compact mode and pinning preserve device identity", async t => {
+  const { default: Topology } = await vite.ssrLoadModule("/src/components/Topology.tsx");
+  const { useDeviceView } = await vite.ssrLoadModule("/src/components/useDeviceView.ts");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example", pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async url => { requests.push(url); return Response.json({}); });
+  const devices = Array.from({ length: 8 }, (_, i) => ({
+    id: "d" + i, code: "HT" + i, alias: i < 2 ? "Twin" : "Extra", address: "host-" + i + ".example",
+    group: i === 0 ? "Office" : "Lab", protocol: "ssh", osFamily: "linux", adoption: "managed",
+    reachability: i === 0 ? "offline" : "online", paused: i === 3,
+  }));
+  devices[2].adoption = "pairable";
+  devices[4].credentialStatus = "missing";
+  devices[5].remoteCleanupPending = true;
+  devices[6].inspectionCard = { mode: "balanced", lastError: "timeout" };
+  devices[7].adoption = "pending_verify";
+  const renderDevice = d => createElement("output", null, d.id);
+  function MapView({ devices }) {
+    const view = useDeviceView();
+    return createElement(Topology, { devices, ...view.mapProps, clients: [], grants: [], events: [],
+      navigate: assert.fail, pendingApprovals: 0, renderDevice });
+  }
+  const render = devices => act(() => root.render(createElement(MapView, { devices })));
+  const nodes = () => [...main.querySelectorAll('[data-side="devices"] .cm-node')];
+  const click = selector => act(() => main.querySelector(selector).click());
+  const search = value => act(() => {
+    const input = main.querySelector("input");
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await render(devices);
+  assert.equal(main.querySelector(".cm").dataset.compact, "true");
+  await click(".cm-compact");
+  assert.equal(main.querySelector(".cm").dataset.compact, "false");
+  await search("  TwIN ");
+  assert.equal(nodes().length, 2);
+  const enter = new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  main.querySelector("input").dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(document.activeElement, nodes()[0]);
+  assert.equal(main.querySelector("output"), null);
+  await act(() => nodes()[1].click());
+  await click(".cm-detail .pin");
+  assert.match(nodes()[0].textContent, /★.*Twin/);
+  assert.equal(main.querySelector("output").textContent, "d1");
+  await search("host-0");
+  assert.equal(nodes().length, 1);
+  assert.equal(main.querySelector("output"), null);
+  await search("oFFiCe");
+  assert.equal(nodes().length, 1);
+  await search("no-such-node");
+  assert.equal(nodes().length, 0);
+  assert.ok(main.querySelector(".cm-empty"));
+  await click(".cm-clear");
+  for (const [key, count] of [["pending", 2], ["offline", 1], ["online", 4], ["issues", 4], ["all", 8]]) {
+    await click('[data-filter="' + key + '"]');
+    assert.equal(nodes().length, count);
+  }
+  await act(() => {
+    const group = main.querySelector(".cm-group");
+    group.value = "Lab";
+    group.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  assert.equal(nodes().length, 7);
+  await click('[data-filter="offline"]');
+  assert.equal(nodes().length, 0);
+  await click(".cm-clear");
+  await act(() => nodes()[0].click());
+  assert.equal(main.querySelector("output").textContent, "d1");
+  await render(devices.filter(d => d.id !== "d1"));
+  assert.equal(main.querySelector("output"), null);
+  await render(devices);
+  assert.equal(main.querySelector("output"), null);
+  assert.deepEqual(requests, []);
+});
+
+test("grant links only preselect matching IDs and never prepare an authorization change", async () => {
+  const { default: Vault } = await vite.ssrLoadModule("/src/components/Vault.tsx");
+  const clients = ["a", "b", "retired"].map(id => ({
+    id, code: "agent-" + id, displayName: "Same", revoked: id === "retired", createdAt: "2026-10-10T08:00:00Z",
+  }));
+  const devices = ["a", "b"].map(id => ({ id, alias: "Same", code: "device-" + id, protocol: "ssh", osFamily: "linux" }));
+  for (const [clientId, deviceId, wantClient, wantDevice] of [
+    ["b", "a", "b", "a"], ["retired", "b", "", "b"], ["a", "missing", "a", ""], ["", "", "", ""],
+  ]) {
+    const block = JSDOM.fragment(renderToStaticMarkup(createElement(Vault, {
+      clients, devices, initialGrant: { clientId, deviceId }, grants: [], files: [], policies: [],
+      busy: false, created: null, onSaveGrant: assert.fail,
+    }))).querySelector("#grant");
+    const [client, device] = block.querySelectorAll("select");
+    assert.equal(client.value, wantClient);
+    assert.equal(device.value, wantDevice);
+    assert.ok(block.querySelector(".read-editor button.btn-primary").disabled);
+    assert.equal(block.querySelector(".read-editor input:checked"), null);
+  }
 });
 
 test("the connection map matches IDs, filters grants, and never treats old readings as live traffic", async t => {
@@ -764,7 +867,7 @@ test("the connection map matches IDs, filters grants, and never treats old readi
     dom.window.close();
     for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
   });
-  const calls = [];
+  const calls = [], links = [];
   t.mock.method(globalThis, "fetch", (url, init) => new Promise(resolve => {
     calls.push({ url, method: init.method ?? "GET", signal: init.signal, resolve });
   }));
@@ -786,10 +889,21 @@ test("the connection map matches IDs, filters grants, and never treats old readi
   const props = {
     clients, devices, grants, policies: [{ deviceId: "d4", allowedServices: ["new"] }],
     stale: false, checks: { phases: {}, run: assert.fail }, navigate: assert.fail, pendingApprovals: 3,
+    onAccess: (...pair) => links.push(pair),
     events: [{ id: "e", deviceCode: devices[0].code, clientCode: clients[0].code,
       time: "2026-10-10T08:00:00Z", action: "system_health", resultCode: "ok", note: "private-note" }],
   };
-  const render = extra => act(() => root.render(createElement(Topology, { ...props, ...extra })));
+  const { useDeviceView } = await vite.ssrLoadModule("/src/components/useDeviceView.ts");
+  const { default: Card } = await vite.ssrLoadModule("/src/components/LocalDeviceCard.tsx");
+  function MapView(options) {
+    const view = useDeviceView();
+    const renderDevice = device => createElement(Card, {
+      device, stopped: options.emergencyStop, cardChecks: options.checks, actions: {}, busy: false,
+      probe: null, verifyNote: null,
+    });
+    return createElement(Topology, { ...options, ...view.mapProps, renderDevice });
+  }
+  const render = extra => act(() => root.render(createElement(MapView, { ...props, ...extra })));
   const bank = side => [...main.querySelectorAll('[data-side="' + side + '"] .cm-node')];
   const dots = () => main.querySelectorAll(".cm-pulse").length;
   await render({});
@@ -808,6 +922,8 @@ test("the connection map matches IDs, filters grants, and never treats old readi
   assert.equal(main.querySelectorAll(".cm-event").length, 1);
   assert.equal(main.querySelectorAll(".cm-grant").length, 2); // retained paused grant, no revoked one
   assert.ok(!main.textContent.includes("private-note"));
+  await act(() => main.querySelector(".cm-detail h4 button").click());
+  assert.deepEqual(links, [["d0", "c0"]]);
   assert.equal(dots(), 0);
   await act(() => calls[0].resolve(Response.json({ operations: [
     { clientId: "c0", deviceId: "d0", action: "system_health" },
@@ -841,12 +957,13 @@ test("a demo connection map uses only its own grants and does not invent SSH lin
     clients: [{ id: "agent", code: "agent", displayName: "Agent", revoked: false }],
     devices: [{ id: "unit", hostname: "Box", platform: "Android", adoption: "managed", reachability: "online" }],
     grants: [{ clientId: "agent", deviceId: "unit", actions: ["service_health"] }],
-    events: [], pendingApprovals: 0, navigate: assert.fail,
+    events: [], pendingApprovals: 0, navigate: assert.fail, pins: [], deviceId: "",
   }));
   const fragment = JSDOM.fragment(markup);
   assert.equal(fragment.querySelector('[data-side="agents"] .cm-node').dataset.tone, "managed");
   assert.equal(fragment.querySelector('[data-side="devices"] .cm-type').textContent, "Android");
   assert.equal(fragment.querySelector(".cm-pulse"), null);
+  assert.equal(fragment.querySelector(".cm-group"), null);
 });
 
 test("chart takes the short arc across north and keeps positions inside the viewport", async () => {
@@ -870,9 +987,9 @@ test("the chart selects by id, bounds each sector, and never starts scanning und
     reachability: "online", adoption: "managed", platform:"linux",
   }));
   const props = {
-    devices, query: "", search: assert.fail, render: assert.fail,
-    kind: d => d.platform, busy: false, selected: "8", choose: assert.fail, pins: [], pin: assert.fail,
-    beacon: { day:false, motion:true, stopped:true, discover:assert.fail, scan:assert.fail, list:assert.fail },
+    devices,
+    kind: d => d.platform, busy: false, selected: "8", choose: assert.fail, pins: [],
+    beacon: { day:false, motion:true, stopped:true, discover:assert.fail, scan:assert.fail, openMap:assert.fail, grid:false, setGrid:assert.fail },
   };
   const draw = overrides => JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, {...props, ...overrides})));
   const view = draw({});
@@ -948,7 +1065,6 @@ test("the empty device view offers discovery without triggering a scan", async (
   const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
   const props = {
     devices: [],
-    query: "",
     pins: [],
     empty: "No devices",
     beacon: {
@@ -957,7 +1073,7 @@ test("the empty device view offers discovery without triggering a scan", async (
       stopped: false,
       discover: assert.fail,
       scan: assert.fail,
-      list: assert.fail,
+      openMap: assert.fail, grid: false, setGrid: assert.fail,
     },
   };
   const view = JSDOM.fragment(renderToStaticMarkup(createElement(Fleet, props)));
@@ -1280,7 +1396,8 @@ test("SSH password errors explain what happened in the router wizard and immedia
   }
 });
 
-test("home, device list and inspection distinguish setup from a successful network probe", async () => {
+test("home, map and management panel distinguish setup from a successful network probe", async () => {
+  const { default: Topology } = await vite.ssrLoadModule("/src/components/Topology.tsx");
   const { Fleet } = await vite.ssrLoadModule("/src/components/Fleet.tsx");
   const { default: Card } = await vite.ssrLoadModule("/src/components/LocalDeviceCard.tsx");
   const { LangContext } = await vite.ssrLoadModule("/src/i18n/index.ts");
@@ -1300,25 +1417,26 @@ test("home, device list and inspection distinguish setup from a successful netwo
     username: "operator", port: 22, protocol: "ssh", osFamily: "linux", adoption, reachability, paused,
   }));
   const props = {
-    devices, query: "", search: assert.fail, choose: assert.fail, pin: assert.fail,
+    devices, choose: assert.fail, togglePin: assert.fail, selectDevice: assert.fail,
+    clients: [], events: [], grants: [], navigate: assert.fail, pendingApprovals: 0,
     pins: [], kind: () => "router", busy: false,
-    render: device => createElement(Card, { device, actions: {}, busy: false, probe: null, verifyNote: null }),
+    renderDevice: device => createElement(Card, { device, actions: {}, busy: false, probe: null, verifyNote: null }),
   };
   const draw = overrides => JSDOM.fragment(renderToStaticMarkup(
-    createElement(LangContext.Provider, { value: "zh-CN" }, createElement(Fleet, { ...props, ...overrides })),
+    createElement(LangContext.Provider, { value: "zh-CN" }, createElement(overrides.beacon ? Fleet : Topology, { ...props, ...overrides })),
   ));
   for (const [i, [, , , state, label, detail]] of cases.entries()) {
     const selected = String(i);
-    const home = draw({ selected, beacon: { day: false, motion: false, stopped: false, list: assert.fail } });
-    const list = draw({ selected });
+    const home = draw({ selected, beacon: { day: false, motion: false, stopped: false, openMap: assert.fail, grid: false, setGrid: assert.fail } });
+    const map = draw({ deviceId: selected });
     assert.equal(home.querySelector(".b-managed b").textContent, "4");
     assert.equal(home.querySelector(".b-pending b").textContent, "2");
     assert.equal(home.querySelector(".b-online b").textContent, "1");
     for (const node of [
       home.querySelector(".b-marker[aria-pressed=true]"),
       home.querySelector(".b-card[aria-pressed=true]"),
-      list.querySelector(".unit[aria-pressed=true]"),
-      list.querySelector(".inspect .chip-row"),
+      map.querySelector('.cm-bank[data-side="devices"] .cm-node[aria-pressed=true]'),
+      map.querySelector(".cm-detail .chip-row"),
     ]) {
       assert.equal(node.querySelector(".device-status").dataset.link, state);
       const mark = node.querySelector(".device-status .signal-mark");
@@ -1332,7 +1450,7 @@ test("home, device list and inspection distinguish setup from a successful netwo
         assert.ok(node.getAttribute("aria-label").includes(detail));
       }
     }
-    assert.equal(list.querySelector(".plate").dataset.link, state);
+    assert.equal(map.querySelector(".cm-detail header strong").textContent, devices[i].alias);
   }
 });
 

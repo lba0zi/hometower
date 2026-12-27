@@ -229,8 +229,14 @@ device automatically.
 You can also trigger a scan immediately from the console or with
 `POST /api/local/discovery/scan`. A discovered device is only a hint: it never
 pairs, never connects and never becomes a device on its own. You can ignore a
-device, mark it unsupported, or add it to the device list, which creates a
-device in `pending_verify` and still requires host key confirmation.
+device, mark it unsupported, or add it to HomeTower. A new device starts
+in `pending_verify` and still requires host key confirmation.
+
+Open **Connection map** from the home screen to find a device by name, IP
+or group. Select a device to view its readings and recent activity, start
+setup, or open **Device settings**. Select an agent and a device before
+opening the permissions editor to preselect both without changing access.
+Filters affect the map only. **Check all** still covers every eligible device.
 
 ## 10. Let an agent inspect a managed device (M2)
 

@@ -1,5 +1,6 @@
 import { isConnected } from "./components/DeviceStatus";
 import { Fleet } from "./components/Fleet";
+import { useDeviceView } from "./components/useDeviceView";
 import { Navigation, Overview, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -50,10 +51,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
 
-  const [pins, setPins] = useState<string[]>([]);
-  const [chart, setChart] = useState<"home" | "list" | "map">("home");
-  const [selected, setSelected] = useState("");
-  const [query, setQuery] = useState("");
+  const view = useDeviceView();
   const [tab, setTab] = useState<Tab>("devices");
   const [client, setClient] = useState<string>("client-a");
   const [deviceId, setDeviceId] = useState<string>("");
@@ -266,25 +264,27 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
           )}
           {tab === "devices" && (
             <div className="stack workspace">
-              {(chart !== "home" || !devices.length) && (
+              {(view.mapOpen || !devices.length) && (
                 <Overview
-                  mapOpen={chart === "map"}
-                  setMapOpen={(show) => setChart(show ? "map" : "list")}
-                  showBeacon={() => {
-                    setQuery("");
-                    setChart("home");
-                    window.scrollTo(0, 0);
-                  }}
+                  mapOpen={view.mapOpen}
+                  showBeacon={view.showBeacon}
                   {...navigation}
                   total={devices.length}
                   online={devices.filter(isConnected).length}
                 >
                   <Topology
+                    {...view.mapProps}
+                    renderDevice={(device) => (
+                      <DeviceRadar
+                        devices={[device]}
+                        busy={busy}
+                        onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
+                      />
+                    )}
                     clients={topoClients}
                     devices={devices}
                     grants={topoGrants}
                     events={events}
-                    lastSync={lastSync}
                     stale={!!syncError}
                     navigate={navigate}
                     emergencyStop={stop || stopping}
@@ -294,42 +294,21 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
                   />
                 </Overview>
               )}
-              <Fleet
-                beacon={
-                  chart === "home"
-                    ? {
-                        day: theme === "light",
-                        motion,
-                        stopped: stop || stopping,
-                        list: (map = false) => {
-                          setChart(map ? "map" : "list");
-                          window.scrollTo(0, 0);
-                        },
-                      }
-                    : undefined
-                }
-                pins={pins}
-                pin={setPins}
-                query={query}
-                search={setQuery}
-                selected={selected}
-                choose={setSelected}
-                busy={busy}
-                devices={devices.filter((d) =>
-                  [d.code, d.hostname, d.platform, d.address].some((v) =>
-                    v?.toLowerCase().includes(query.trim().toLowerCase()),
-                  ),
-                )}
-                empty={devices.length ? t("common.empty") : t("dev.empty")}
-                kind={(d) => d.platform}
-                render={(device) => (
-                  <DeviceRadar
-                    devices={[device]}
-                    busy={busy}
-                    onRevoke={(grantClient, grantDevice) => void run(() => revokeGrant(grantClient, grantDevice))}
-                  />
-                )}
-              />
+              {!view.mapOpen && (
+                <Fleet
+                  {...view.homeProps}
+                  beacon={{
+                    ...view.beaconProps,
+                    day: theme === "light",
+                    motion,
+                    stopped: stop || stopping,
+                  }}
+                  busy={busy}
+                  devices={devices}
+                  empty={t("dev.empty")}
+                  kind={(d) => d.platform}
+                />
+              )}
             </div>
           )}
           {tab === "approvals" && (

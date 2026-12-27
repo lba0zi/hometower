@@ -33,24 +33,8 @@
     transform: translateX(0) scale(1);
   }
 }
-.segments:before {
-  transition: transform 0.38s cubic-bezier(0.27, 0.87, 0.21, 1.08);
-  animation: pool 0.5s ease-out;
-}
-.segments[data-map="true"]:before {
-  animation: pool-right 0.5s ease-out;
-}
-@keyframes pool {
-  35% {
-    border-radius: 1px;
-    scale: 1.23 0.75;
-  }
-}
-@keyframes pool-right {
-  35% {
-    border-radius: 1px;
-    scale: 1.23 0.75;
-  }
+.cm-facets [aria-pressed="true"] {
+  animation: jelly .32s;
 }
 .island {
   transition:
@@ -115,13 +99,11 @@
   }
 }
 .fold,
-.surface,
-.sheet {
+.surface {
   animation: unfold 0.4s cubic-bezier(0.18, 0.69, 0.2, 1);
   transform-origin: 12% 50%;
 }
 .fold.back,
-.sheet.back,
 .surface:has(.detail-card) {
   --angle: -13deg;
   --offset: -11px;
@@ -143,11 +125,11 @@
   inherits: false;
 }
 .surface > .card,
-.sheet {
+.cm-controls > .card {
   position: relative;
 }
 .workspace[data-working="true"] .surface > .card:after,
-.sheet[data-working="true"]:after {
+.cm-controls[data-working="true"] > .card:after {
   content: "";
   position: absolute;
   inset: -3px;
@@ -224,8 +206,8 @@
   }
 }
 /* Two backing leaves under the inspector follow the disclosure. */
-.inspect:before,
-.inspect:after {
+.cm-controls:before,
+.cm-controls:after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -238,15 +220,15 @@
     transform 0.4s,
     bottom 0.4s;
 }
-.inspect:before {
+.cm-controls:before {
   z-index: -2;
   inset: 28px 20px -13px;
 }
-.inspect:has(.deck[open]):before {
+.cm-controls:has(.deck[open]):before {
   transform: translate(-16px, -17px) rotate(-0.8deg);
   bottom: 18px;
 }
-.inspect:has(.deck[open]):after {
+.cm-controls:has(.deck[open]):after {
   transform: translate(13px, -10px) rotate(0.65deg);
   bottom: 12px;
 }

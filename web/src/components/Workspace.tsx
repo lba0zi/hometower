@@ -84,14 +84,12 @@ export function Overview({
   showBeacon,
   cardChecks,
   mapOpen = false,
-  setMapOpen,
   online,
   children,
 }: Omit<Navigation, "tab"> & {
   showBeacon?: () => void;
   cardChecks?: CardInspections;
   mapOpen: boolean;
-  setMapOpen: (show: boolean) => void;
   total: number;
   online: number;
   children: ReactNode;
@@ -100,7 +98,7 @@ export function Overview({
   return (
     <section className="overview">
       <div className="headline">
-        <h2>{t("ui.home")}</h2>
+        <h2 tabIndex={-1}>{t(mapOpen ? "topo.title" : "ui.home")}</h2>
         <button className="btn start" onClick={() => navigate(local ? "discovery" : "approvals")}>
           ＋ {local ? t("reg.title") : t("appr.create.title")}
         </button>
@@ -127,19 +125,6 @@ export function Overview({
               ← {t("beacon.title")}
             </button>
           )}
-          <div className="segments" data-map={mapOpen}>
-            <button type="button" aria-pressed={!mapOpen} onClick={() => setMapOpen(false)}>
-              {t("dev.title")}
-            </button>
-            <button
-              type="button"
-              className="map-switch"
-              aria-pressed={mapOpen}
-              onClick={() => setMapOpen(true)}
-            >
-              {t("topo.title")}
-            </button>
-          </div>
         </div>
       </div>
       {mapOpen && (

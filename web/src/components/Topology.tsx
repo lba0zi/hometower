@@ -1,15 +1,16 @@
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fetchConnectionActivity, type ConnectionActivity } from "../api";
-import { InspectionReadout } from "../beacon/InspectionReadout";
 import { formatStamp } from "../format";
 import { useLang, useT, type Translate } from "../i18n";
 import type { AgentClient, AgentGrant, AuditEvent, Device, DevicePolicy, OnboardDevice } from "../types";
 import { meridians, sigil } from "./BrandMark";
 import { labelFor } from "./CodeLabel";
-import { deviceStatus, isConnected } from "./DeviceStatus";
+import { DeviceStatus, deviceStatus, isConnected } from "./DeviceStatus";
 import { Hardware } from "./Hardware";
 import { ShieldIcon } from "./Icons";
-import { QuickInspection, type CardInspections } from "./QuickInspection";
+import { hasIssue, useMapFilters } from "./MapFilters";
+import { orderedDevices } from "./useDeviceView";
+import type { CardInspections } from "./QuickInspection";
 import { grantedActions, GrantSummary, useAccessTime } from "./ReadAccess";
 import type { Tab } from "./Workspace";
 
@@ -17,16 +18,21 @@ export type TopoClient = Pick<AgentClient, "id" | "code" | "displayName" | "defa
 type Grant = Pick<AgentGrant, "clientId" | "deviceId" | "revoked" | "actions" | "accessRules">;
 type Unit = Device | OnboardDevice;
 type Tone = "managed" | "idle" | "offline" | "paused";
-interface Props {
+interface Props<D extends Unit> {
   clients: TopoClient[];
-  devices: Unit[];
+  devices: D[];
+  pins: string[];
+  togglePin: (id: string) => void;
+  deviceId: string;
+  selectDevice: (id: string) => void;
+  renderDevice: (device: D) => ReactNode;
+  onAccess?: (deviceId: string, clientId?: string) => void;
   grants: Grant[];
   events: AuditEvent[];
   policies?: DevicePolicy[];
   checks?: CardInspections;
-  onDetail?: (id: string) => void;
   covered?: boolean;
-  lastSync: string;
+  working?: string;
   stale: boolean;
   emergencyStop: boolean;
   keyringBlocked: boolean;
@@ -155,7 +161,7 @@ function Bank({ side, nodes, selected, select, empty }: {
   const t = useT();
   const agents = side === "agents";
   return <section className="cm-bank" data-side={side} aria-label={t(agents ? "topo.clients" : "topo.devices")}>
-    <h3><span>{agents ? "01" : "03"}</span>{t(agents ? "topo.clients" : "topo.devices")} <b>{nodes.length}</b></h3>
+    <h3><span>{agents ? "01" : "03"}</span>{t(agents ? "topo.clients" : "topo.devices")} <b aria-live="polite">{nodes.length}</b></h3>
     <div className="cm-rows">
       {!nodes.length && <p className="cm-empty">{empty}</p>}
       {nodes.map(n => <button type="button" className="cm-node" key={n.id} data-tone={n.tone}
@@ -178,10 +184,13 @@ function Bank({ side, nodes, selected, select, empty }: {
   </section>;
 }
 
-function MapDetail({ device, rows, events, clients, checks, onDetail, navigate, emergencyStop, close }: {
-  device: Unit; rows: { client: TopoClient; grant: Grant; policy?: DevicePolicy }[];
+function MapDetail<D extends Unit>({
+  device, rows, events, clients, checks, renderDevice, navigate, pins, togglePin, working, close, onAccess, agent,
+}: {
+  agent?: TopoClient;
+  device: D; rows: { client: TopoClient; grant: Grant; policy?: DevicePolicy }[];
   close: () => void;
-} & Pick<Props, "events" | "clients" | "checks" | "onDetail" | "navigate" | "emergencyStop">) {
+} & Pick<Props<D>, "events" | "clients" | "checks" | "renderDevice" | "navigate" | "pins" | "togglePin" | "working" | "onAccess">) {
   const t = useT();
   const lang = useLang();
   const ref = useRef<HTMLElement>(null);
@@ -189,29 +198,27 @@ function MapDetail({ device, rows, events, clients, checks, onDetail, navigate, 
     const panel = ref.current;
     if (!panel) return;
     panel.focus({ preventScroll: true });
-    panel.scrollIntoView?.({ block: "nearest" });
+    panel.scrollIntoView?.({ block: "start" });
   }, [device.id]);
-  const card = "inspectionCard" in device ? device.inspectionCard : undefined;
-  const stopped = emergencyStop || ("paused" in device && device.paused);
   const history = events.filter(e => device.code && e.deviceCode === device.code && e.resultCode)
     .sort((a,b) => Date.parse(b.time) - Date.parse(a.time)).slice(0, 3);
   return <section ref={ref} className="cm-detail" tabIndex={-1} aria-label={nameOf(device)}>
     <header>
       <strong><bdi>{nameOf(device)}</bdi></strong>
-      <span>{deviceStatus(t, device).text}</span>
-      {onDetail && <button type="button" onClick={() => onDetail(device.id)}>{t("detail.title")} ↗</button>}
+      <span>{device.code}</span>
+      <button className="pin" type="button" title={t("ui.pin")} aria-label={t("ui.pin")}
+        aria-pressed={pins.includes(device.id)} onClick={() => togglePin(device.id)}>
+        {pins.includes(device.id) ? "★" : "☆"}
+      </button>
       <button type="button" aria-label={t("common.close")} onClick={close}>×</button>
     </header>
     <div className="cm-columns">
+      <section className="cm-controls" data-working={working === device.id}>{renderDevice(device)}</section>
       <section>
-        <h4>{t("inspect.title")}</h4>
-        {card ? <>
-          <InspectionReadout card={card} stopped={stopped} offline={!isConnected(device)}/>
-          {checks && <QuickInspection checks={checks} card={card} id={device.id} name={nameOf(device)} stopped={stopped}/>}
-        </> : <p>{t("readout.empty")}</p>}
-      </section>
-      <section>
-        <h4>{t("detail.authorization")} <button type="button" onClick={() => navigate("vault")}>{t("topo.access")} ↗</button></h4>
+        <h4>{t("detail.authorization")} {onAccess &&
+          <button type="button" onClick={() => onAccess(device.id, agent?.revoked ? undefined : agent?.id)}>
+            {t("topo.access")} ↗
+          </button>}</h4>
         {rows.length ? rows.map(({ client, grant, policy }) => <div key={client.id} className="cm-grant">
           <bdi>{agentName(t, client)}</bdi>
           {client.paused && <span> · {t("vault.paused")}</span>}
@@ -233,15 +240,26 @@ function MapDetail({ device, rows, events, clients, checks, onDetail, navigate, 
   </section>;
 }
 
-export default function Topology(props: Props) {
-  const { clients, grants, devices, policies, stale, lastSync, checks, pendingApprovals, navigate,
+export default function Topology<D extends Unit>(props: Props<D>) {
+  const { clients, grants, devices, policies, stale, checks, pendingApprovals, navigate,
     emergencyStop, keyringBlocked, auditBroken } = props;
   const t = useT();
   const [agentId, setAgent] = useState("");
-  const [deviceId, setDevice] = useState("");
+  const { deviceId, selectDevice: setDevice, pins } = props;
+  // Filtering changes only the device bank. Scope and activity calculations
+  // must keep using the complete inventory, including hidden devices.
   const root = useRef<HTMLDivElement>(null);
+  const jumpToDevices = () => {
+    const bank = root.current?.querySelector<HTMLElement>('[data-side="devices"]');
+    bank?.querySelector("button")?.focus({ preventScroll: true });
+    bank?.scrollIntoView?.({ block: "start" });
+  };
+  const { visible, compact, toolbar } = useMapFilters(devices, () => setDevice(""), jumpToDevices);
   const agent = clients.find(c => c.id === agentId);
-  const device = devices.find(d => d.id === deviceId);
+  const device = visible.find(d => d.id === deviceId);
+  useEffect(() => {
+    if (deviceId && !device) setDevice("");
+  }, [deviceId, device, setDevice]);
   const now = useAccessTime(grants);
   const stopped = emergencyStop || stale;
   const snapshot = useActivity(!!checks && !stopped && !props.covered);
@@ -295,7 +313,7 @@ export default function Topology(props: Props) {
       </>,
     };
   });
-  const deviceNodes: Node[] = devices.map(d => {
+  const deviceNodes: Node[] = orderedDevices(visible, pins).map(d => {
     const status = deviceStatus(t, d);
     const card = "inspectionCard" in d ? d.inspectionCard : undefined;
     const allowed = selectedIDs.has(d.id);
@@ -304,8 +322,9 @@ export default function Topology(props: Props) {
     const busy = ops.length > 0;
     const kind = "alias" in d ? d.sshProfile === "openwrt" ? "router" :
       d.osFamily === "linux" ? "computer" : d.osFamily : d.platform;
-    const tone: Tone = paused ? "paused" : d.adoption !== "managed" ? "idle" :
-      stale || status.state === "offline" || card?.lastError ? "offline" : "managed";
+    const issue = hasIssue(d);
+    const tone: Tone = paused ? "paused" : issue ? "offline" : d.adoption !== "managed" ? "idle" :
+      stale ? "offline" : "managed";
     return {
       id: d.id, busy,
       dim: !!agent && !allowed, tone,
@@ -317,8 +336,10 @@ export default function Topology(props: Props) {
             {card && " · " + t("topo.mode", { mode: t(`inspect.${card.mode}`) })}
             {deviceNames(nameOf(d)) > 1 && " · " + d.code}
           </span>
-          <strong><bdi>{nameOf(d)}</bdi></strong>
-          <span className="cm-state">{status.text}{card?.lastError && !paused && " · " + t("readout.issue")}</span>
+          <strong>{pins.includes(d.id) && <span className="star" aria-hidden="true">★ </span>}<bdi>{nameOf(d)}</bdi></strong>
+          <span className="cm-address"><bdi>{d.address}</bdi>{"group" in d && d.group && <> · <bdi>{d.group}</bdi></>}</span>
+          <DeviceStatus status={status} />
+          {issue && status.state !== "offline" && <span className="cm-issue">{card?.lastError ? t("readout.issue") : t("topo.issues")}</span>}
           {agent && <span className="cm-permit">{t(allowed ? "topo.yes" : suspendedIDs.has(d.id) ? "vault.paused" : "topo.no")}</span>}
           {busy ? ops.map((op, i) => <span key={i} className="cm-current">{actor(op)} · {labelFor(t, "action", op.action)}</span>) :
             !paused && checks?.phases[d.id] === "running" && <span className="cm-current">{t("inspect.running")}</span>}
@@ -337,19 +358,17 @@ export default function Topology(props: Props) {
   };
   const state = emergencyStop ? t("stop.engaged") : stale ? t("topo.unavailable") :
     auditBroken ? t("topo.gate.audit") : keyringBlocked ? t("topo.gate.keyring") : t("stop.released");
-  return <div className="cm" ref={root} data-stop={emergencyStop} onKeyDown={e => {
-    if (e.key === "Escape" && !e.nativeEvent.isComposing && (agent || device)) {
+  return <div className="cm" ref={root} data-compact={compact} data-stop={emergencyStop} onKeyDown={e => {
+    if (e.key === "Escape" && !e.nativeEvent.isComposing && (agent || device) &&
+      !(e.target as HTMLElement).closest("input, select, textarea, [contenteditable]")) {
       e.stopPropagation();
       reset();
     }
   }}>
-    <header className="cm-head">
-      <div><h2>{t("topo.title")}</h2><p>{t("topo.sub")}</p></div>
-      {lastSync && <span>{t("topbar.synced")} <time>{lastSync}</time></span>}
-    </header>
+    {toolbar}
     <div className="cm-grid">
       <Bank nodes={clientNodes} side="agents" selected={agent?.id} empty={t("topo.none")}
-        select={id => { setAgent(agentId === id ? "" : id); setDevice(""); }}/>
+        select={id => setAgent(agentId === id ? "" : id)}/>
       <section className="cm-hub">
         <h3><span>02</span>{t("topo.hub")}</h3>
         <Station/>
@@ -360,7 +379,7 @@ export default function Topology(props: Props) {
             checks && snapshot === undefined ? "…" : t("topo.quiet")}
         </span>
       </section>
-      <Bank nodes={deviceNodes} side="devices" selected={device?.id} empty={t("ld.empty")}
+      <Bank nodes={deviceNodes} side="devices" selected={device?.id} empty={t(devices.length ? "disc.emptyFiltered" : "ld.empty")}
         select={id => setDevice(deviceId === id ? "" : id)}/>
     </div>
     <div className="cm-key">
@@ -370,10 +389,12 @@ export default function Topology(props: Props) {
     {agent && <div className="cm-filter">
       <span role="status"><bdi>{agentName(t, agent)}</bdi> · {agent.revoked ? t("vault.revoked") : agent.paused ?
         t("vault.paused") : t("topo.scope", { count: selectedIDs.size })}</span>
-      <button type="button" onClick={() => navigate("vault")}>{t("topo.access")} ↗</button>
+      {props.onAccess && !agent.revoked && !device && <button type="button" onClick={() => props.onAccess?.("", agent.id)}>
+        {t("topo.access")} ↗
+      </button>}
       <button type="button" onClick={reset}>{t("topo.all")} ×</button>
     </div>}
-    {device && <MapDetail {...props} device={device} rows={scopes.filter(s => s.device === device)}
+    {device && <MapDetail key={device.id} {...props} agent={agent} device={device} rows={scopes.filter(s => s.device === device)}
       close={() => { focusNode("devices"); setDevice(""); }}/>}
     <footer className="cm-safety" data-alert={stopped || keyringBlocked || auditBroken}>
       <span><ShieldIcon width={20} height={20}/>{state}</span>

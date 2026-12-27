@@ -6,7 +6,7 @@ import { useT } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { StationID } from "../components/BrandMark";
 import { Hardware } from "../components/Hardware";
-import { RadarIcon, ServerIcon } from "../components/Icons";
+import { RadarIcon } from "../components/Icons";
 import { nearest, position, slots, wrap } from "./optics";
 import { connectTransmission } from "./transmission";
 
@@ -21,7 +21,9 @@ export interface BeaconOptions {
   scanning?: boolean;
   discover?: () => void;
   scan?: () => void;
-  list: (map?: boolean) => void;
+  openMap: (id?: string) => void;
+  grid: boolean;
+  setGrid: (value: boolean) => void;
 }
 type Unit = Device | OnboardDevice;
 function name(d: Unit) {
@@ -54,7 +56,6 @@ export function Beacon<D extends Unit>({
   options,
   current,
   select,
-  inspect,
   kind,
   busy,
 }: {
@@ -62,13 +63,12 @@ export function Beacon<D extends Unit>({
   options: BeaconOptions;
   current: D;
   select: (id: string) => void;
-  inspect: () => void;
   kind: (device: D) => string | undefined;
   busy: boolean;
 }) {
   const t = useT();
   const readoutId = useId();
-  const [grid, setGrid] = useState(false);
+  const { grid, setGrid } = options;
   const [pure, setPure] = useState(
     () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("points") === "1",
   );
@@ -319,11 +319,7 @@ export function Beacon<D extends Unit>({
               )}
             </svg>
           </button>
-          <button type="button" className="b-list" onClick={() => options.list()} aria-label={t("dev.title")}>
-            <ServerIcon width={17} height={17} />
-            <span>{t("dev.title")}</span>
-          </button>
-          <button type="button" className="b-links" onClick={() => options.list(true)}
+          <button type="button" className="b-links" onClick={() => options.openMap()}
             aria-label={t("topo.title")} title={t("topo.title")}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
               <path d="M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4"/>
@@ -441,7 +437,7 @@ export function Beacon<D extends Unit>({
                   data-slot={d.id}
                   data-pos={out ? "out" : pos}
                   data-link={status.state}
-                  aria-label={name(d) + " · " + status.text + (focused && !grid ? " · " + t("beacon.open") : "")}
+                  aria-label={name(d) + " · " + status.text + (grid || focused ? " · " + t("beacon.open") : "")}
                   aria-pressed={focused}
                   aria-describedby={description}
                   disabled={busy && !options.scanning}
@@ -451,12 +447,8 @@ export function Beacon<D extends Unit>({
                       ignore.current = false;
                       return;
                     }
-                    if (grid) {
-                      select(d.id);
-                      expand(false);
-                      root.current?.querySelector<HTMLButtonElement>(".b-grid")?.focus();
-                    } else if (!focused) select(d.id);
-                    else if (!busy) inspect();
+                    if (!grid && !focused) select(d.id);
+                    else if (!busy) options.openMap(d.id);
                   }}
                 >
                   <Hardware kind={kind(d)} online={status.state === "online"} />

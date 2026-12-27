@@ -7,7 +7,7 @@ import type { OnboardDevice, ProbeResult } from "../types";
 import { deviceSourceLabel, osFamilyLabel, protocolLabel, useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
-import { KeyIcon, PlatformIcon } from "./Icons";
+import { KeyIcon } from "./Icons";
 
 export interface DeviceActions {
   probe: (id: string) => Promise<void>;
@@ -91,16 +91,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
   return (
     <article className="card device compact">
       <div className="device-head">
-        <span className="device-icon">
-          <PlatformIcon platform={device.platform} />
-        </span>
-        <div>
-          <p className="device-name">{device.alias}</p>
-          <p className="device-meta mono">
-            {device.username}@{device.address}:{device.port}
-          </p>
-          <p className="device-meta">{device.code}</p>
-        </div>
+        <p className="device-meta mono">{device.username}@{device.address}:{device.port}</p>
       </div>
 
       <div className="chip-row">

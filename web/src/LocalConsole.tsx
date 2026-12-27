@@ -2,6 +2,7 @@ import { managementError } from "./components/MCPSetup";
 import { isConnected } from "./components/DeviceStatus";
 import { RouterGuide, routerHint } from "./components/RouterGuide";
 import { Fleet } from "./components/Fleet";
+import { useDeviceView } from "./components/useDeviceView";
 import { Navigation, Overview, Surface, type Tab } from "./components/Workspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -149,14 +150,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [stopError, setStopError] = useState("");
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
-  const [pins, setPins] = useState<string[]>([]);
-  const [chart, setChart] = useState<"home" | "list" | "map">("home");
-  const [selected, setSelected] = useState("");
-  const [newRouter, setNewRouter] = useState("");
+  const view = useDeviceView();
   const [working, setWorking] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
+  const [grantTarget, setGrantTarget] = useState<{ deviceId: string; clientId: string }>();
 
-  const [query, setQuery] = useState("");
   const [scanDone, setScanDone] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanFailed, setScanFailed] = useState(false);
@@ -475,9 +473,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     if (deviceId !== "") {
       try {
         await act(async () => {
-          setQuery("");
           navigate("devices");
-          setSelected(deviceId);
+          view.openMap(deviceId);
           setWorking(deviceId);
           setProbe(await probeLocalDevice(deviceId));
         });
@@ -511,11 +508,6 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
   const keyringBlocked = status !== null && (!status.keyring.available || status.keyring.locked === true);
   const stop = status?.emergencyStop === true;
-  const visible = devices.filter((d) =>
-    [d.code, d.alias, d.address, d.group, d.osFamily].some((value) =>
-      value?.toLowerCase().includes(query.trim().toLowerCase()),
-    ),
-  );
   const auditBroken = status !== null && status.auditWritable === false;
   const cardChecks = useCardInspections(refresh,
     busy || stop || stopping || keyringBlocked || auditBroken || !!syncError, devices);
@@ -526,8 +518,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     setDetail(null);
   };
   const navigate = (next: Tab) => {
+    setGrantTarget(undefined);
     if (next !== "devices") {
-      setNewRouter("");
       closeDetail();
       setWizard(null);
     }
@@ -535,18 +527,23 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
   };
-  // Return directly to the newly registered router, even when another
+  const openGrants = (deviceId: string, clientId = "") => {
+    navigate("vault");
+    setGrantTarget({ deviceId, clientId });
+    requestAnimationFrame(() => {
+      const panel = document.getElementById("grant");
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView?.({ block: "start" });
+    });
+  };
+  // Return directly to the newly registered device, even when another
   // device was pinned. The operator still starts the fingerprint probe.
   const showRegistered = (device: OnboardDevice) => {
     const { id } = device;
-    const router = device.sshProfile === "openwrt";
     setDevices((current) => current.some((d) => d.id === id) ? current : [...current, device]);
-    setQuery("");
-    setSelected(id);
     setProbe(null);
-    setNewRouter(router ? id : "");
-    if (router || chart === "map") setChart("list");
     navigate("devices");
+    view.openMap(id);
   };
   const awaitingDecision = approvals.filter(needsDecision).length;
   const navigation = { tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
@@ -915,26 +912,35 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           )}
           {tab === "devices" && (
             <div className="stack workspace" data-working={!!working}>
-              {(chart !== "home" || !devices.length) && (
+              {(view.mapOpen || !devices.length) && (
                 <Overview
-                  mapOpen={chart === "map"}
-                  setMapOpen={(show) => setChart(show ? "map" : "list")}
+                  mapOpen={view.mapOpen}
+                  showBeacon={view.showBeacon}
                   cardChecks={cardChecks}
-                  showBeacon={() => {
-                    setQuery("");
-                    setChart("home");
-                    window.scrollTo(0, 0);
-                  }}
                   {...navigation}
                   total={devices.length}
                   online={devices.filter(isConnected).length}
                 >
                   <Topology
+                    {...view.mapProps}
+                    onAccess={openGrants}
+                    working={working}
+                    renderDevice={(device) => (
+                      <LocalDeviceCard
+                        key={device.id}
+                        stopped={stop || stopping}
+                        cardChecks={cardChecks}
+                        device={device}
+                        busy={busy}
+                        probe={probe}
+                        verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
+                        actions={deviceActions}
+                      />
+                    )}
                     clients={clients}
                     devices={devices}
                     grants={grants}
                     events={events}
-                    lastSync={lastSync}
                     stale={!!syncError}
                     navigate={navigate}
                     emergencyStop={stop || stopping}
@@ -944,7 +950,6 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                     policies={policies}
                     checks={cardChecks}
                     covered={!!(wizard || detail)}
-                    onDetail={(id) => void guard(() => deviceActions.details(id))}
                   />
                 </Overview>
               )}
@@ -965,7 +970,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                         ? () => guard(() => deviceActions.verify(wizard.deviceId))
                         : undefined
                     }
-                    onVault={() => navigate("vault")}
+                    onVault={() => openGrants(wizard.deviceId)}
                     onClose={() => setWizard(null)}
                     onPlatform={(guide, family) => act(() => correctPlatform(guide, family))}
                     onInstallKey={installDeviceKey}
@@ -1042,62 +1047,39 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                         pushReceipt(response.result);
                       })
                     }
-                    onOpenVault={() => navigate("vault")}
+                    onOpenVault={() => openGrants(detail.device.id)}
                   />
                 </Surface>
               )}
 
-              <Fleet
-                beacon={
-                  chart === "home"
-                    ? {
-                        day: theme === "light",
-                        motion,
-                        stopped: stop || stopping,
-                        cardChecks,
-                        list: (map = false) => {
-                          setChart(map ? "map" : "list");
-                          window.scrollTo(0, 0);
-                        },
-                        scanning,
-                        discover: () => navigate("discovery"),
-                        scan: status?.discoveryEnabled ? () => void guard(() => act(scan)) : undefined,
-                      }
-                    : undefined
-                }
-                pins={pins}
-                pin={setPins}
-                query={query}
-                search={setQuery}
-                selected={selected}
-                choose={setSelected}
-                busy={busy}
-                devices={visible}
-                working={working}
-                reveal={working || probe?.device.id || newRouter}
-                empty={devices.length ? t("common.empty") : t("ld.empty")}
-                kind={(d) =>
-                  proposals.find((p) => p.deviceId === d.id && p.status === "approved")?.deviceKind ||
-                  (d.sshProfile === "openwrt" ? "router" : d.osFamily === "android" ? "android" : d.platform)
-                }
-                render={(device) => (
-                  <LocalDeviceCard
-                    key={device.id}
-                    stopped={stop || stopping}
-                    cardChecks={cardChecks}
-                    device={device}
-                    busy={busy}
-                    probe={probe}
-                    verifyNote={verifyNote !== null && verifyNote.deviceId === device.id ? verifyNote : null}
-                    actions={deviceActions}
-                  />
-                )}
-              />
+              {!view.mapOpen && (
+                <Fleet
+                  {...view.homeProps}
+                  beacon={{
+                    ...view.beaconProps,
+                    day: theme === "light",
+                    motion,
+                    stopped: stop || stopping,
+                    cardChecks,
+                    scanning,
+                    discover: () => navigate("discovery"),
+                    scan: status?.discoveryEnabled ? () => void guard(() => act(scan)) : undefined,
+                  }}
+                  busy={busy}
+                  devices={devices}
+                  empty={t("ld.empty")}
+                  kind={(d) =>
+                    proposals.find((p) => p.deviceId === d.id && p.status === "approved")?.deviceKind ||
+                    (d.sshProfile === "openwrt" ? "router" : d.osFamily === "android" ? "android" : d.platform)
+                  }
+                />
+              )}
             </div>
           )}
 
           {tab === "vault" && (
             <Vault
+              initialGrant={grantTarget}
               refresh={refresh}
               clients={clients}
               grants={grants}
