@@ -56,8 +56,8 @@ func TestSchemaV5UpgradesAVersion4LedgerAndKeepsTheDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("version: %v", err)
 	}
-	if version != SchemaVersion || SchemaVersion != 14 {
-		t.Fatalf("expected schema %d (14), got %d", SchemaVersion, version)
+	if version != SchemaVersion || SchemaVersion != 15 {
+		t.Fatalf("expected schema %d (15), got %d", SchemaVersion, version)
 	}
 
 	backups, err := ledger.Backups()

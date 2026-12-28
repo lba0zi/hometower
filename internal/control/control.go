@@ -1851,6 +1851,17 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 			rawMounts[index] = volume.Mount
 		}
 		mountHandles := projectMountHandles(rawMounts)
+		if next.owner {
+			// Keep custom identifiers stable when a volume is offline.
+			handles := projectMountHandles(next.devicePolicy.AllowedMounts)
+			byMount := map[string]string{}
+			for i, mount := range next.devicePolicy.AllowedMounts {
+				byMount[mount] = handles[i]
+			}
+			for i, mount := range rawMounts {
+				mountHandles[i] = byMount[mount]
+			}
+		}
 		projectedVolumes := make([]map[string]any, 0, len(filtered))
 		for index, volume := range filtered {
 			projectedVolumes = append(projectedVolumes, map[string]any{

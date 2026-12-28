@@ -1,3 +1,4 @@
+import ResourceChart from "./ResourceChart";
 import { RevokeDevice } from "./RevokeDevice";
 import { GrantState, GrantSummary } from "./ReadAccess";
 import { failureMessage, routerNextStep } from "./RouterGuide";
@@ -249,6 +250,7 @@ export default function DeviceDetail({
         </div>
       )}
 
+      {detail.inspection && !detail.inspection.stopped && <ResourceChart key={device.id} id={device.id} view={detail.inspection} />}
       {detail.inspection && <InspectionPanel key={device.id + detail.inspection.version} device={device}
         view={detail.inspection} policy={policy} busy={busy} act={onInspect} />}
 

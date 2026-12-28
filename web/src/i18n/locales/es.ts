@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const es: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "Historial de recursos",
+  "history.load": "Carga (1 min)",
+  "history.used": "Memoria usada",
+  "history.free": "Memoria disponible",
+  "history.tx": "Subida total",
+  "history.rx": "Descarga total",
+  "history.last": "Último",
+  "history.avg": "Media",
+  "history.min": "Mínimo",
+  "history.max": "Pico",
+  "history.empty": "Sin datos. Inicia una revisión.",
+  "history.error": "Historial no disponible",
+  "history.h": "h",
+  "history.d": "d",
+  "history.count": "Muestras",
+  "history.help": "Medias por intervalo · 30 días",
   "watch.unnamed": "Sin nombre",
   "watch.name": "Asignar nombre",
   "watch.scope": "Red de detección",

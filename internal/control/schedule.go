@@ -23,17 +23,18 @@ type Observation struct {
 }
 
 type InspectionView struct {
-	Settings     domain.InspectionSettings `json:"settings"`
-	Version      string                    `json:"version"`
-	NextAt       time.Time                 `json:"nextAt,omitzero"`
-	LastAttempt  time.Time                 `json:"lastAttempt,omitzero"`
-	LastError    domain.ResultCode         `json:"lastError,omitempty"`
-	Observations []Observation             `json:"observations"`
-	Running      bool                      `json:"running"`
-	Stopped      bool                      `json:"stopped"`
-	OnBattery    bool                      `json:"onBattery"`
-	LowBattery   bool                      `json:"lowBattery"`
-	BackingOff   bool                      `json:"backingOff"`
+	HistoryFailed bool                      `json:"historyFailed,omitempty"`
+	Settings      domain.InspectionSettings `json:"settings"`
+	Version       string                    `json:"version"`
+	NextAt        time.Time                 `json:"nextAt,omitzero"`
+	LastAttempt   time.Time                 `json:"lastAttempt,omitzero"`
+	LastError     domain.ResultCode         `json:"lastError,omitempty"`
+	Observations  []Observation             `json:"observations"`
+	Running       bool                      `json:"running"`
+	Stopped       bool                      `json:"stopped"`
+	OnBattery     bool                      `json:"onBattery"`
+	LowBattery    bool                      `json:"lowBattery"`
+	BackingOff    bool                      `json:"backingOff"`
 }
 
 func supportsInspection(d domain.OnboardDevice) bool {
@@ -162,6 +163,7 @@ func (m *Manager) inspectionViewLocked(d domain.OnboardDevice, s domain.Inspecti
 	}
 	view.NextAt = inspectionDue(s)
 	if l := m.inspections[id]; l != nil && l.endpoint == bindingOf(d) {
+		view.HistoryFailed = l.historyFailed
 		view.LastAttempt, view.LastError = l.lastAttempt, l.lastError
 		if s.Revision == "" {
 			view.OnBattery, view.LowBattery = l.onBattery, l.lowBattery
@@ -447,6 +449,9 @@ func (m *Manager) inspectionRound(parent context.Context, id, version string, ma
 // RunInspections belongs only to the local server. It checks local deadlines,
 // never discovers hosts or sends wake packets. No backlog is replayed.
 func (m *Manager) RunInspections(ctx context.Context) {
+	expiry := time.NewTicker(time.Hour)
+	defer expiry.Stop()
+	_ = m.store.PruneResources(m.clock())
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var workers sync.WaitGroup
@@ -461,6 +466,8 @@ func (m *Manager) RunInspections(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-expiry.C:
+			_ = m.store.PruneResources(m.clock())
 		case <-ticker.C:
 			if m.EmergencyStopActive() {
 				continue

@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const ko: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "리소스 기록",
+  "history.load": "부하 (1분)",
+  "history.used": "사용 메모리",
+  "history.free": "가용 메모리",
+  "history.tx": "총 업로드",
+  "history.rx": "총 다운로드",
+  "history.last": "최근",
+  "history.avg": "평균",
+  "history.min": "최소",
+  "history.max": "최대",
+  "history.empty": "점검 후 기록이 표시됩니다.",
+  "history.error": "기록을 사용할 수 없습니다",
+  "history.h": "시간",
+  "history.d": "일",
+  "history.count": "표본",
+  "history.help": "구간 평균 · 30일 보관",
   "watch.unnamed": "이름 없음",
   "watch.name": "이름 지정",
   "watch.scope": "검색 범위",

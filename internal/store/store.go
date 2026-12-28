@@ -35,7 +35,7 @@ import (
 const FileName = "hometower.db"
 
 // SchemaVersion is the schema version this build expects.
-const SchemaVersion = 14
+const SchemaVersion = 15
 
 // ErrNotFound is returned when a record does not exist.
 var ErrNotFound = errors.New("store: record not found")

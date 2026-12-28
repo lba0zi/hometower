@@ -52,11 +52,15 @@ export const InspectionReadout = memo(function InspectionReadout({ card, id, sto
   const battery = system?.batteryPercent;
   return <span id={id} className="b-readout" data-muted={!!(offline || paused)}>
     <span className="b-readout-line">
+      {!paused && card.trend?.length ? <svg className="b-wave" style={{width:60}} viewBox="0 0 60 20" role="img" aria-label={"CPU · "+card.trend[0]![1]+"%"}>
+        <polyline points={card.trend.map(([,v],i)=>[58-i*56/Math.max(1,card.trend!.length-1),18-v*.16].join(",")).join(" ")} stroke="currentColor" strokeWidth="1.6" fill="none"/>
+        <circle cx="58" cy={18-card.trend[0]![1]*.16} r="2" fill="var(--signal)"/>
+      </svg> :
       <svg className="b-wave" viewBox="0 0 40 18" fill="none" aria-hidden="true">
         <path d="M0 4h9M0 9h6M0 14h9M29 4h8M29 14h8" stroke="currentColor" strokeWidth="1.5"/>
         <path d="M5 9h8l3-5 4 12 4-14 3 7h8" stroke="currentColor" strokeWidth="2"/>
         <circle cx="36" cy="9" r="2.5" fill="var(--signal)"/>
-      </svg>
+      </svg>}
       <span className="sr">{t("inspect.title")}</span>
       <span className="b-mode">{t(`inspect.${card.mode}`)}</span>
       {!paused && latest > 0 && <time dateTime={new Date(latest).toISOString()}

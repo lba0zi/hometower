@@ -11,7 +11,8 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
-	Mode string `json:"mode"`
+	Trend [][2]float64 `json:"trend,omitempty"`
+	Mode  string       `json:"mode"`
 	// Only the local owner receives the version for an actionable scope.
 	Version      string            `json:"version,omitempty"`
 	NextAt       time.Time         `json:"nextAt,omitzero"`
@@ -78,6 +79,9 @@ func (m *Manager) InspectionCards(devices []domain.OnboardDevice) (map[string]In
 		if !card.Stopped && (healthCapable(d) || s.Settings.Disk || len(s.Settings.Services) > 0) {
 			// Bind a click to the scope displayed, just like the detail panel.
 			card.Version = s.Revision + ":" + policyVersion
+		}
+		if !card.Stopped {
+			card.Trend, _ = m.store.CPUTrend(d.ID, m.clock())
 		}
 		cards[d.ID] = card
 	}

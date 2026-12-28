@@ -3,6 +3,22 @@
 
 export const en = {
   /* shell */
+  "history.title": "Resource history",
+  "history.load": "Load (1 min)",
+  "history.used": "Used memory",
+  "history.free": "Available memory",
+  "history.tx": "Upload (interfaces)",
+  "history.rx": "Download (interfaces)",
+  "history.last": "Latest",
+  "history.avg": "Average",
+  "history.min": "Minimum",
+  "history.max": "Peak",
+  "history.empty": "No samples yet. Run an inspection.",
+  "history.error": "History unavailable",
+  "history.h": "h",
+  "history.d": "d",
+  "history.count": "Samples",
+  "history.help": "Interval averages · 30 days of history",
   "watch.unnamed": "Unnamed",
   "watch.name": "Set name",
   "watch.scope": "Discovery network",

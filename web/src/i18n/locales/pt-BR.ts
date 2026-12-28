@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const ptBR: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "Histórico de recursos",
+  "history.load": "Carga (1 min)",
+  "history.used": "Memória usada",
+  "history.free": "Memória disponível",
+  "history.tx": "Envio total",
+  "history.rx": "Recebimento total",
+  "history.last": "Último",
+  "history.avg": "Média",
+  "history.min": "Mínimo",
+  "history.max": "Pico",
+  "history.empty": "Sem dados. Inicie uma inspeção.",
+  "history.error": "Histórico indisponível",
+  "history.h": "h",
+  "history.d": "d",
+  "history.count": "Amostras",
+  "history.help": "Médias por intervalo · 30 dias",
   "watch.unnamed": "Sem nome",
   "watch.name": "Dar nome",
   "watch.scope": "Rede de descoberta",

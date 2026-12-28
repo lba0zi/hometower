@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const zhCN: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "资源历史",
+  "history.load": "负载（1 分钟）",
+  "history.used": "已用内存",
+  "history.free": "可用内存",
+  "history.tx": "上传（接口合计）",
+  "history.rx": "下载（接口合计）",
+  "history.last": "最新",
+  "history.avg": "平均",
+  "history.min": "最低",
+  "history.max": "峰值",
+  "history.empty": "暂无记录，巡检后显示。",
+  "history.error": "历史记录暂不可用",
+  "history.h": "小时",
+  "history.d": "天",
+  "history.count": "采样",
+  "history.help": "曲线显示分段平均值，保留 30 天。",
   "watch.unnamed": "待命名",
   "watch.name": "设置名称",
   "watch.scope": "探测范围",

@@ -273,6 +273,7 @@ export interface CardSample {
 }
 
 export interface InspectionCard {
+  trend?: [number, number][];
   mode: InspectionMode;
   version?: string;
   nextAt?: string;
@@ -315,6 +316,7 @@ export interface Observation {
 }
 
 export interface InspectionView {
+  historyFailed?: boolean;
   settings: InspectionSettings;
   version: string;
   nextAt?: string;

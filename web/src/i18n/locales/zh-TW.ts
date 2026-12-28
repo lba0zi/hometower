@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const zhTW: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "資源歷史",
+  "history.load": "負載（1 分鐘）",
+  "history.used": "已用記憶體",
+  "history.free": "可用記憶體",
+  "history.tx": "上傳（介面合計）",
+  "history.rx": "下載（介面合計）",
+  "history.last": "最新",
+  "history.avg": "平均",
+  "history.min": "最低",
+  "history.max": "峰值",
+  "history.empty": "尚無記錄，巡檢後顯示。",
+  "history.error": "歷史記錄暫不可用",
+  "history.h": "小時",
+  "history.d": "天",
+  "history.count": "取樣",
+  "history.help": "曲線顯示分段平均值，保留 30 天。",
   "watch.unnamed": "未命名",
   "watch.name": "設定名稱",
   "watch.scope": "探索範圍",

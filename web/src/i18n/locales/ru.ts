@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const ru: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "История ресурсов",
+  "history.load": "Нагрузка (1 мин)",
+  "history.used": "Занято памяти",
+  "history.free": "Доступно памяти",
+  "history.tx": "Отправка всего",
+  "history.rx": "Приём всего",
+  "history.last": "Последнее",
+  "history.avg": "Среднее",
+  "history.min": "Минимум",
+  "history.max": "Пик",
+  "history.empty": "Нет данных. Запустите проверку.",
+  "history.error": "История недоступна",
+  "history.h": "ч",
+  "history.d": "д",
+  "history.count": "Замеры",
+  "history.help": "Средние по интервалам · 30 дней",
   "watch.unnamed": "Без имени",
   "watch.name": "Задать имя",
   "watch.scope": "Сеть поиска",

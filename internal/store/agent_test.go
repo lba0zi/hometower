@@ -54,6 +54,7 @@ func TestSchemaV4UpgradesAnExistingLedgerWithABackup(t *testing.T) {
 		"DROP TABLE IF EXISTS clients",
 		"DROP TABLE IF EXISTS grants",
 		"DROP TABLE IF EXISTS device_policies",
+		"DROP TRIGGER reset_resources", "DROP TRIGGER delete_resources", "DROP TRIGGER IF EXISTS reset_volumes", "DROP TRIGGER IF EXISTS delete_volumes", "DROP TABLE resource_history",
 		"DROP TRIGGER reset_inspection", "DROP TRIGGER delete_inspection", "DROP TABLE inspections",
 		"DROP TABLE IF EXISTS policy_state",
 		"DROP TABLE IF EXISTS audit_probe",

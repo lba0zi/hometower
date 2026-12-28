@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import { fetchResources, type ResourceHistory, type ResourcePoint } from "../api";
+import { useLang, useT } from "../i18n";
+import type { InspectionView } from "../types";
+import "./resources.css";
+
+const hours = { "1h": 1, "24h": 24, "7d": 168, "30d": 720 };
+type Span = keyof typeof hours;
+const spans = Object.keys(hours) as Span[];
+
+export default function ResourceChart({ id, view }: { id: string; view: InspectionView }) {
+  const t = useT();
+  const [span,setSpan] = useState<Span>("24h");
+  const [selected,select] = useState("cpu");
+  const [result,save] = useState<{span: Span; data?:ResourceHistory}>();
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const data = await fetchResources(id,span);
+        if (active) save({span,data});
+      } catch { if (active) save({span}); }
+    };
+    void load();
+    const timer = window.setInterval(() => { if (!document.hidden) void load(); },60000);
+    return () => { active=false; clearInterval(timer); };
+  },[id,span,view.lastAttempt,view.running]);
+  const labels:Record<string,string> = {
+    cpu:"CPU",load:t("history.load"),memory:t("readout.memory"),used:t("history.used"),free:t("history.free"),
+    temp:t("readout.temp"),tx:t("history.tx"),rx:t("history.rx"),
+  };
+  const data = result?.span===span ? result.data : undefined;
+  const series = data?.series ?? {};
+  const keys = [...Object.keys(labels).filter(k=>series[k]?.length),...Object.keys(series).filter(k=>k.startsWith("disk:")).sort()];
+  const metric = keys.includes(selected) ? selected : keys[0] ?? "";
+  const unit = metric==="load" ? "" : metric==="temp" ? "°C" : ["used","free"].includes(metric) ? "MiB" : ["rx","tx"].includes(metric) ? "KiB/s" : "%";
+  const interval = metric?.startsWith("disk:") ? view.settings.diskSeconds : view.settings.systemSeconds;
+  return <section className="wizard-block resource-scope">
+    <div className="rs-head"><h3>{t("history.title")}</h3>
+      <div>{spans.map(s=><button type="button" key={s} aria-pressed={s===span} onClick={()=>setSpan(s)}>
+        {parseInt(s)}{s.endsWith("h") ? t("history.h") : t("history.d")}
+      </button>)}</div>
+    </div>
+    {view.historyFailed && <p role="alert">{t("history.error")}</p>}
+    {data && metric ? <>
+      <select aria-label={t("history.title")} value={metric} onChange={e=>select(e.target.value)}>
+        {keys.map(k=><option key={k} value={k}>{labels[k] ?? t("readout.disk")+" · "+k.slice(5)}</option>)}
+      </select>
+      <Trace key={metric+span} points={series[metric]!} end={data.end} duration={hours[span]*3600000}
+        gap={Math.max(data.step, (interval||1800)*1000)*2.5} unit={unit}/>
+    </> : <p role="status">{result?.span!==span ? t("common.loading") : data ? t("history.empty") : t("history.error")}</p>}
+  </section>;
+}
+
+function Trace({points,end,duration,gap,unit}:{points:ResourcePoint[];end:number;duration:number;gap:number;unit:string}) {
+  const t=useT(), lang=useLang();
+  const [cursor,setCursor]=useState<number>();
+  const latest=points[points.length-1];
+  if(!latest)return null;
+  const p=points[cursor??-1]??latest;
+  const start=end-duration;
+  const low=Math.min(...points.map(v=>v.min)), high=Math.max(...points.map(v=>v.max));
+  const count=points.reduce((n,v)=>n+v.count,0);
+  const avg=points.reduce((n,v)=>n+v.mean*v.count,0)/count;
+  const floor=Math.min(0,low),ceil=unit==="%"?100:Math.max(1,high*1.1);
+  const x=(v:ResourcePoint)=>8+584*(v.at-start)/duration;
+  const y=(v:number)=>150-140*(v-floor)/(ceil-floor);
+  const fmt=(v:number)=>v.toLocaleString(lang,{maximumFractionDigits:2})+" "+unit;
+  const stamp=(ms:number)=>new Date(ms).toLocaleString(lang,{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  const path=points.map((v,i)=>(i && v.at-points[i-1]!.at<=gap?"L":"M")+x(v)+" "+y(v.mean)).join(" ");
+  const info=stamp(p.at)+" · "+t("history.avg")+" "+fmt(p.mean)+" · "+t("history.max")+" "+fmt(p.max);
+  return <>
+    <div className="rs-stats">{([["last",latest.last],["avg",avg],["min",low],["max",high]] as const).map(([key,val])=>
+      <span key={key}>{t(`history.${key}`)}<strong>{fmt(val)}</strong></span>)}</div>
+    <div className="rs-screen" role="slider" tabIndex={0} aria-label={t("history.title")} aria-valuemin={1}
+      aria-valuemax={points.length} aria-valuenow={points.indexOf(p)+1} aria-valuetext={info}
+      onKeyDown={e=>{
+        const idx=points.indexOf(p);
+        const next=({ArrowLeft:idx-1,ArrowRight:idx+1,ArrowDown:idx-1,ArrowUp:idx+1,Home:0,End:points.length-1} as Record<string,number>)[e.key];
+        if(next!==undefined){e.preventDefault();setCursor(Math.min(points.length-1,Math.max(0,next)));}
+      }}
+      onPointerMove={e=>{
+        const rect=e.currentTarget.getBoundingClientRect(), pos=(e.clientX-rect.left)*600/rect.width;
+        setCursor(points.reduce((i,v,j)=>Math.abs(x(v)-pos)<Math.abs(x(points[i]!)-pos)?j:i,0));
+      }} onPointerLeave={()=>setCursor(undefined)}>
+      <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+        {points.map(v=><g key={v.at}>
+          <line x1={x(v)} x2={x(v)} y1={y(v.min)} y2={y(v.max)} stroke="currentColor" opacity=".55"/>
+          <circle cx={x(v)} cy={y(v.mean)} r="2.2" fill="currentColor"/>
+        </g>)}
+        <path d={`M${x(p)} 0v160`} stroke="var(--warn)" strokeDasharray="4 3"/>
+        <circle cx={x(p)} cy={y(p.mean)} r="5" fill="var(--warn)"/>
+      </svg>
+      <span>{fmt(ceil)}</span>
+    </div>
+    <div className="rs-time"><span>{stamp(start)}</span><span>{stamp(end)}</span></div>
+    <output>{info}</output>
+    <small>{t("history.count")} {count} · {t("history.help")}</small>
+  </>;
+}

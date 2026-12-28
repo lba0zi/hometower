@@ -2,6 +2,22 @@ import type { MessageKey } from "./en";
 
 export const ja: Record<MessageKey, string> = {
   /* shell */
+  "history.title": "リソース履歴",
+  "history.load": "負荷（1 分）",
+  "history.used": "使用メモリ",
+  "history.free": "利用可能メモリ",
+  "history.tx": "送信合計",
+  "history.rx": "受信合計",
+  "history.last": "最新",
+  "history.avg": "平均",
+  "history.min": "最小",
+  "history.max": "最大",
+  "history.empty": "点検後にデータが表示されます。",
+  "history.error": "履歴を利用できません",
+  "history.h": "時間",
+  "history.d": "日",
+  "history.count": "測定数",
+  "history.help": "区間平均・30 日間保存",
   "watch.unnamed": "名前なし",
   "watch.name": "名前を設定",
   "watch.scope": "探索範囲",

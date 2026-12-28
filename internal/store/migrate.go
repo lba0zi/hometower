@@ -343,6 +343,23 @@ var migrations = []migration{
 				BEGIN DELETE FROM inspections WHERE device_id=OLD.id; END`,
 		},
 	},
+	{Version: 15, Statements: []string{
+		`CREATE TABLE resource_history(device_id TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+ metric TEXT NOT NULL, minute INTEGER NOT NULL, sampled INTEGER NOT NULL,
+ value REAL NOT NULL, low REAL NOT NULL, high REAL NOT NULL, total REAL NOT NULL, n INTEGER NOT NULL,
+ PRIMARY KEY(device_id,metric,minute)) WITHOUT ROWID`,
+		`CREATE INDEX resource_expiry ON resource_history(minute)`,
+		`CREATE TRIGGER reset_resources AFTER UPDATE ON devices WHEN
+				NEW.adoption != 'managed' OR OLD.address != NEW.address OR OLD.port != NEW.port OR
+				OLD.username != NEW.username OR OLD.key_ref != NEW.key_ref OR OLD.public_key != NEW.public_key OR
+				OLD.host_key_fingerprint != NEW.host_key_fingerprint OR OLD.host_key_algorithm != NEW.host_key_algorithm OR
+				OLD.os_family != NEW.os_family OR OLD.protocol != NEW.protocol OR OLD.ssh_profile != NEW.ssh_profile
+				BEGIN DELETE FROM resource_history WHERE device_id=OLD.id; END`,
+		`CREATE TRIGGER delete_resources AFTER DELETE ON devices BEGIN DELETE FROM resource_history WHERE device_id=OLD.id; END`,
+		`CREATE TRIGGER reset_volumes AFTER UPDATE OF allowed_mounts ON device_policies WHEN OLD.allowed_mounts != NEW.allowed_mounts
+ BEGIN DELETE FROM resource_history WHERE device_id=OLD.device_id AND metric LIKE 'disk:%'; END`,
+		`CREATE TRIGGER delete_volumes AFTER DELETE ON device_policies BEGIN DELETE FROM resource_history WHERE device_id=OLD.device_id AND metric LIKE 'disk:%'; END`,
+	}},
 }
 
 // SchemaVersion returns the version currently recorded in the ledger file.

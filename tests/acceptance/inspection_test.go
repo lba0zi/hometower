@@ -152,6 +152,12 @@ func TestManualInspectionAndOwnerPolicy(t *testing.T) {
 		t.Fatal("stale card contacted the device")
 	}
 	view = refresh(card()["version"], 200)
+	for _, span := range []string{"1h", "24h", "7d", "30d"} {
+		series := c.mustGet(url+"/resources?range="+span, 200)["series"].(map[string]any)
+		if series["cpu"] == nil || series["memory"] == nil || series["disk:/"] == nil {
+			t.Fatalf("missing resources: %v", series)
+		}
+	}
 	if view["lastError"] != nil || len(view["observations"].([]any)) != 4 || target.server.ExecCount() != start+4 || target.server.Logins() != logins+1 {
 		t.Fatalf("expected 4 commands, one SSH login: %+v", view)
 	}

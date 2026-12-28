@@ -877,3 +877,9 @@ export type GroupTarget = { id: string; alias: string; group: string };
 export function moveDeviceGroup(targets: GroupTarget[], group: string) {
   return post<{ changed: number }>("/api/local/device-groups", { targets, group });
 }
+
+export type ResourcePoint = { at: number; mean: number; last: number; min: number; max: number; count: number };
+export type ResourceHistory = { end: number; step: number; series: Record<string, ResourcePoint[]> };
+export function fetchResources(id: string, span: string) {
+  return request<ResourceHistory>(`/api/local/devices/${encodeURIComponent(id)}/resources?range=${span}`);
+}

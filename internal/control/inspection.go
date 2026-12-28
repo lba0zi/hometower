@@ -14,6 +14,7 @@ import (
 // The token serializes SSH samples for one device. All other fields except
 // pool are protected by Manager.mu. Network and keyring I/O never hold it.
 type inspectionLane struct {
+	historyFailed         bool
 	token                 chan struct{}
 	pool                  executor.InspectionPool
 	endpoint              endpoint
@@ -230,6 +231,11 @@ func (m *Manager) runInspection(p *plan, res domain.CallResult, startID string, 
 	if err != nil {
 		res = inspectionRefused(res)
 		res.Message, res.ResultCode = "the inspection could not be audited", domain.ResultAuditUnavailable
+	}
+	if p.owner && res.OK && !res.Cached && res.AuditWritten {
+		if values := resourceValues(res.Data); len(values) > 0 {
+			p.lane.historyFailed = m.store.RecordResources(p.device.ID, now, values) != nil
+		}
 	}
 	if !res.Cached {
 		// A failed live query must not leave an old success behind. A

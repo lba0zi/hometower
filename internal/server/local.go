@@ -27,6 +27,19 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("GET /api/local/devices", s.localDevices)
 	s.mux.HandleFunc("POST /api/local/devices", s.localAddDevice)
 	s.mux.HandleFunc("POST /api/local/device-groups", s.localMoveGroup)
+	s.mux.HandleFunc("GET /api/local/devices/{id}/resources", func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Control == nil {
+			http.NotFound(w, r)
+			return
+		}
+		history, err := s.cfg.Control.ResourceHistory(r.PathValue("id"), r.URL.Query().Get("range"))
+		if err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, history)
+	})
 	s.mux.HandleFunc("GET /api/local/devices/{id}", s.localDeviceDetail)
 	s.mux.HandleFunc("PATCH /api/local/devices/{id}", s.localDeviceMetadata)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/metadata", s.localDeviceMetadata)
