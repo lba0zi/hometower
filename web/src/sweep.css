@@ -188,7 +188,7 @@
   background: radial-gradient(ellipse, #0a3119 0%, #010904 61%, #000 90%);
   border-inline-end: 1px solid var(--line);
 }
-.theme-light .scope-display {
+.theme-light .shell:not([data-orbit]) .scope-display {
   --scope-ground: var(--paper);
   --scope-white: #0c793b;
   background: var(--well);
@@ -200,7 +200,7 @@
   pointer-events: none;
   background: repeating-linear-gradient(transparent 0 2px, #00100838 2px 3px);
 }
-.theme-light .scope-display:after { opacity: .24; }
+.theme-light .shell[data-orbit] .scope-display { --brand: #61ff8a; --signal: #ff8b3e; }
 .scope-art {
   width: 100%;
   height: auto;
@@ -320,4 +320,63 @@
 @media (forced-colors: active) {
   .scope-display { background: Canvas; --scope-white: CanvasText; --scope-ground: Canvas; }
   .scope-display:after { display: none; }
+}
+
+/* Registration marks stay fixed on the glass while the shared globe docks. */
+.scope-display .scope-plate {
+  position:absolute;
+  inset:clamp(9px, 1.1vw, 18px);
+  pointer-events:none;
+  color:var(--brand);
+  opacity:.8;
+  font:600 clamp(9px, .72vw, 12px)/1 var(--font-mono);
+  letter-spacing:.12em;
+  background:
+    linear-gradient(currentColor 0 0) left top / 15px 1px,
+    linear-gradient(currentColor 0 0) left top / 1px 15px,
+    linear-gradient(currentColor 0 0) right top / 15px 1px,
+    linear-gradient(currentColor 0 0) right top / 1px 15px,
+    linear-gradient(currentColor 0 0) left bottom / 15px 1px,
+    linear-gradient(currentColor 0 0) left bottom / 1px 15px,
+    linear-gradient(currentColor 0 0) right bottom / 15px 1px,
+    linear-gradient(currentColor 0 0) right bottom / 1px 15px;
+  background-repeat:no-repeat;
+}
+.scope-plate::before, .scope-plate::after {
+  position:absolute;
+  top:10px;
+}
+.scope-plate::before { content:"HT–84"; left:10px; }
+.scope-plate::after { content:"LAN"; right:10px; }
+.scope-plate i {
+  position:absolute;
+  top:50%;
+  left:3%;
+  width:12%;
+  height:1px;
+  background:linear-gradient(90deg,currentColor,transparent);
+}
+.scope-plate i + i { left:auto; right:3%; transform:rotate(180deg); }
+.scope-plate i::before {
+  content:"";
+  position:absolute;
+  width:5px;
+  height:73px;
+  top:-36px;
+  background:repeating-linear-gradient(currentColor 0 1px,transparent 1px 6px);
+  mask-image:linear-gradient(transparent,black 50%,transparent);
+}
+.scope-plate i::after {
+  content:"";
+  position:absolute;
+  top:-2px;
+  width:5px;
+  height:5px;
+  background:currentColor;
+  box-shadow:0 0 6px currentColor;
+}
+.scope-head[data-state="scanning"] .scope-plate i::after { color:var(--signal); }
+@media (max-width:520px) {
+  .scope-plate i { width:9%; }
+  .scope-plate::before, .scope-plate::after { top:7px; }
 }

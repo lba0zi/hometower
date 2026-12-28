@@ -3,7 +3,7 @@ export function projection(context: CanvasRenderingContext2D): (frame: {
   spin: number;
   weights: number[];
   stopped: boolean;
-  scanning: boolean;
+  sweep: number;
   count: number;
   mobile: boolean;
   day: boolean;

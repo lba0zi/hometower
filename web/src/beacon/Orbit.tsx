@@ -59,6 +59,7 @@ function controller(canvas: HTMLCanvasElement) {
   let last = 0,
     start = 0,
     angle = 0.31,
+    sweep = 0,
     theta = 2.64,
     frame = 0,
     valid = false,
@@ -265,17 +266,18 @@ function controller(canvas: HTMLCanvasElement) {
     pose = camera;
     const { x, y, r, weights } = pose;
     const scope = anchor?.closest<HTMLElement>(".scope-head");
-    const scanning = scope?.dataset.state === "scanning";
+    const scanning = scope?.dataset.state === "scanning" && !options.stopped;
+    sweep = fixed ? Number(scanning) : Math.max(0, Math.min(1, sweep + dt * (scanning ? 4 : -5)));
     const offset = Number(anchor?.closest<HTMLElement>(".beacon")?.dataset.angle || 0);
     if (!fixed) {
       angle += dt * (0.217 + pulse * 0.78);
-      theta += dt * (scanning ? 2.5 : active === "discovery" ? 0 : 0.625 + pulse * 0.44);
+      theta += dt * (active === "discovery" ? 2.1 * sweep : 0.625 + pulse * 0.44);
     }
     const size = Math.min(
       1400,
       Math.max(
         320,
-        Math.ceil(Math.max(target.r, t < 1 ? from.r : 0) * 4 * Math.min(devicePixelRatio || 1, 2)),
+        Math.ceil(Math.max(target.r, t < 1 ? from.r : 0) * 4 * Math.min(Math.max(devicePixelRatio || 1, active === "discovery" && !fixed ? 1.75 : 1), 2)),
       ),
     );
     if (canvas.width !== size) canvas.width = canvas.height = size;
@@ -288,11 +290,11 @@ function controller(canvas: HTMLCanvasElement) {
       day: options.day,
       pulse,
       stopped: options.stopped,
-      scanning,
+      sweep,
       count: Number(scope?.dataset.count || 0),
       mobile: innerWidth <= 760,
     });
-    if (!fixed && (visible || t < 1) && (t < 1 || active !== "discovery" || scanning))
+    if (!fixed && (visible || t < 1) && (t < 1 || active !== "discovery" || scanning || sweep > 0))
       frame = requestAnimationFrame(paint);
   }
   // Only visual state feeds the renderer. It cannot trigger a scan or inspection.

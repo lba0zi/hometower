@@ -5,7 +5,7 @@ const tau = 2 * Math.PI,
 export function projection(g) {
   const mark = new Path2D(sigil);
   const outlines = letters.map(([x, d]) => [x, new Path2D(d)]);
-  let theta, spin, pose, weights, stopped, scanning, count, mobile;
+  let theta, spin, pose, weights, stopped, sweep, count, mobile;
   const { sin, cos, PI, abs } = Math;
   const neon = "#61ff8a",
     fire = "#ff8b3e",
@@ -172,7 +172,7 @@ export function projection(g) {
       [1, "#93ffac"],
     ]);
     g.lineWidth = 0.62;
-    g.globalAlpha *= 0.9 - 0.46 * blip - a;
+    g.globalAlpha *= 0.9 - 0.63 * blip - a;
     g.stroke(front);
     g.restore();
     ring(0, 0, 100, neon, 5, 0.08);
@@ -325,6 +325,7 @@ export function projection(g) {
     const tilt = -0.326 * (1 - a) + 0.095 * (weights[3] - weights[4]) + 0.11 * weights[6];
     const ang = theta % tau;
     g.save();
+    g.globalAlpha *= 1 - a * 0.48;
     g.rotate(tilt);
     const isNear = sin(ang) >= 0;
     // The back half of the orbit passes behind the solid area of the globe.
@@ -340,6 +341,7 @@ export function projection(g) {
         pathLine("#dfffc4", 0.57, front ? 0.89 : 0.6);
       } else pathLine(neon, 0.55, (1 - a) * (0.94 - 0.24 * i));
     }
+    g.globalAlpha *= 1 - a * (1-sweep);
     for (let i = 0; i < 24; i++) {
       const t = ang - i * 0.021;
       if (sin(t) >= 0 !== front) continue;
@@ -350,7 +352,7 @@ export function projection(g) {
     if (front === isNear) {
       const x = R * cos(ang),
         y = R * E * sin(ang);
-      paintStar(x, y, 5, fire);
+      paintStar(x, y, 5 - a, fire);
     }
     g.restore();
   }
@@ -415,41 +417,89 @@ export function projection(g) {
     }
     g.restore();
   }
+  // Circular phosphor persistence. Keep the contacts independent of the
+  // frame rate and stationary as the globe rolls into its polar view.
   function radarShade() {
     const a = weights[2];
     if (a < 0.004) return;
     g.save();
     g.globalAlpha *= a;
-    line(-108, 0, 108, 0, neon, 0.5, 0.58);
-    line(0, -108, 0, 108, neon, 0.5, 0.58);
-    for (const r of [25, 50, 75]) ring(0, 0, r, neon, 0.54, 0.86);
-    if (scanning) {
-      const t = theta;
+    const t = theta % tau;
+    g.beginPath();
+    g.arc(0, 0, 99.5, 0, tau);
+    g.fillStyle = rgbGrad(g.createRadialGradient(0, 0, 12, 0, 0, 100), [
+      [0, "#011309f2"], [0.7, "#011208bb"], [0.98, "#01130879"], [1, "#34ff7420"],
+    ]);
+    g.fill();
+    for (let i = 0; i < 12; i++) {
+      const u = tau * i / 12;
+      line(18*cos(u), 18*sin(u), 99*cos(u), 99*sin(u), neon, 0.48, i%3 ? 0.22 : 0.58);
+    }
+    for (const r of [36, 56, 76, 95]) {
+      ring(0, 0, r, neon, 0.58, 0.43);
+      g.beginPath();
+      for (let i = 0; i < 72; i++) {
+        const u = i*tau/72;
+        const h = i%6 ? 0.64 : 2;
+        g.moveTo((r-h)*cos(u), (r-h)*sin(u));
+        g.lineTo((r+h)*cos(u), (r+h)*sin(u));
+      }
+      pathLine(neon, 0.62, 0.55);
+    }
+    if (sweep > 0) {
+      g.save();
+      g.globalAlpha *= sweep;
+      g.rotate(t);
       if (g.createConicGradient) {
-        g.save();
-        g.rotate(t);
         g.fillStyle = rgbGrad(g.createConicGradient(0, 0, 0), [
-          [0, "#63ff8c00"],
-          [0.76, "#63ff8c00"],
-          [0.92, "#63ff8c38"],
-          [0.997, "#8fff99ba"],
-          [1, "#72ff86bc"],
+          [0, "#1eff7800"], [0.65, "#1eff7800"], [0.9, "#28ff8140"],
+          [0.98, "#5dff8580"], [1, "#c2ffafc0"],
         ]);
         g.beginPath();
-        g.arc(0, 0, 100, 0, tau);
+        g.arc(0, 0, 99, 0, tau);
         g.fill();
-        g.restore();
       }
+      for (let i = 1; i < 40; i++) {
+        g.rotate(-0.036);
+        line(19, 0, 98, 0, neon, 0.44, 0.36*(1-i/40)**2);
+      }
+      g.rotate(39*0.036);
       g.beginPath();
-      g.moveTo(0, 0);
-      g.lineTo(cos(t) * 105, sin(t) * 105);
-      beam("#dcffb2", 1.35);
+      g.moveTo(16, 0);
+      g.lineTo(101, 0);
+      beam("#e1ffca", 0.98);
+      glow(96, 0, 11, neon, 0.55);
+      ring(0, 0, 111, fire, 1.6, 1, -0.17, 0);
+      line(108, 0, 119, 0, fire, 1.45);
+      g.restore();
     }
-    // One echo per listed discovery record, with a bounded visual density.
+    // These represent stored records only. No synthetic finds or distances.
     for (let i = 0; i < Math.min(count, 24); i++) {
-      const t = 2.4 * i - 0.7,
-        r = 35 + ((i * 37 + 19) % 51);
-      paintStar(r * cos(t), r * sin(t), 3.5, neon, false);
+      const bearing = 2.4 * i - 0.7;
+      const r = 35 + ((i * 37 + 19) % 51);
+      const age = ((t - bearing) % tau + tau) % tau;
+      const hot = sweep * Math.exp(-age * 2.8);
+      g.save();
+      g.translate(r * cos(bearing), r * sin(bearing));
+      if (age < 1.65 && sweep > 0) {
+        const p = age / 1.65;
+        ring(0, 0, 4 + 13*(1-(1-p)**2), neon, 0.87, sweep*(1-p)**2);
+        ring(0, 0, 3 + p*10, white, 0.45, hot);
+        gleam(0, 0, 0.62, hot);
+      }
+      glow(0, 0, 9 + 8*hot, neon, 0.32+0.5*hot);
+      ring(0, 0, 4.5, neon, 0.63, 0.77);
+      ring(0, 0, 1.1, white, 2.2, 0.9);
+      g.restore();
+    }
+    g.beginPath();
+    g.arc(0, 0, 21, 0, tau);
+    g.fillStyle = "#010d06";
+    g.fill();
+    ring(0, 0, 21, neon, 0.5, 0.66);
+    for (let i=0; i<4; i++) {
+      const u = PI/2*i;
+      ring(0, 0, 23, neon, 1.15, 0.94, u-0.29, u+0.29);
     }
     g.restore();
   }
@@ -468,7 +518,7 @@ export function projection(g) {
     g.restore();
   }
   return function render(frame) {
-    ({ theta, spin, weights, stopped, scanning, count, mobile } = frame);
+    ({ theta, spin, weights, stopped, sweep, count, mobile } = frame);
     const { day, pulse } = frame;
     const blend = (values) => values.reduce((sum, v, i) => sum + v * weights[i], 0);
     pose = {

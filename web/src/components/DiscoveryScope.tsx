@@ -174,7 +174,10 @@ export function DiscoveryScope(props: ScopeProps) {
   }[state];
   return <>
     <header className="scope-head" data-state={state} data-count={count}>
-      <div className="scope-display"><ScopeArt count={count} /></div>
+      <div className="scope-display">
+        <ScopeArt count={count} />
+        <span className="scope-plate" aria-hidden="true"><i /><i /></span>
+      </div>
       <div className="scope-console">
         <div className="scope-state" role="status"><i aria-hidden="true"/>{status}</div>
         <h3>{t("disc.title")}</h3>
