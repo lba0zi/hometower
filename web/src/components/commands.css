@@ -46,3 +46,7 @@
 .ht-commands [role="alert"] {
   color: #ff9846;
 }
+.ht-batch { padding: 10px 16px; border-bottom: 1px solid color-mix(in srgb,currentColor 25%,transparent); overflow-wrap:anywhere; }
+.ht-batch select { max-width:100%; min-width:0; flex:1 1 16rem; }
+.ht-batch .cmd-review {margin-block:8px}
+.ht-commands .btn-row {flex-wrap:wrap; margin-top:10px}

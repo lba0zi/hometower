@@ -1,3 +1,4 @@
+import { Batch } from "./Operations";
 import { memo, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fetchConnectionActivity, type ConnectionActivity } from "../api";
 import { formatStamp } from "../format";
@@ -372,6 +373,7 @@ export default function Topology<D extends Unit>(props: Props<D>) {
     {props.moveGroup && <GroupEditor move={props.moveGroup} disabled={!!props.groupBusy || stale || auditBroken || emergencyStop}
       devices={visible.filter((d): d is D & OnboardDevice => "alias" in d)}
       groups={[...new Set(devices.flatMap(d => "group" in d && d.group ? [d.group] : []))].sort()} />}
+    {props.moveGroup && <Batch disabled={!!props.groupBusy || stale || auditBroken || emergencyStop} devices={visible.filter((d): d is D & OnboardDevice => "alias" in d)} />}
     <div className="cm-grid">
       <Bank nodes={clientNodes} side="agents" selected={agent?.id} empty={t("topo.none")}
         select={id => setAgent(agentId === id ? "" : id)}/>

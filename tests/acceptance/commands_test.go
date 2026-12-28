@@ -88,3 +88,52 @@ func TestRegisteredCommand(t *testing.T) {
 		t.Fatal("unexpected run count")
 	}
 }
+
+func TestOwnerPowerAndBatch(t *testing.T) {
+	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
+	defer c.stop()
+	a, _ := newIsolatedSSH(t)
+	b, _ := newIsolatedSSH(t)
+	ids := []string{managedDevice(t, c, a), managedDevice(t, c, b)}
+	path := func(i int) string { return "/api/local/devices/" + ids[i] }
+	requests := []map[string]any{}
+	for i, target := range []*isolatedSSH{a, b} {
+		target.server.SetOutput("uptime", "ready")
+		v := c.mustGet(path(i), 200)["inspection"].(map[string]any)["version"]
+		q := map[string]any{"action": "add", "id": "status", "version": v, "text": "uptime"}
+		q["revision"] = c.mustPost(path(i)+"/commands", q, 200)["commands"].([]any)[0].(map[string]any)["revision"]
+		q["action"] = "preview"
+		q["token"] = c.mustPost(path(i)+"/commands", q, 200)["token"]
+		q["action"] = "run"
+		requests = append(requests, q)
+	}
+	for i, q := range requests {
+		if c.mustPost(path(i)+"/commands", q, 200)["ok"] != true {
+			t.Fatal("batch dispatch")
+		}
+		c.mustPost(path(i)+"/commands", q, 409)
+	}
+	for _, op := range []string{"reboot", "poweroff"} {
+		cmd := "/sbin/" + op
+		a.server.SetOutput(cmd, "")
+		q := map[string]any{"version": requests[0]["version"], "action": "power-preview", "id": "invalid"}
+		post := func(status int) map[string]any { return c.mustPost(path(0)+"/commands", q, status) }
+		post(400)
+		q["id"] = op
+		preview := post(200)
+		q["token"] = preview["token"]
+		q["action"] = "power-run"
+		post(400)
+		q["confirm"] = op + " " + preview["code"].(string)
+		q["text"] = "uptime"
+		post(400)
+		delete(q, "text")
+		if a.server.ExecCountFor(cmd) != 0 || post(200)["ok"] != true {
+			t.Fatal("power confirmation")
+		}
+		post(409)
+		if a.server.ExecCountFor(cmd) != 1 || b.server.ExecCountFor(cmd) != 0 {
+			t.Fatal("wrong target")
+		}
+	}
+}

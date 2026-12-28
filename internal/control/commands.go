@@ -28,6 +28,7 @@ type RegisteredCommand struct {
 }
 type CommandRequest struct {
 	Action   string `json:"action"`
+	Confirm  string `json:"confirm"`
 	Version  string `json:"version"`
 	ID       string `json:"id"`
 	Text     string `json:"text"`
@@ -120,6 +121,14 @@ func (m *Manager) writeRegistry(path string, rows any, code, action, note string
 	return os.Rename(f.Name(), path)
 }
 
+// Power requests never enter the registered command catalog or the MCP path.
+func powerCommand(id string) (RegisteredCommand, bool) {
+	if id != "reboot" && id != "poweroff" {
+		return RegisteredCommand{}, false
+	}
+	return RegisteredCommand{ID: "power-" + id, Text: "/sbin/" + id, Revision: "builtin"}, true
+}
+
 func (m *Manager) Commands(ctx context.Context, id string, q CommandRequest) (any, error) {
 	m.mu.Lock()
 	locked := true
@@ -136,6 +145,17 @@ func (m *Manager) Commands(ctx context.Context, id string, q CommandRequest) (an
 	version, e := m.store.PolicyVersion()
 	if err != nil || e != nil || q.Version != s.Revision+":"+version {
 		return nil, ErrPolicyChanged
+	}
+	power := q.Action == "power-preview" || q.Action == "power-run"
+	if power {
+		c, ok := powerCommand(q.ID)
+		if !ok || q.Text != "" || q.Revision != "" {
+			return nil, ErrInvalidInput
+		}
+		if q.Action == "power-run" && q.Confirm != q.ID+" "+d.Code {
+			return nil, ErrInvalidInput
+		}
+		return m.ownerCommandLocked(ctx, d, q, c, version, true, &locked)
 	}
 	rows, err := m.readCommands(d)
 	if err != nil {
@@ -156,20 +176,8 @@ func (m *Manager) Commands(ctx context.Context, id string, q CommandRequest) (an
 			return nil, ErrPolicyChanged
 		}
 		c := rows[i]
-		if q.Action == "preview" {
-			m.commandReview = commandReview{rand.Text(), c.binding(d), q.Version, m.clock().Add(time.Minute)}
-			return map[string]any{"token": m.commandReview.token, "command": c, "target": commandTarget(d)}, nil
-		}
-		if q.Action == "run" {
-			r := m.commandReview
-			if r.token == "" || r.token != q.Token || r.version != q.Version || r.binding != c.binding(d) || !m.clock().Before(r.expires) {
-				return nil, ErrPolicyChanged
-			}
-			m.commandReview = commandReview{}
-			p := m.startLocked(ctx, &plan{owner: true, device: d, action: domain.ActionCommandRun, policy: version, command: c})
-			// dispatchLocked releases the lock before I/O.
-			locked = false
-			return m.dispatchLocked(domain.CallResult{Action: p.action, Client: "operator", RequestID: p.running.id}, d.Code, p, time.Now(), m.clock()), nil
+		if q.Action != "remove" {
+			return m.ownerCommandLocked(ctx, d, q, c, version, false, &locked)
 		}
 		rows = slices.Delete(rows, i, i+1)
 	default:
@@ -179,6 +187,28 @@ func (m *Manager) Commands(ctx context.Context, id string, q CommandRequest) (an
 		return nil, err
 	}
 	return map[string]any{"commands": rows}, nil
+}
+
+// Keep at most one outstanding review per device so a batch can be
+// reviewed together. Each dispatch still consumes its own authorization.
+func (m *Manager) ownerCommandLocked(ctx context.Context, d domain.OnboardDevice, q CommandRequest, c RegisteredCommand, version string, power bool, locked *bool) (any, error) {
+	binding := fmt.Sprintf("%t:%s", power, c.binding(d))
+	if q.Action == "preview" || q.Action == "power-preview" {
+		if m.commandReviews == nil {
+			m.commandReviews = make(map[string]commandReview)
+		}
+		r := commandReview{rand.Text(), binding, q.Version, m.clock().Add(time.Minute)}
+		m.commandReviews[d.ID] = r
+		return map[string]any{"token": r.token, "command": c, "target": commandTarget(d), "code": d.Code}, nil
+	}
+	r := m.commandReviews[d.ID]
+	if r.token == "" || r.token != q.Token || r.version != q.Version || r.binding != binding || !m.clock().Before(r.expires) {
+		return nil, ErrPolicyChanged
+	}
+	delete(m.commandReviews, d.ID)
+	p := m.startLocked(ctx, &plan{owner: true, device: d, action: domain.ActionCommandRun, policy: version, command: c, power: power})
+	*locked = false
+	return m.dispatchLocked(domain.CallResult{Action: p.action, Client: "operator", RequestID: p.running.id}, d.Code, p, time.Now(), m.clock()), nil
 }
 
 func commandTarget(d domain.OnboardDevice) string {
@@ -225,6 +255,10 @@ func (m *Manager) commandCurrent(p *plan) bool {
 	d, err := m.store.Device(p.device.ID)
 	if err != nil || bindingOf(d) != bindingOf(p.device) {
 		return false
+	}
+	if p.power {
+		fixed, valid := powerCommand(strings.TrimPrefix(p.command.ID, "power-"))
+		return valid && p.owner && serviceAllowed(d) && fixed == p.command
 	}
 	c, ok := m.lookupCommand(d, p.command.ID)
 	if !ok || c != p.command {

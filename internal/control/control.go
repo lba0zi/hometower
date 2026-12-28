@@ -104,7 +104,7 @@ type activeExec struct {
 
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
-	commandReview  commandReview
+	commandReviews map[string]commandReview
 	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
 	mu             sync.Mutex
 	store          *store.Store
@@ -822,7 +822,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 		return ActionResult{}, ErrEmergencyStopState
 	}
 	m.stop = true
-	m.commandReview = commandReview{}
+	m.commandReviews = nil
 	m.stopFlag.Store(true)
 	m.clearInspectionsLocked()
 	_ = m.cancelPendingChanges()
@@ -940,6 +940,7 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
+	power                   bool
 	command                 RegisteredCommand
 	sshStatus               domain.Reachability
 	content, policy         string

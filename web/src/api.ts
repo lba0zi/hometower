@@ -945,7 +945,7 @@ export async function terminalRequest(id: string, body: object, signal?: AbortSi
 }
 
 export function deviceCommand(id:string, body:unknown) {
-  return post<{commands?: {id:string;text:string;revision:string}[]; token?:string; target?:string; command?:{id:string;text:string;revision:string};data?:{exitCode:number;output:string;truncated:boolean}}>(`/api/local/devices/${encodeURIComponent(id)}/commands`,body);
+  return post<{auditWritten?:boolean;ok?:boolean;code?:string;commands?: {id:string;text:string;revision:string}[]; token?:string; target?:string; command?:{id:string;text:string;revision:string};data?:{exitCode:number;output:string;truncated:boolean}}>(`/api/local/devices/${encodeURIComponent(id)}/commands`,body);
 }
 
 export interface FileRoot {id:string;path:string;writable:boolean}
