@@ -1,3 +1,4 @@
+import { RevokeDevice } from "./RevokeDevice";
 import { GrantState, GrantSummary } from "./ReadAccess";
 import { failureMessage, routerNextStep } from "./RouterGuide";
 import { CodeLabel, Identifiers, labelFor } from "./CodeLabel";
@@ -358,14 +359,7 @@ export default function DeviceDetail({
             </>
           ))}
         {device.adoption !== "revoked" && device.adoption !== "unsupported" && (
-          <button
-            type="button"
-            className="btn btn-sm btn-danger"
-            disabled={busy}
-            onClick={() => void guard(() => onRevoke(device.id))}
-          >
-            {t("ld.revoke")}
-          </button>
+          <RevokeDevice device={device} busy={busy} revoke={onRevoke} />
         )}
         {canRemove(device) && !confirmRemove && (
           <button

@@ -26,6 +26,7 @@ func (s *Server) wireControlCoordination() {
 func (s *Server) localRoutes() {
 	s.mux.HandleFunc("GET /api/local/devices", s.localDevices)
 	s.mux.HandleFunc("POST /api/local/devices", s.localAddDevice)
+	s.mux.HandleFunc("POST /api/local/device-groups", s.localMoveGroup)
 	s.mux.HandleFunc("GET /api/local/devices/{id}", s.localDeviceDetail)
 	s.mux.HandleFunc("PATCH /api/local/devices/{id}", s.localDeviceMetadata)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/metadata", s.localDeviceMetadata)
@@ -1076,4 +1077,21 @@ func (s *Server) localNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": false})
+}
+
+func (s *Server) localMoveGroup(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Targets []onboarding.GroupTarget `json:"targets"`
+		Group   *string                  `json:"group"`
+	}
+	if err := decodeBody(w, r, &body); err != nil || body.Group == nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "select devices and a destination group")
+		return
+	}
+	changed, err := s.cfg.Onboarding.MoveGroup(body.Targets, *body.Group)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"changed": changed})
 }

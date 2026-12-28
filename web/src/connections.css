@@ -403,3 +403,15 @@
   .cm-facets button { font-size: 13px; flex-grow: 1; }
   .cm-node .device-status { --signal-size: 28px; }
 }
+.cm-batch {display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block:10px}
+.cm-batch fieldset {min-width:0;width:100%;padding:16px;border:1px solid var(--line-strong)}
+.cm-batch legend {font:600 14px var(--font-mono);color:var(--brand);padding:0 10px}
+.cm-targets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px;margin-bottom:12px}
+.cm-targets label {display:flex;gap:10px;align-items:center;cursor:pointer;padding:10px;border:1px solid var(--line);overflow-wrap:anywhere}
+.cm-targets label:has(:checked) {border-color:var(--brand);box-shadow:inset 3px 0 var(--brand)}
+.cm-targets code {display:block;color:var(--ink-2);font:12px/1.7 var(--font-mono)}
+.cm-batch input[type=checkbox] {accent-color:var(--brand);width:17px;height:17px;flex:none}
+.cm-preview {display:grid;gap:4px;margin:12px 0;overflow-wrap:anywhere}
+.cm-revoke {flex-basis:100%;padding:14px;border:1px solid currentColor;overflow-wrap:anywhere}
+.cm-revoke p {margin:10px 0;line-height:1.6}
+.cm-revoke button {margin:4px}

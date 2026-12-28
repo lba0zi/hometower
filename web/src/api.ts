@@ -872,3 +872,8 @@ export interface Change {
 export const getChanges = () => request<{changes: Change[]}>("/api/local/changes");
 export const submitChange = (body: {deviceId?:string; fileRef:string; content:string; baseSha256:string}) => post<Change>("/api/local/changes",body);
 export const decideChange = (id:string,op:string) => post<Change>(`/api/local/changes/${encodeURIComponent(id)}/${op}`,{});
+
+export type GroupTarget = { id: string; alias: string; group: string };
+export function moveDeviceGroup(targets: GroupTarget[], group: string) {
+  return post<{ changed: number }>("/api/local/device-groups", { targets, group });
+}

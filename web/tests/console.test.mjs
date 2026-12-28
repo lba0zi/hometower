@@ -812,7 +812,7 @@ test("map search, grouping, issue filters, compact mode and pinning preserve dev
   assert.equal(nodes().length, 0);
   assert.ok(main.querySelector(".cm-empty"));
   await click(".cm-clear");
-  for (const [key, count] of [["pending", 2], ["offline", 1], ["online", 4], ["issues", 4], ["all", 8]]) {
+  for (const [key, count] of [["pending", 2], ["offline", 1], ["online", 4], ["issues", 4], ["paused", 1], ["credential", 1], ["cleanup", 1], ["all", 8]]) {
     await click('[data-filter="' + key + '"]');
     assert.equal(nodes().length, count);
   }
@@ -2053,4 +2053,51 @@ test("SSH guide requires an explicit matching observation before confirmation", 
   }
   await render({}, "authorization");
   assert.ok(main.querySelector(".fold button").disabled);
+});
+
+test("group review never retargets hidden devices and revocation needs confirmation", async t => {
+  const { GroupEditor } = await vite.ssrLoadModule("/src/components/GroupEditor.tsx");
+  const { RevokeDevice } = await vite.ssrLoadModule("/src/components/RevokeDevice.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example", pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const move = t.mock.fn(async () => 1), revoke = t.mock.fn(async () => {});
+  const first = { id: "a", alias: "Twin", code: "A", group: "Lab", adoption: "managed" };
+  const second = { ...first, id: "b", code: "B" };
+  const render = devices => act(() => root.render(createElement(GroupEditor, { devices, groups: ["Lab"], move })));
+  const click = selector => act(async () => main.querySelector(selector).click());
+  await render([first, second, { ...second, id: "c", adoption: "revoked" }]);
+  await click("button");
+  assert.equal(main.querySelectorAll(".cm-targets input").length, 2);
+  await click(".cm-targets input");
+  assert.ok(main.querySelector(".btn-primary").disabled);
+  await click(".btn-row input[type=checkbox]");
+  await render([second]);
+  assert.ok(main.querySelector("[role=alert]"));
+  assert.equal(main.querySelector(".btn-primary"), null);
+  assert.equal(move.mock.callCount(), 0);
+  await click("button");
+  await click("button");
+  await click(".cm-targets input");
+  await click(".btn-row input[type=checkbox]");
+  await click(".btn-primary");
+  assert.deepEqual(move.mock.calls[0].arguments, [[{ id: "b", alias: "Twin", group: "Lab" }], ""]);
+  const show = device => act(() => root.render(createElement(RevokeDevice, { device, revoke })));
+  await show(first);
+  await click("button");
+  await click(".cm-revoke button");
+  assert.equal(revoke.mock.callCount(), 0);
+  await click("button");
+  await show(second);
+  assert.equal(main.querySelector(".cm-revoke"), null);
+  await click("button");
+  await click(".cm-revoke .btn-danger");
+  assert.deepEqual(revoke.mock.calls[0].arguments, ["b"]);
 });

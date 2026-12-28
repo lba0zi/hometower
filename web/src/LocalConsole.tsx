@@ -11,6 +11,7 @@ import {
   ApiError,
   loadSession,
   addLocalDevice,
+  moveDeviceGroup,
   adoptLead,
   approveLocalProposal,
   confirmLocalCleanup,
@@ -956,6 +957,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 >
                   <Topology
                     {...view.mapProps}
+                    groupBusy={busy}
+                    moveGroup={async (targets, group) => {
+                      let changed = 0;
+                      await act(async () => { changed = (await moveDeviceGroup(targets, group)).changed; });
+                      return changed;
+                    }}
                     onAccess={openGrants}
                     working={working}
                     renderDevice={(device) => (

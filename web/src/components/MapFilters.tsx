@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useT } from "../i18n";
+import { labelFor } from "./CodeLabel";
+import { useT, type Translate } from "../i18n";
 import type { Device, OnboardDevice } from "../types";
 import { connectionState, needsSetup } from "./DeviceStatus";
 
@@ -7,21 +8,48 @@ type Unit = Device | OnboardDevice;
 const filters = [
   ["all", "disc.filter.all"], ["online", "dev.online"], ["offline", "dev.offline"],
   ["pending", "dev.notManaged"], ["issues", "topo.issues"],
+  ["paused", "detail.paused"], ["credential", "fleet.credentials"], ["cleanup", "stat.policy.cleanups"],
+  ["ungrouped", "fleet.none"],
 ] as const;
 type Filter = typeof filters[number][0];
 
-export function hasIssue(d: Unit) {
-  if (connectionState(d) === "offline" || d.adoption === "unsupported") return true;
-  return "alias" in d && !!(d.credentialStatus === "missing" || d.remoteCleanupPending ||
-    d.inspectionCard?.lastError || d.lastFailure ||
-    (d.observedFingerprint && d.hostKeyFingerprint && d.observedFingerprint !== d.hostKeyFingerprint));
+function credentialIssue(d: Unit) {
+  return "alias" in d && ["missing", "keyring_locked", "keyring_unavailable"].includes(d.credentialStatus ?? "");
+}
+
+function problem(d: Unit) {
+  if (d.remoteCleanupPending) return "cleanup";
+  if ("alias" in d) {
+    if (d.observedFingerprint && d.hostKeyFingerprint && d.observedFingerprint !== d.hostKeyFingerprint) return "fingerprint";
+    if (credentialIssue(d)) return "credential";
+    if (d.lastFailure) return "failure";
+    if (d.inspectionCard?.lastError) return "inspection";
+  }
+  if (d.adoption === "unsupported") return "unsupported";
+  return connectionState(d) === "offline" ? "offline" : "";
+}
+
+export function issueLabel(t: Translate, d: Unit) {
+  switch (problem(d)) {
+    case "cleanup": return t("dev.grant.cleanup");
+    case "fingerprint": return t("code.denied_host_key_mismatch");
+    case "credential": return labelFor(t, "credential", "alias" in d ? d.credentialStatus : undefined);
+    case "failure": return labelFor(t, "result", "alias" in d ? d.lastFailure?.code : undefined);
+    case "inspection": return t("readout.issue");
+    case "unsupported": return t("dev.adoption.unsupported");
+    case "offline": return t("dev.offline");
+    default: return "";
+  }
 }
 
 function matches(d: Unit, filter: Filter) {
   switch (filter) {
     case "all": return true;
     case "pending": return needsSetup(d);
-    case "issues": return hasIssue(d);
+    case "issues": return !!problem(d);
+    case "cleanup": return !!d.remoteCleanupPending;
+    case "ungrouped": return "alias" in d && !d.group;
+    case "credential": return credentialIssue(d);
     default: return connectionState(d) === filter;
   }
 }
@@ -40,7 +68,7 @@ export function useMapFilters<D extends Unit>(
   const candidates = devices.filter(d => {
     if (group && (!("group" in d) || group !== d.group)) return false;
     if (!text) return true;
-    const fields = "alias" in d ? [d.alias, d.group, d.osFamily] : [d.hostname];
+    const fields = "alias" in d ? [d.alias, d.group, d.osFamily, d.username, d.protocol, d.sshProfile, String(d.port), issueLabel(t, d)] : [d.hostname];
     return [d.address, d.code, d.platform, ...fields].some(s => s?.toLowerCase().includes(text));
   });
   const visible = candidates.filter(d => matches(d, filter));
@@ -81,7 +109,7 @@ export function useMapFilters<D extends Unit>(
       </button>
     </div>
     <div className="cm-facets" role="group" aria-label={t("topo.devices")}>
-      {filters.map(([key, label]) => <button type="button" key={key} data-filter={key}
+      {filters.filter(([key]) => key === "all" || key === "online" || key === "offline" || key === "pending" || key === "issues" || key === filter || devices.some(d => matches(d, key))).map(([key, label]) => <button type="button" key={key} data-filter={key}
         aria-pressed={key === filter} onClick={() => { setFilter(key); clearSelection(); }}>
         {t(label)} <b>{candidates.filter(d => matches(d, key)).length}</b>
       </button>)}

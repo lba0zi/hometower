@@ -1,3 +1,4 @@
+import { RevokeDevice } from "./RevokeDevice";
 import { DeviceStatus, deviceStatus } from "./DeviceStatus";
 import { InspectionReadout } from "../beacon/InspectionReadout";
 import { QuickInspection, type CardInspections } from "./QuickInspection";
@@ -276,14 +277,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
               </button>
             )}
             {active && (
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                disabled={busy}
-                onClick={() => void guard(() => actions.revoke(device.id))}
-              >
-                {t("ld.revoke")}
-              </button>
+              <RevokeDevice device={device} busy={busy} revoke={actions.revoke} />
             )}
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(!editing)}>
               {t("ld.editAddress")}

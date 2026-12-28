@@ -8,7 +8,8 @@ import { labelFor } from "./CodeLabel";
 import { DeviceStatus, deviceStatus, isConnected } from "./DeviceStatus";
 import { Hardware } from "./Hardware";
 import { ShieldIcon } from "./Icons";
-import { hasIssue, useMapFilters } from "./MapFilters";
+import { GroupEditor, type MoveGroup } from "./GroupEditor";
+import { issueLabel, useMapFilters } from "./MapFilters";
 import { orderedDevices } from "./useDeviceView";
 import type { CardInspections } from "./QuickInspection";
 import { grantedActions, GrantSummary, useAccessTime } from "./ReadAccess";
@@ -19,6 +20,8 @@ type Grant = Pick<AgentGrant, "clientId" | "deviceId" | "revoked" | "actions" | 
 type Unit = Device | OnboardDevice;
 type Tone = "managed" | "idle" | "offline" | "paused";
 interface Props<D extends Unit> {
+  groupBusy?: boolean;
+  moveGroup?: MoveGroup;
   clients: TopoClient[];
   devices: D[];
   pins: string[];
@@ -322,7 +325,7 @@ export default function Topology<D extends Unit>(props: Props<D>) {
     const busy = ops.length > 0;
     const kind = "alias" in d ? d.sshProfile === "openwrt" ? "router" :
       d.osFamily === "linux" ? "computer" : d.osFamily : d.platform;
-    const issue = hasIssue(d);
+    const issue = issueLabel(t, d);
     const tone: Tone = paused ? "paused" : issue ? "offline" : d.adoption !== "managed" ? "idle" :
       stale ? "offline" : "managed";
     return {
@@ -339,7 +342,7 @@ export default function Topology<D extends Unit>(props: Props<D>) {
           <strong>{pins.includes(d.id) && <span className="star" aria-hidden="true">★ </span>}<bdi>{nameOf(d)}</bdi></strong>
           <span className="cm-address"><bdi>{d.address}</bdi>{"group" in d && d.group && <> · <bdi>{d.group}</bdi></>}</span>
           <DeviceStatus status={status} />
-          {issue && status.state !== "offline" && <span className="cm-issue">{card?.lastError ? t("readout.issue") : t("topo.issues")}</span>}
+          {issue && issue !== t("dev.offline") && <span className="cm-issue">{issue}</span>}
           {agent && <span className="cm-permit">{t(allowed ? "topo.yes" : suspendedIDs.has(d.id) ? "vault.paused" : "topo.no")}</span>}
           {busy ? ops.map((op, i) => <span key={i} className="cm-current">{actor(op)} · {labelFor(t, "action", op.action)}</span>) :
             !paused && checks?.phases[d.id] === "running" && <span className="cm-current">{t("inspect.running")}</span>}
@@ -366,6 +369,9 @@ export default function Topology<D extends Unit>(props: Props<D>) {
     }
   }}>
     {toolbar}
+    {props.moveGroup && <GroupEditor move={props.moveGroup} disabled={!!props.groupBusy || stale || auditBroken || emergencyStop}
+      devices={visible.filter((d): d is D & OnboardDevice => "alias" in d)}
+      groups={[...new Set(devices.flatMap(d => "group" in d && d.group ? [d.group] : []))].sort()} />}
     <div className="cm-grid">
       <Bank nodes={clientNodes} side="agents" selected={agent?.id} empty={t("topo.none")}
         select={id => setAgent(agentId === id ? "" : id)}/>
