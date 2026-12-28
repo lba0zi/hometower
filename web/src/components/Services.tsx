@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { manageService, type ServiceAction, type ServiceResult } from "../api";
 import { useT } from "../i18n";
 import type { OnboardDevice } from "../types";
@@ -13,12 +13,32 @@ interface Props {
   act: (run: () => Promise<unknown>) => Promise<void>;
 }
 
+// A symbolic signal trace, not a sampled resource or a progress estimate.
+function Signal({ phase }: { phase: ServiceResult["outcome"] | "reading" | "sending" | "idle" }) {
+  const pending = phase === "reading" || phase === "sending";
+  const warn = ["failed", "changed", "unknown", "mismatch", "preview"].includes(phase);
+  const trace = phase === "idle" ? "M0 24H600"
+    : phase === "verified" ? "M0 31H228V16H600"
+    : phase === "preview" ? "M0 24H260V10H277V38H294V24H600"
+    : warn ? "M0 24H240L249 10L267 38L276 24H325 M350 24H600"
+    : phase === "listed" ? "M0 24H180V12H204V24H226V12H250V24H272V12H296V24H318V12H342V24H600"
+    : "M0 24H182Q192 24 198 20T210 24T222 24L237 24L248 8L262 40L276 12L288 32L300 24H324L333 16L343 32L353 24H600";
+  return <div className="svc-signal" data-phase={phase} data-warn={warn} aria-hidden="true">
+    <svg key={phase} viewBox="0 0 600 48" preserveAspectRatio="none" fill="none" stroke="currentColor">
+      <path className="svc-scale" d="M0 4H600M0 44H600" strokeWidth="6" strokeDasharray="1 9" />
+      <path className="svc-scale" d="M0 5H600M0 43H600" strokeWidth="10" strokeDasharray="2 48" />
+      <path className="svc-line" pathLength="1" d={trace} strokeWidth="2" />
+      {pending && <path className="svc-pulse" pathLength="1" d={trace} strokeWidth="3" />}
+    </svg>
+  </div>;
+}
+
 export default function Services({ device, names, version, busy, act }: Props) {
   const t = useT();
   const [rows, setRows] = useState<ServiceResult["rows"]>();
   const [filter, setFilter] = useState("");
   const [current, setCurrent] = useState<{ name: string; action: ServiceAction; result: ServiceResult }>();
-  const [loading, setLoading] = useState("");
+  const [loading, setLoading] = useState<{ name: string; sending: boolean }>();
   const lock = useRef(false);
   useEffect(() => {
     if (!current?.result.token) return;
@@ -29,7 +49,7 @@ export default function Services({ device, names, version, busy, act }: Props) {
   const run = async (action: ServiceAction, name: string, token = "") => {
     if (disabled || lock.current) return;
     lock.current = true;
-    setLoading(name || "list");
+    setLoading({ name, sending: !!token });
     setCurrent(undefined);
     if (action === "list" || token) setRows(undefined);
     try {
@@ -42,11 +62,13 @@ export default function Services({ device, names, version, busy, act }: Props) {
       setCurrent({ name, action, result: { outcome: token ? "unknown" : "failed" } });
     } finally {
       lock.current = false;
-      setLoading("");
+      setLoading(undefined);
     }
   };
+  const phase = loading ? (loading.sending ? "sending" : "reading")
+    : current?.result.outcome ?? (rows ? "listed" : "idle");
   const filtered = rows?.filter(row => row.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const feedback = current && <div className="svc-result" role="status">
+  const feedback = current && <div className="svc-result" data-result={current.result.outcome} role="status">
     {current.result.state && <b>{labelFor(t, "service", current.result.state)} · </b>}
     {current.result.outcome === "preview" && current.result.token ?
       <div className="svc-confirm">
@@ -70,11 +92,15 @@ export default function Services({ device, names, version, busy, act }: Props) {
       <h4 className="block-title">{t("svc.title")}</h4>
       <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("list", "")}>{t("svc.list")}</button>
     </div>
-    <p className="hint">{t("svc.scope")} {t("tab.vault")} → {t("wl.title")}</p>
-    {loading && <div className="svc-load" role="status">{t("svc.working")}</div>}
+    <Signal phase={phase} />
+    <p className="hint svc-caption">
+      <span style={{ visibility: loading ? "hidden" : "visible" }}>{t("svc.scope")} {t("tab.vault")} → {t("wl.title")}</span>
+      <span role="status">{loading && t("svc.working")}</span>
+    </p>
     {!current?.name && feedback}
-    {names.map(name => <div key={name} className="svc-row">
-      <div className="svc-head"><bdi>{name}</bdi>
+    {names.map(name => <div key={name} className="svc-row" data-busy={loading?.name === name}
+      data-selected={current?.name === name}>
+      <div className="svc-head"><bdi><span className="svc-lamps" aria-hidden="true"><i /><i /><i /></span>{name}</bdi>
         <button type="button" disabled={disabled} className="btn btn-sm" onClick={() => void run("status", name)}>{t("svc.status")}</button>
       </div>
       {name === current?.name && feedback}
@@ -83,7 +109,8 @@ export default function Services({ device, names, version, busy, act }: Props) {
       <label className="field">{t("svc.filter")} · {filtered.length}
         <input type="search" className="input" value={filter} onChange={e => setFilter(e.target.value)} />
       </label>
-      <ul>{filtered.map(row => <li key={row.name} className="svc-head"><bdi>{row.name}</bdi>
+      <ul>{filtered.map((row, index) => <li key={row.name} className="svc-head"
+        style={{ "--svc-delay": Math.min(index, 7) * 32 + "ms" } as CSSProperties}><bdi>{row.name}</bdi>
         <span className={row.state === "active" ? "chip ok" : "hint"}>{labelFor(t, "service", row.state)}</span></li>)}</ul>
     </div>}
   </section>;
