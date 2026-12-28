@@ -451,7 +451,6 @@ func (m *Manager) inspectionRound(parent context.Context, id, version string, ma
 func (m *Manager) RunInspections(ctx context.Context) {
 	expiry := time.NewTicker(time.Hour)
 	defer expiry.Stop()
-	_ = m.store.PruneResources(m.clock())
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var workers sync.WaitGroup

@@ -110,6 +110,11 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// Expire samples before exposing the ledger to concurrent users.
+	if err := s.PruneResources(s.now()); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: expire resource history: %w", err)
+	}
 	return s, nil
 }
 
