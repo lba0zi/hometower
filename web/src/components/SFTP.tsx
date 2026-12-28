@@ -3,6 +3,8 @@ import { transfer, type Transfer, type RemoteVersion, type RemoteEntry } from ".
 import { useT } from "../i18n";
 import type { OnboardDevice } from "../types";
 import "./sftp.css";
+import DirectoryPicker from "./DirectoryPicker";
+import type { FileRoot } from "../api";
 
 type Props = {
   device: OnboardDevice;
@@ -92,7 +94,11 @@ export default function SFTP({ device, version, busy, act }: Props) {
   const dir = listing?.dir ?? "";
   const parts = dir ? dir.split("/") : [];
   const rows = (listing?.rows ?? []).filter((r) => r.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const disabled = busy || working;
+  const [root, setRoot] = useState<FileRoot>();
+  const [changing, setChanging] = useState(false);
+  const readOnly = root && !root.writable;
+  const disabled = busy || working || changing;
+  const send = (request: Transfer) => transfer(device.id, version, { ...request, rootId: root?.id });
   const list = (folder: string): Transfer => ({ action: "list", dir: folder });
   function clear() {
     setListing(undefined);
@@ -122,10 +128,10 @@ export default function SFTP({ device, version, busy, act }: Props) {
       }
       await act(async () => {
         try {
-          let result = await transfer(device.id, version, q);
+          let result = await send(q);
           if (mounted.current && q.action === "upload" && !q.confirm && result.outcome === "exists") {
             q = { ...q, action: "overwrite" };
-            result = await transfer(device.id, version, q);
+            result = await send(q);
           }
           if (!mounted.current) return;
           if (result.outcome === "preview" && result.token) {
@@ -174,7 +180,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
             setVersions(undefined);
             setDraft(undefined);
             setMessage(t("sftp.done"));
-            next = (await transfer(device.id, version, list(q.dir)).catch(() => undefined)) ?? { outcome: "failed" };
+            next = (await send(list(q.dir)).catch(() => undefined)) ?? { outcome: "failed" };
             if (next.outcome !== "ok") {
               setMessage(t("sftp.done") + " " + t("sftp.failed"));
               return;
@@ -210,13 +216,29 @@ export default function SFTP({ device, version, busy, act }: Props) {
         <bdi>HT–84 / SFTP</bdi>
       </div>
       <p className="hint">{t("sftp.scope")}</p>
+      <DirectoryPicker
+        id={device.id}
+        version={version}
+        disabled={hold}
+        active={root}
+        lock={setChanging}
+        select={(next) => {
+          clear();
+          setRoot(next);
+        }}
+      />
       <div className="svc-actions">
         <button type="button" className="btn btn-sm" disabled={hold} onClick={() => void run(list(dir))}>
           {working ? t("svc.working") : listing ? t("topbar.refresh") : t("sftp.open")}
         </button>
         {listing && (
           <>
-            <button type="button" className="btn btn-sm" disabled={hold} onClick={() => input.current?.click()}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={readOnly || hold}
+              onClick={() => input.current?.click()}
+            >
               ↑ {t("sftp.upload")}
             </button>
             <input
@@ -231,7 +253,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
                 if (file) void run({ action: "upload", dir, name: file.name }, file);
               }}
             />
-            <button type="button" className="btn btn-sm" disabled={hold} onClick={() => edit()}>
+            <button type="button" className="btn btn-sm" disabled={readOnly || hold} onClick={() => edit()}>
               ＋ {t("sftp.mkdir")}
             </button>
             <button
@@ -253,7 +275,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
         <>
           <div className="ft-path">
             <button type="button" disabled={hold || !dir} onClick={() => void run(list(""))}>
-              {t("sftp.home")}
+              {root?.path ?? t("sftp.home")}
             </button>
             {parts.map((part, i) => (
               <span key={i}>
@@ -300,7 +322,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
                       <button
                         type="button"
                         className="btn btn-sm"
-                        disabled={disabled}
+                        disabled={readOnly || disabled}
                         onClick={() => void run({ action: "restore", dir, name: v.name, backup: v.id })}
                       >
                         {t("sftp.restore")}
@@ -314,7 +336,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
               <div className="svc-confirm">
                 <div className="svc-head">
                   <strong>
-                    {t("sftp.edit")} · <bdi>{draft.name}</bdi>
+                    {t(readOnly ? "sftp.openText" : "sftp.edit")} · <bdi>{draft.name}</bdi>
                   </strong>
                   <small>
                     UTF-8 · {draft.crlf ? "CRLF" : "LF"} · {size(body.length)} / 256 KiB
@@ -322,11 +344,12 @@ export default function SFTP({ device, version, busy, act }: Props) {
                 </div>
                 <textarea
                   className="ft-text"
-                  aria-label={t("sftp.edit")}
+                  aria-label={t(readOnly ? "sftp.openText" : "sftp.edit")}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
                   value={draft.text}
+                  readOnly={readOnly}
                   disabled={disabled}
                   onChange={(e) => setDraft({ ...draft, text: e.target.value })}
                 />
@@ -337,7 +360,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={disabled || draft.original === draft.text || body.length > 262144}
+                    disabled={readOnly || disabled || draft.original === draft.text || body.length > 262144}
                     onClick={() =>
                       void run({ action: "edit", dir, name: draft.name, base: draft.base, data: encode(body.buffer) })
                     }
@@ -387,7 +410,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   )}{" "}
                   ·{" "}
                   <bdi>
-                    ~/{dir && dir + "/"}
+                    {root?.path ?? "~"}/{dir && dir + "/"}
                     {review.q.name}
                   </bdi>
                   {review.q.dest && (
@@ -479,7 +502,12 @@ export default function SFTP({ device, version, busy, act }: Props) {
                       >
                         {t("files.download")}
                       </button>
-                      <button type="button" className="btn btn-sm" disabled={hold} onClick={() => edit(row.name)}>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={readOnly || hold}
+                        onClick={() => edit(row.name)}
+                      >
                         {t("sftp.rename")}
                       </button>
                       <button
@@ -488,12 +516,12 @@ export default function SFTP({ device, version, busy, act }: Props) {
                         disabled={hold || row.size > 262144}
                         onClick={() => void run({ action: "open", name: row.name, dir })}
                       >
-                        {t("sftp.edit")}
+                        {t(readOnly ? "sftp.openText" : "sftp.edit")}
                       </button>
                       <button
                         type="button"
                         className="btn btn-sm ft-warn"
-                        disabled={hold}
+                        disabled={readOnly || hold}
                         onClick={() => void run({ action: "delete", name: row.name, dir })}
                       >
                         {t("sftp.delete")}

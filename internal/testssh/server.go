@@ -769,6 +769,11 @@ func (s *Server) EnableSFTP() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := sftp.InMemHandler()
+	for _, dir := range []string{"/home", "/config", "/settings"} {
+		if err := h.FileCmd.Filecmd(sftp.NewRequest("Mkdir", dir)); err != nil {
+			panic(err)
+		}
+	}
 	s.files = &h
 }
 
@@ -799,7 +804,7 @@ func (s *Server) handleSession(channel ssh.Channel, requests <-chan *ssh.Request
 				return
 			}
 			_ = request.Reply(true, nil)
-			server := sftp.NewRequestServer(channel, *h)
+			server := sftp.NewRequestServer(channel, *h, sftp.WithStartDirectory("/home"))
 			defer server.Close()
 			_ = server.Serve()
 			return

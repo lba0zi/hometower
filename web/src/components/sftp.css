@@ -123,3 +123,10 @@
 .ft-diff pre:last-child {
   border-color: var(--brand);
 }
+.ft-roots { margin:12px 0; padding:10px 0; border-block:1px solid color-mix(in srgb,var(--brand) 30%,transparent) }
+.ft-roots fieldset { margin:0; padding:0; border:0; min-width:0 }
+.ft-roots .input {width:auto; max-width:100%; min-width:0}
+.ft-roots input.input {flex:1 1 15rem}
+.ft-roots .btn,.ft-path button {white-space:normal; overflow-wrap:anywhere;max-width:100%}
+.ft-roots bdi {font: bold 13px monospace;overflow-wrap:anywhere}
+.ft-roots [role=alert] {color:var(--signal)}

@@ -121,6 +121,22 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 		}
 	}
 	stamp := Stamp{Home: home, Action: q.Action, Dir: q.Dir, Name: q.Name, Dest: q.Backup, Digest: sha256.Sum256(b), Original: original, Mode: mode}
+	// A configuration may belong to a service account. Never silently
+	// change its owner or group when atomically publishing a replacement.
+	if q.RootID != "" && before != nil {
+		attrs, ok := info.Sys().(*sftp.FileStat)
+		if !ok {
+			return fail("blocked")
+		}
+		stamp.UID, stamp.GID = attrs.UID, attrs.GID
+	}
+	sameOwner := func(st os.FileInfo) bool {
+		if q.RootID == "" {
+			return true
+		}
+		attrs, ok := st.Sys().(*sftp.FileStat)
+		return ok && attrs.UID == stamp.UID && attrs.GID == stamp.GID
+	}
 	allowed := func() bool { return ctx.Err() == nil && approve(stamp) }
 	if !allowed() {
 		return fail("changed")
@@ -159,7 +175,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 			return fail("backupFailed")
 		}
 		current, err := c.Lstat(src)
-		if err != nil || current.Mode() != info.Mode() {
+		if err != nil || current.Mode() != info.Mode() || !sameOwner(current) {
 			return fail("changed")
 		}
 		if data, status := read(c, src); status != "ok" || !bytes.Equal(data, old) {
@@ -181,6 +197,12 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 	if before == nil {
 		e = c.Rename(tmp, src)
 	} else {
+		if q.RootID != "" {
+			staged, err := c.Lstat(tmp)
+			if err != nil || !sameOwner(staged) {
+				return fail("blocked")
+			}
+		}
 		if c.Chmod(tmp, mode) != nil || !allowed() {
 			return fail("failed")
 		}

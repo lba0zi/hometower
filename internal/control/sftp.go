@@ -12,12 +12,12 @@ import (
 )
 
 type fileTicket struct {
-	token, version string
-	expires        time.Time
-	stamp          transfer.Stamp
+	token, version, rootID string
+	expires                time.Time
+	stamp                  transfer.Stamp
 }
 
-func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request) (*plan, domain.AuditEvent, fileTicket, error) {
+func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request, checking bool) (*plan, domain.AuditEvent, fileTicket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var event domain.AuditEvent
@@ -34,6 +34,12 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request)
 	if err != nil || vErr != nil || q.Version != s.Revision+":"+version {
 		return nil, event, ticket, ErrPolicyChanged
 	}
+	if q.RootID != "" {
+		root, ok := m.fileRoot(d, q.RootID)
+		if !ok || q.Write() && !root.Writable {
+			return nil, event, ticket, ErrPolicyChanged
+		}
+	}
 	lane := m.laneLocked(d)
 	select {
 	case lane.token <- struct{}{}:
@@ -41,9 +47,12 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request)
 		return nil, event, ticket, ErrPolicyChanged
 	}
 	action := "sftp_" + q.Action
+	if checking {
+		action = "directory_check"
+	}
 	if q.Confirm != "" {
 		ticket = lane.files
-		if ticket.token != q.Confirm || ticket.version != q.Version || !m.clock().Before(ticket.expires) {
+		if ticket.rootID != q.RootID || ticket.token != q.Confirm || ticket.version != q.Version || !m.clock().Before(ticket.expires) {
 			<-lane.token
 			return nil, event, ticket, ErrPolicyChanged
 		}
@@ -64,9 +73,13 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request)
 // Files is for the local console only. No agent grant or bearer route can
 // reach it. Do not place remote paths, error strings or file data in audit.
 func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out transfer.Result, err error) {
+	return m.files(ctx, id, q, "", "")
+}
+
+func (m *Manager) files(ctx context.Context, id string, q transfer.Request, checkPath, scopeKey string) (out transfer.Result, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	p, event, ticket, err := m.beginFiles(ctx, id, q)
+	p, event, ticket, err := m.beginFiles(ctx, id, q, checkPath != "")
 	if err != nil {
 		return out, err
 	}
@@ -108,7 +121,7 @@ func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out
 			p.recordContact(m.clock())
 			if out.Outcome == "preview" {
 				out.Token = rand.Text()
-				p.lane.files = fileTicket{out.Token, q.Version, m.clock().Add(time.Minute), stamp}
+				p.lane.files = fileTicket{out.Token, q.Version, q.RootID, m.clock().Add(time.Minute), stamp}
 			}
 		} else {
 			discard()
@@ -120,7 +133,8 @@ func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out
 		return out, nil
 	}
 	m.mu.Lock()
-	current := m.serviceCurrent(p)
+	scope, ok := m.fileRoot(d, q.RootID)
+	current := ok && m.serviceCurrent(p) && (checkPath == "" || deviceScope(d) == scopeKey)
 	m.mu.Unlock()
 	if !current {
 		return out, nil
@@ -144,6 +158,13 @@ func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out
 		return out, nil
 	}
 	defer client.Close()
+	if checkPath != "" {
+		out.Outcome = "blocked"
+		if transfer.CheckRoot(client, checkPath) {
+			out.Outcome = "ok"
+		}
+		return out, nil
+	}
 	registered, e := m.store.RegisteredFiles(id)
 	if e != nil {
 		return out, nil
@@ -168,5 +189,5 @@ func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out
 		sent = true
 		return true
 	}
-	return transfer.Run(p.ctx, client, q, paths, allow), nil
+	return transfer.RunAt(p.ctx, client, q, paths, allow, scope), nil
 }

@@ -46,15 +46,15 @@ var literalCommand = regexp.MustCompile(`^[a-zA-Z0-9_/][a-zA-Z0-9_./+-]*( [a-zA-
 func (c RegisteredCommand) valid() bool {
 	return domain.ValidCommandID(c.ID) && c.Revision != "" && len(c.Text) <= 512 && literalCommand.MatchString(c.Text)
 }
-func commandScope(d domain.OnboardDevice) string {
+func deviceScope(d domain.OnboardDevice) string {
 	return domain.ContentSHA256(fmt.Sprintf("%q:%#v", d.ID, bindingOf(d)))
 }
 func (c RegisteredCommand) binding(d domain.OnboardDevice) string {
-	b, _ := json.Marshal(map[string]string{"device_id": d.ID, "command_id": c.ID, "revision": c.Revision, "digest": domain.ContentSHA256(commandScope(d) + c.Text)})
+	b, _ := json.Marshal(map[string]string{"device_id": d.ID, "command_id": c.ID, "revision": c.Revision, "digest": domain.ContentSHA256(deviceScope(d) + c.Text)})
 	return string(b)
 }
 func (m *Manager) commandPath(d domain.OnboardDevice) string {
-	return m.store.Path() + ".commands-" + commandScope(d)
+	return m.store.Path() + ".commands-" + deviceScope(d)
 }
 
 // All registry access is serialized by Manager.mu. Re-enrollment never
@@ -96,8 +96,10 @@ func (m *Manager) lookupCommand(d domain.OnboardDevice, id string) (RegisteredCo
 	return RegisteredCommand{}, false
 }
 func (m *Manager) saveCommands(d domain.OnboardDevice, rows []RegisteredCommand, q CommandRequest) error {
-	path := m.commandPath(d)
-	f, err := os.CreateTemp(filepath.Dir(path), ".commands-*")
+	return m.writeRegistry(m.commandPath(d), rows, d.Code, "command_"+q.Action, "authorized registry change "+q.ID)
+}
+func (m *Manager) writeRegistry(path string, rows any, code, action, note string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".registry-*")
 	if err != nil {
 		return err
 	}
@@ -112,7 +114,7 @@ func (m *Manager) saveCommands(d domain.OnboardDevice, rows []RegisteredCommand,
 	if err != nil {
 		return err
 	}
-	if err = m.recordAction("command_"+q.Action, d.Code, "operator", domain.AuditDecisionApproved, domain.ResultOK, "authorized registry change "+q.ID); err != nil {
+	if err = m.recordAction(action, code, "operator", domain.AuditDecisionApproved, domain.ResultOK, note); err != nil {
 		return err
 	}
 	return os.Rename(f.Name(), path)

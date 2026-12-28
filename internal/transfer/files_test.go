@@ -61,6 +61,37 @@ func TestOpenSSHSubsystem(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
+	if CheckRoot(c, root) {
+		t.Fatal("home must not be reauthorized")
+	}
+	// When TMPDIR is under a non-shared path, also test against the real
+	// subsystem in a sibling directory outside the SSH home.
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if CheckRoot(c, outside) {
+		scope := Root{ID: "example", Path: outside, Writable: true}
+		q := Request{RootID: scope.ID, Action: "upload", Name: "test.conf", Data: []byte("key=value"), Confirm: "confirmed"}
+		allow := func(Stamp) bool { return true }
+		if RunAt(ctx, c, q, nil, allow, scope).Outcome != "ok" {
+			t.Fatal("root upload")
+		}
+		if err = os.Symlink(root, filepath.Join(outside, "redirect")); err != nil {
+			t.Fatal(err)
+		}
+		q = Request{RootID: scope.ID, Action: "list", Dir: "redirect"}
+		if CheckRoot(c, filepath.Join(outside, "redirect")) || RunAt(ctx, c, q, nil, allow, scope).Outcome != "blocked" {
+			t.Fatal("followed a symlink")
+		}
+		if err = os.Chmod(outside, 0777); err != nil {
+			t.Fatal(err)
+		}
+		if CheckRoot(c, outside) {
+			t.Fatal("accepted shared root")
+		}
+		t.Log("custom OpenSSH directory verified")
+	}
 	reserved := filepath.Join(root, "reserved.txt")
 	run := func(q Request, want string) Result {
 		t.Helper()
@@ -146,4 +177,15 @@ func TestOpenSSHSubsystem(t *testing.T) {
 	}
 	restore.Backup = "../x"
 	run(restore, "blocked")
+}
+
+func TestAuthorizedRootBoundaries(t *testing.T) {
+	for _, dir := range []string{"/", "/sys/kernel", "/dev/shm", "/proc/1", "/.ssh", "/opt/../etc", "/srv//config", "/dir/", "/run/\u202eservice"} {
+		if ValidRoot(dir) {
+			t.Fatalf("accepted %q", dir)
+		}
+	}
+	if !ValidRoot("/srv/my app/config") || !Overlap("/srv", "/srv/config") || Overlap("/srv", "/srv2") {
+		t.Fatal("incorrect directory boundary")
+	}
 }

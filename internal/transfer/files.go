@@ -1,5 +1,5 @@
 // Package transfer implements the local operator's bounded SFTP workspace.
-// All names are relative to the authenticated account's SFTP home.
+// All names are relative to the SSH home or one explicit owner-authorized root.
 package transfer
 
 import (
@@ -24,6 +24,7 @@ const MaxFile = 8 << 20
 const MaxEntries = 1000
 
 type Request struct {
+	RootID  string `json:"rootId,omitempty"`
 	Base    string `json:"base"`
 	Backup  string `json:"backup"`
 	Version string `json:"version"`
@@ -66,7 +67,7 @@ func validName(n string) bool {
 	return true
 }
 func (q Request) Valid() bool {
-	if len(q.Dir) > 2048 || strings.Count(q.Dir, "/") >= 32 || len(q.Data) > MaxFile {
+	if len(q.RootID) > 64 || len(q.Dir) > 2048 || strings.Count(q.Dir, "/") >= 32 || len(q.Data) > MaxFile {
 		return false
 	}
 	if q.Dir != "" {
@@ -116,6 +117,7 @@ type Stamp struct {
 	Digest                        [32]byte
 	Original                      string
 	Mode                          os.FileMode
+	UID, GID                      uint32
 }
 
 func read(c *sftp.Client, p string) ([]byte, string) {
@@ -179,13 +181,23 @@ func list(ctx context.Context, c *sftp.Client, dir string, registered []string) 
 // Run never constructs a shell command. New files use non-replacing rename.
 // Explicit replacements require the POSIX rename extension. The SSH server is trusted to honor SFTP v3 semantics.
 func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool) Result {
+	return RunAt(ctx, c, q, registered, approve, Root{})
+}
+
+func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool, scope Root) Result {
 	fail := func(code string) Result { return Result{Outcome: code} }
-	if !q.Valid() {
+	if !q.Valid() || q.RootID != scope.ID || (q.RootID == "" && scope.Path != "") || (q.RootID != "" && q.Write() && !scope.Writable) {
 		return fail("blocked")
 	}
 	home, err := c.RealPath(".")
 	if err != nil || !path.IsAbs(home) || path.Clean(home) != home {
 		return fail("failed")
+	}
+	if scope.ID != "" {
+		if Overlap(home, scope.Path) || !verifyRoot(c, scope.Path) {
+			return fail("blocked")
+		}
+		home = scope.Path
 	}
 	dir := home
 	root, err := c.Lstat(home)
@@ -196,7 +208,7 @@ func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, ap
 		for _, part := range strings.Split(q.Dir, "/") {
 			dir = path.Join(dir, part)
 			st, e := c.Lstat(dir)
-			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 {
+			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 || (scope.ID != "" && st.Mode().Perm()&0020 != 0) {
 				return fail("blocked")
 			}
 		}

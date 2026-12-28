@@ -900,6 +900,7 @@ export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:
 
 export interface RemoteVersion { id:string; name:string; size:number; time:number }
 export interface Transfer {
+  rootId?:string;
   base?:string;
   backup?:string;
   action: "open" | "edit" | "delete" | "overwrite" | "versions" | "restore" | "list" | "download" | "upload" | "mkdir" | "rename";
@@ -945,4 +946,9 @@ export async function terminalRequest(id: string, body: object, signal?: AbortSi
 
 export function deviceCommand(id:string, body:unknown) {
   return post<{commands?: {id:string;text:string;revision:string}[]; token?:string; target?:string; command?:{id:string;text:string;revision:string};data?:{exitCode:number;output:string;truncated:boolean}}>(`/api/local/devices/${encodeURIComponent(id)}/commands`,body);
+}
+
+export interface FileRoot {id:string;path:string;writable:boolean}
+export function fileRoots(id:string, version:string, action:"list"|"add"|"remove", input:Partial<FileRoot>={}){
+  return post<{directories:FileRoot[]}>(`/api/local/devices/${encodeURIComponent(id)}/directories`,{version,action,...input});
 }
