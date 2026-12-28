@@ -1,10 +1,13 @@
 package server
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/lba0zi/hometower/internal/control"
 	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/transfer"
 )
 
 func (s *Server) localSetInspection(w http.ResponseWriter, r *http.Request) {
@@ -56,4 +59,22 @@ func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) localSFTP(w http.ResponseWriter, r *http.Request) {
+	var q transfer.Request
+	// Base64 expansion plus path and envelope. Other routes keep their 64 KiB limit.
+	r.Body = http.MaxBytesReader(w, r.Body, 4*((transfer.MaxFile+2)/3)+maxBodyBytes)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || !q.Valid() {
+		writeError(w, http.StatusBadRequest, "invalid_body", "invalid SFTP request")
+		return
+	}
+	result, err := s.cfg.Control.Files(r.Context(), r.PathValue("id"), q)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
 }

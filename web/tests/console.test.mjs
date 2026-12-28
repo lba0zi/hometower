@@ -2231,3 +2231,41 @@ test("process preview and cancellation never send a signal", async t => {
   assert.deepEqual(calls[3],{version:"v",action:"terminate",name:"ref",confirm:"once"});
   assert.equal(main.querySelector(".mon-row"),null);
 });
+
+test("SFTP only opens on demand and limits blocked entries to display", async t => {
+  const { default: SFTP } = await vite.ssrLoadModule("/src/components/SFTP.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/local/devices/fixture/sftp");
+    const q = JSON.parse(init.body);
+    calls.push(q);
+    return Response.json({outcome:"ok",entries:[
+      {kind:"folder",name:"docs",size:0,modified:0},
+      {kind:"blocked",name:"link",size:1,modified:0},
+      {kind:"file",name:"sample",size:1,modified:0},
+    ]});
+  });
+  await act(() => root.render(createElement(SFTP,{device:{id:"fixture"},version:"v",act:work=>work()})));
+  const click = selector => act(async () => main.querySelector(selector).click());
+  assert.equal(calls.length,0);
+  await click(".transfer > .svc-actions button");
+  assert.deepEqual(calls[0],{version:"v",action:"list",dir:""});
+  assert.equal(main.querySelectorAll(".ft-entry")[1].querySelector("button"),null);
+  await click(".ft-entry button");
+  assert.equal(calls[1].dir,"docs");
+  await click(".ft-path button");
+  assert.equal(calls[2].dir,"");
+  await click(".transfer > .svc-actions button:last-child");
+  assert.equal(main.querySelector(".ft-screen"),null);
+  assert.equal(calls.length,3);
+});

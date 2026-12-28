@@ -897,3 +897,27 @@ export function manageService(id: string, version: string, action: ServiceAction
   return post<ServiceResult>(`/api/local/devices/${encodeURIComponent(id)}/services`, { version, action, name, confirm });
 }
 export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:string;ref?:string}
+
+export interface Transfer {
+  action: "list" | "download" | "upload" | "mkdir" | "rename";
+  dir: string;
+  name?: string;
+  dest?: string;
+  data?: string;
+  confirm?: string;
+}
+export interface RemoteEntry {
+  name: string;
+  kind: "folder" | "file" | "blocked";
+  size: number;
+  modified: number;
+}
+export function transfer(id: string, version: string, q: Transfer) {
+  return post<{
+    entries?: RemoteEntry[];
+    limited?: boolean;
+    outcome: "ok" | "unavailable" | "changed" | "exists" | "failed" | "blocked" | "unknown" | "preview" | "large";
+    data?: string;
+    token?: string;
+  }>(`/api/local/devices/${encodeURIComponent(id)}/sftp`, { version, ...q });
+}

@@ -1,0 +1,84 @@
+.transfer {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--brand);
+}
+.transfer .svc-head bdi,
+.ft-path,
+.ft-entry > svg {
+  font: bold 13px monospace;
+  color: var(--brand);
+}
+.transfer [role="status"]:not(:empty) {
+  padding: 10px 0;
+  color: var(--signal);
+}
+.ft-screen {
+  background: repeating-linear-gradient(transparent 0 3px, color-mix(in srgb, var(--brand) 5%, transparent) 3px 4px);
+  max-height: 400px;
+  overflow: auto;
+  animation: ft-read 0.28s ease-out;
+}
+.ft-path {
+  padding: 12px 0;
+}
+.ft-path button,
+.ft-entry button:not(.btn) {
+  font: inherit;
+  color: var(--brand);
+  background: none;
+  cursor: pointer;
+  border: none;
+  text-align: start;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.ft-path button:disabled {
+  color: inherit;
+  cursor: default;
+}
+.ft-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+  font: 14px/1.5 monospace;
+}
+.ft-entry > div:first-of-type {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+.ft-entry small {
+  display: block;
+  opacity: 0.8;
+}
+.ft-entry .svc-actions {
+  margin: 0;
+}
+.ft-entry:hover,
+.ft-entry:focus-within {
+  background: color-mix(in srgb, var(--brand) 7%, transparent);
+}
+.transfer .input {
+  width: 100%;
+  min-width: 0;
+  margin: 8px 0;
+}
+@keyframes ft-read {
+  from {
+    opacity: 0.3;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ft-screen {
+    animation: none;
+  }
+}

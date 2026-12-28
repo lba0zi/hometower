@@ -395,3 +395,25 @@ Live status is kept in memory for twice the shortest scheduled interval
 account). On-demand status lasts 10 minutes. After restart, old enrollment
 records and a schedule in retry backoff cannot establish that a device is
 online. Unconfirmed devices can be checked with an immediate inspection.
+
+### SFTP file manager
+
+On a managed Linux SSH device, open Device settings, then SFTP file manager.
+This local owner tool starts at the SSH account's home on demand. The remote
+server must support the SFTP subsystem. Some Dropbear installations do not.
+HomeTower does not install packages or fall back to shell commands.
+
+Browse folders, search the current listing, create folders, upload, download
+and rename regular files. Up to 1,000 visible entries are shown per folder.
+Transfers and file renames are limited to 8 MiB per file. Hidden names,
+symbolic links and registered configuration paths are excluded from transfers.
+Keep registered configuration changes in the existing review and restore flow.
+There is no overwrite, deletion or MCP access through this panel.
+
+Each change requires one local confirmation within 60 seconds. Uploads use a
+temporary file and standard SFTP rename, followed by read-back verification.
+An interrupted transfer may leave a hidden temporary file. Refresh and inspect
+the destination before retrying any uncertain result. Use trusted, private
+directories only. SFTP v3 path checks cannot prevent another writer from
+replacing a directory during the operation. Audit records exclude names,
+paths, contents and confirmation tokens.

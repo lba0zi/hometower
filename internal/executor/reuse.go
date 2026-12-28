@@ -119,7 +119,7 @@ func (e *Executor) runSSH(ctx context.Context, target Target, command string, ho
 			conn, err := e.dial(ctx, dialCfg)
 			if err != nil {
 				if target.SSHStatus != nil {
-					*target.SSHStatus = dialStatus(err)
+					*target.SSHStatus = DialStatus(err)
 				}
 				return nil, err
 			}
@@ -159,9 +159,9 @@ func (e *Executor) runSSH(ctx context.Context, target Target, command string, ho
 	}
 }
 
-// A refusal, host-key mismatch or failed authentication is not proof of
+// DialStatus classifies transport errors. A refusal or failed authentication is not proof of
 // network loss. DNS failures and local cancellations are inconclusive too.
-func dialStatus(err error) domain.Reachability {
+func DialStatus(err error) domain.Reachability {
 	var op *net.OpError
 	var dns *net.DNSError
 	if errors.As(err, &op) && op.Op == "dial" && !errors.As(err, &dns) && !errors.Is(err, context.Canceled) &&

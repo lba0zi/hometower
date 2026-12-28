@@ -27,6 +27,7 @@ import (
 
 	"github.com/lba0zi/hometower/internal/executor"
 	"github.com/lba0zi/hometower/internal/sshclient"
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -178,6 +179,7 @@ type Options struct {
 
 // Server is an isolated loopback SSH server.
 type Server struct {
+	files        *sftp.Handlers
 	fileRoot     string
 	writeHandler func(ssh.Channel) int
 	mu           sync.Mutex
@@ -761,10 +763,31 @@ func (s *Server) authorized(key ssh.PublicKey) bool {
 	return false
 }
 
+// EnableSFTP creates an isolated, memory-only file tree shared by this test server's sessions.
+func (s *Server) EnableSFTP() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	h := sftp.InMemHandler()
+	s.files = &h
+}
+
 func (s *Server) handleSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 	defer channel.Close()
 	for request := range requests {
 		switch request.Type {
+		case "subsystem":
+			s.mu.Lock()
+			h := s.files
+			s.mu.Unlock()
+			if h == nil || parseString(request.Payload) != "sftp" {
+				_ = request.Reply(false, nil)
+				return
+			}
+			_ = request.Reply(true, nil)
+			server := sftp.NewRequestServer(channel, *h)
+			defer server.Close()
+			_ = server.Serve()
+			return
 		case "exec":
 			command := parseString(request.Payload)
 			if request.WantReply {

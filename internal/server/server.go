@@ -125,6 +125,7 @@ func (s *Server) routes() {
 			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection", s.localSetInspection)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection/refresh", s.localRefreshInspection)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/services", s.localServices)
+			s.mux.HandleFunc("POST /api/local/devices/{id}/sftp", s.localSFTP)
 		}
 	} else {
 		s.demoRoutes()
