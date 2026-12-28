@@ -44,6 +44,7 @@ func (s *Server) localRefreshInspection(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	var q control.ServiceRequest
 	if decodeBody(w, r, &q) != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "invalid service request")

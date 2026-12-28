@@ -1,0 +1,89 @@
+.monitor {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--brand);
+}
+.monitor [aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--bg, #060906);
+}
+.monitor .svc-head > bdi,
+.monitor time,
+.mon-line b,
+.mon-row strong {
+  font: bold 13px monospace;
+  color: var(--brand);
+}
+.mon-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(90px, 30%);
+  gap: 8px;
+  margin: 12px 0;
+}
+.mon-tools .input {
+  min-width: 0;
+  width: 100%;
+}
+.mon-screen {
+  max-height: 380px;
+  overflow: auto;
+  background: repeating-linear-gradient(transparent 0 3px, color-mix(in srgb, var(--brand) 5%, transparent) 3px 4px);
+  font: 13px/1.6 monospace;
+  animation: mon-scan 0.32s ease-out;
+}
+.mon-line,
+.mon-row {
+  display: flex;
+  gap: 12px;
+  padding: 9px 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--brand) 21%, transparent);
+}
+.mon-line[data-level="warn"] b,
+.mon-confirm,
+.mon-row button {
+  color: var(--signal, #fa5);
+}
+.mon-line[data-level="error"] b {
+  color: var(--danger, #f64);
+}
+.mon-line bdi {
+  white-space: pre-wrap;
+  min-width: 0;
+}
+.mon-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mon-row strong {
+  flex: 1 1 145px;
+}
+.mon-row small,
+.mon-row meter {
+  display: block;
+  font-weight: 400;
+}
+.mon-row meter {
+  width: 100%;
+  height: 8px;
+  accent-color: var(--brand);
+}
+.mon-confirm {
+  padding: 12px;
+  background: color-mix(in srgb, var(--signal, #fa5) 9%, transparent);
+}
+.monitor [role="status"]:not(:empty) {
+  padding: 10px 0;
+}
+@keyframes mon-scan {
+  from {
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mon-screen {
+    animation: none;
+  }
+}

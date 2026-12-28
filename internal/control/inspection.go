@@ -15,6 +15,8 @@ import (
 // pool are protected by Manager.mu. Network and keyring I/O never hold it.
 type inspectionLane struct {
 	preview               servicePreview
+	processes             map[string]executor.Process
+	processExpiry         time.Time
 	historyFailed         bool
 	token                 chan struct{}
 	pool                  executor.InspectionPool

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,10 +21,12 @@ type ServiceRequest struct {
 	Confirm string `json:"confirm"`
 }
 type ServiceResponse struct {
-	Rows    []executor.ServiceRow `json:"rows,omitempty"`
-	State   string                `json:"state,omitempty"`
-	Outcome string                `json:"outcome"`
-	Token   string                `json:"token,omitempty"`
+	Processes []executor.Process    `json:"processes,omitempty"`
+	Logs      []executor.LogLine    `json:"logs,omitempty"`
+	Rows      []executor.ServiceRow `json:"rows,omitempty"`
+	State     string                `json:"state,omitempty"`
+	Outcome   string                `json:"outcome"`
+	Token     string                `json:"token,omitempty"`
 }
 type servicePreview struct {
 	request      ServiceRequest
@@ -53,8 +56,16 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 	if err != nil {
 		return nil, empty, prev, err
 	}
+	lane := m.laneLocked(d)
+	note := q.Action + " " + q.Name
 	switch q.Action {
-	case "list":
+	case "terminate":
+		proc, ok := lane.processes[q.Name]
+		if !ok || !proc.Mutable() || !m.clock().Before(lane.processExpiry) {
+			return nil, empty, prev, ErrPolicyChanged
+		}
+		note = "terminate PID " + strconv.Itoa(proc.PID)
+	case "list", "processes", "logs":
 		if q.Name != "" || q.Confirm != "" {
 			return nil, empty, prev, ErrInvalidInput
 		}
@@ -65,7 +76,6 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 	default:
 		return nil, empty, prev, ErrInvalidInput
 	}
-	lane := m.laneLocked(d)
 	select {
 	case lane.token <- struct{}{}:
 	default:
@@ -81,11 +91,17 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 			return nil, empty, prev, ErrPolicyChanged
 		}
 		lane.preview = servicePreview{}
-	} else if q.Action != "list" && q.Action != "status" {
+	} else if q.Action == "processes" {
+		lane.processes = nil
+		lane.preview = servicePreview{}
+	} else if q.Action != "logs" && q.Action != "list" && q.Action != "status" {
 		action = "service_preview"
+		if q.Action == "terminate" {
+			action = "service_process_preview"
+		}
 		lane.preview = servicePreview{}
 	}
-	event := domain.AuditEvent{ID: "aud-" + m.newID(), Time: m.clock(), DeviceCode: d.Code, ClientCode: "operator", Action: action, PolicyVersion: version, Decision: domain.AuditDecisionInterrupted, ResultCode: domain.ResultStatusUnknown, Note: q.Action + " " + q.Name}
+	event := domain.AuditEvent{ID: "aud-" + m.newID(), Time: m.clock(), DeviceCode: d.Code, ClientCode: "operator", Action: action, PolicyVersion: version, Decision: domain.AuditDecisionInterrupted, ResultCode: domain.ResultStatusUnknown, Note: note}
 	if err := m.record(event); err != nil {
 		<-lane.token
 		return nil, empty, prev, err
@@ -143,6 +159,17 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 			}
 			return
 		}
+		if q.Action == "processes" && out.Outcome == "listed" {
+			p.lane.processes = make(map[string]executor.Process)
+			p.lane.processExpiry = m.clock().Add(5 * time.Minute)
+			for i, proc := range out.Processes {
+				if proc.Mutable() {
+					ref := rand.Text()
+					p.lane.processes[ref] = proc
+					out.Processes[i].Ref = ref
+				}
+			}
+		}
 		if out.Outcome == "preview" {
 			out.Token = rand.Text()
 			p.lane.preview = servicePreview{q, out.Token, out.State, m.clock().Add(time.Minute)}
@@ -165,7 +192,43 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	if !current {
 		return out, nil
 	}
-	if q.Action == "list" {
+	hooks := executor.Hooks{OnConn: func(c io.Closer) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if !m.serviceCurrent(p) || !m.clock().Before(prev.expires) || !m.store.AuditWritable() {
+			p.running.cancel()
+			_ = c.Close()
+			return
+		}
+		p.running.conn = c
+	}}
+	switch q.Action {
+	case "logs":
+		if logs, e := m.exec.SystemLogs(p.ctx, target); e == nil {
+			out.Logs = logs
+			out.Outcome = "listed"
+		}
+		return out, nil
+	case "processes":
+		if rows, e := m.exec.Processes(p.ctx, target); e == nil {
+			out.Processes = rows
+			out.Outcome = "listed"
+		}
+		return out, nil
+	case "terminate":
+		m.mu.Lock()
+		proc := p.lane.processes[q.Name]
+		sent = q.Confirm != ""
+		if sent {
+			delete(p.lane.processes, q.Name)
+		}
+		m.mu.Unlock()
+		if !sent {
+			hooks = executor.Hooks{}
+		}
+		out.Outcome = m.exec.CheckProcess(p.ctx, target, proc, sent, hooks)
+		return out, nil
+	case "list":
 		rows, e := m.exec.ServiceInventory(p.ctx, target)
 		if e == nil {
 			out.Rows, out.Outcome = rows, "listed"
@@ -209,16 +272,6 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	}
 	sent = true
 	out = ServiceResponse{Outcome: "unknown"}
-	hooks := executor.Hooks{OnConn: func(c io.Closer) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		if !m.serviceCurrent(p) || !m.clock().Before(prev.expires) || !m.store.AuditWritable() {
-			p.running.cancel()
-			_ = c.Close()
-			return
-		}
-		p.running.conn = c
-	}}
 	if m.exec.ChangeService(p.ctx, target, q.Name, q.Action, hooks) != nil {
 		return out, nil
 	}

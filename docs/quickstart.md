@@ -361,3 +361,21 @@ Changing that shared list may affect existing read grants. No agent receives
 service control. Check status, choose an available action, review the exact
 device and service, then confirm once. Use an isolated test service first.
 The SSH account must already have permission. Protected services are read-only.
+
+### System logs and processes
+
+In Device settings on a managed Linux SSH device, select System logs or Processes
+and refresh. These snapshots are local-owner only and never part of automatic
+inspection or MCP. The log view shows up to 100 recent lines visible to the SSH
+account (journalctl or OpenWrt logread). Severity is estimated from keywords.
+Redaction is best effort. Check for private data before sharing. Clear the view
+when finished. Audit records omit log bodies, command lines and process names.
+
+The process view shows up to 1,000 entries from /proc, with PID, UID, state and
+resident memory. R means runnable, S sleeping, D uninterruptible wait, T stopped
+and Z zombie. Refresh a snapshot older than five minutes before acting.
+OpenWrt, root, system accounts and selected critical processes are read-only.
+For eligible processes of the SSH user, Python 3 at /usr/bin/python3 and Linux
+pidfd support are required. Review the target and confirm once within 60 seconds.
+SIGTERM can lose unsaved work. An exit is reported only after verification.
+Refresh after an uncertain result. There is no automatic retry or forced kill.

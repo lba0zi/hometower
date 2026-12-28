@@ -2197,3 +2197,37 @@ test("service icons are cosmetic and unrecognized status remains unknown", async
   assert.equal(serviceKind("sshd-proxy.service"), 8);
   assert.deepEqual(["active","inactive","failed","activating","deactivating","reloading","unknown",undefined].map(serviceState),[0,1,2,3,3,3,4,4]);
 });
+
+test("process preview and cancellation never send a signal", async t => {
+  const { default: Monitor } = await vite.ssrLoadModule("/src/components/Monitor.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const q = JSON.parse(init.body);
+    calls.push(q);
+    if (q.action === "processes") return Response.json({ outcome:"listed", processes:[{pid:31,uid:1000,name:"job",state:"R",rss:50,ref:"ref"}] });
+    return Response.json(q.confirm ? {outcome:"verified"} : {outcome:"preview",token:"once"});
+  });
+  await act(() => root.render(createElement(Monitor,{device:{id:"fixture",alias:"Lab"},version:"v",act:work=>work()})));
+  const click = selector => act(async () => main.querySelector(selector).click());
+  await click(".svc-head button:last-child");
+  assert.equal(calls.length,0);
+  await click(".monitor > .svc-actions button");
+  await click(".mon-row button");
+  assert.match(main.querySelector(".mon-confirm").textContent,/Lab.*job.*31/);
+  await click(".mon-confirm button");
+  assert.equal(calls.length,2);
+  await click(".mon-row button");
+  await click(".mon-confirm button:last-child");
+  assert.deepEqual(calls[3],{version:"v",action:"terminate",name:"ref",confirm:"once"});
+  assert.equal(main.querySelector(".mon-row"),null);
+});
