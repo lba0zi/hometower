@@ -1,3 +1,4 @@
+import {MonitorPanel} from "./Watch";
 import ResourceChart from "./ResourceChart";
 import { RevokeDevice } from "./RevokeDevice";
 import { GrantState, GrantSummary } from "./ReadAccess";
@@ -256,6 +257,7 @@ export default function DeviceDetail({
       )}
 
       {detail.inspection && !detail.inspection.stopped && <ResourceChart key={device.id} id={device.id} view={detail.inspection} />}
+      {detail.inspection?.alerts && !detail.inspection.stopped && <MonitorPanel key={"alerts:"+device.id+":"+detail.inspection.version+":"+detail.inspection.alerts.revision} id={device.id} version={detail.inspection.version} alerts={detail.inspection.alerts} busy={busy||detail.inspection.running} act={onInspect}/>}
       {detail.inspection && !detail.inspection.stopped && device.osFamily === "linux" && <Services key={device.id + ":" + detail.inspection.version}
         device={device} names={policy?.allowedServices ?? []} observations={detail.inspection.observations} version={detail.inspection.version} busy={busy || detail.inspection.running} act={onInspect} />}
       {detail.inspection && !detail.inspection.stopped && !device.paused && device.osFamily === "linux" && <Monitor key={"monitor:" + device.id + ":" + detail.inspection.version} device={device} version={detail.inspection.version} busy={busy || detail.inspection.running} act={onInspect} />}

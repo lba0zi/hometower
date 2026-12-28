@@ -21,6 +21,7 @@ type ServiceRequest struct {
 	Confirm string `json:"confirm"`
 }
 type ServiceResponse struct {
+	Inventory executor.Inventory    `json:"inventory,omitempty"`
 	Processes []executor.Process    `json:"processes,omitempty"`
 	Logs      []executor.LogLine    `json:"logs,omitempty"`
 	Rows      []executor.ServiceRow `json:"rows,omitempty"`
@@ -65,7 +66,7 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 			return nil, empty, prev, ErrPolicyChanged
 		}
 		note = "terminate PID " + strconv.Itoa(proc.PID)
-	case "list", "processes", "logs":
+	case "list", "processes", "logs", "inventory":
 		if q.Name != "" || q.Confirm != "" {
 			return nil, empty, prev, ErrInvalidInput
 		}
@@ -94,7 +95,7 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 	} else if q.Action == "processes" {
 		lane.processes = nil
 		lane.preview = servicePreview{}
-	} else if q.Action != "logs" && q.Action != "list" && q.Action != "status" {
+	} else if q.Action != "inventory" && q.Action != "logs" && q.Action != "list" && q.Action != "status" {
 		action = "service_preview"
 		if q.Action == "terminate" {
 			action = "service_process_preview"
@@ -206,6 +207,12 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 		p.running.conn = c
 	}}
 	switch q.Action {
+	case "inventory":
+		if data, e := m.exec.Inventory(p.ctx, target); e == nil {
+			out.Inventory = data
+			out.Outcome = "listed"
+		}
+		return out, nil
 	case "logs":
 		if logs, e := m.exec.SystemLogs(p.ctx, target); e == nil {
 			out.Logs = logs

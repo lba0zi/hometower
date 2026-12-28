@@ -128,6 +128,7 @@ func (s *Server) routes() {
 			s.mux.HandleFunc("POST /api/local/devices/{id}/directories", s.localDirectories)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/sftp", s.localSFTP)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/commands", s.localCommands)
+			s.mux.HandleFunc("POST /api/local/devices/{id}/alerts", s.localAlerts)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/terminal", s.localTerminal)
 		}
 	} else {

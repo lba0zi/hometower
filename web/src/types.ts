@@ -276,6 +276,7 @@ export interface CardSample {
 }
 
 export interface InspectionCard {
+  alerts?: Alerts;
   systemSeconds?: number;
   diskSeconds?: number;
   historyFailed?: boolean;
@@ -322,6 +323,7 @@ export interface Observation {
 }
 
 export interface InspectionView {
+  alerts?: Alerts;
   historyFailed?: boolean;
   settings: InspectionSettings;
   version: string;
@@ -581,3 +583,7 @@ export interface LocalStatus {
   sshKeysRead: boolean;
   externalModelCall: boolean;
 }
+
+export interface AlertRules {cpu:number; memory:number; temp:number; battery:number; disk:number; link:boolean; services:boolean}
+export interface AlertEvent {id:string; at:number; key:string; value:number; limit:number; raised:boolean}
+export interface Alerts {revision:string;rules:AlertRules;events:AlertEvent[];active:Record<string,boolean>;unread:number;error?:boolean}

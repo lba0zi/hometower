@@ -1,0 +1,72 @@
+.ht-alarms,
+.ht-watch .btn-row,
+.ht-link {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ht-alarms {
+  padding: 10px 16px;
+  background: #ff984615;
+  border-inline-start: 3px solid #ff9846;
+  overflow-wrap: anywhere;
+}
+.ht-alarms a {
+  color: inherit;
+  text-decoration: underline;
+}
+.ht-watch {
+  overflow-wrap: anywhere;
+  scroll-margin-top: 90px;
+}
+.ht-watch fieldset {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 12px 0;
+}
+.ht-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  gap: 14px;
+  margin: 12px 0;
+}
+.ht-rules > * {
+  padding: 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.ht-watch input.input {
+  width: 100%;
+  margin-top: 6px;
+}
+.ht-feed {
+  max-height: 18rem;
+  overflow: auto;
+  font: 0.87rem/1.65 monospace;
+  margin-top: 12px;
+}
+.ht-feed > div,
+.ht-link {
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+.ht-watch time,
+.ht-watch small {
+  opacity: 0.76;
+}
+.ht-feed [data-high="true"] {
+  border-left: 3px solid #ff9846;
+  padding-left: 8px;
+}
+.ht-link {
+  justify-content: space-between;
+  font-family: monospace;
+}
+.ht-link bdi {
+  flex-basis: 100%;
+}
+.ht-watch h5 {
+  font-size: 1rem;
+  margin: 18px 0 6px;
+}

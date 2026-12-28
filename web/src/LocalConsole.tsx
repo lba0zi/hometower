@@ -1,3 +1,4 @@
+import {AlertStrip} from "./components/Watch";
 import { deviceChanges, visibleNotices, type Bulletin, type Notice } from "./components/DiscoveryWatch";
 import { Orbit, Projection } from "./beacon/Orbit";
 import { managementError } from "./components/MCPSetup";
@@ -720,6 +721,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         )
       ) : (
         <>
+          <AlertStrip devices={devices} />
           {tab === "safety" && (
             <Projection scene="safety">
               <section className="bento security">

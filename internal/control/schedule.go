@@ -23,6 +23,7 @@ type Observation struct {
 }
 
 type InspectionView struct {
+	Alerts        *Alerts                   `json:"alerts,omitempty"`
 	Reachability  domain.Reachability       `json:"reachability"`
 	HistoryFailed bool                      `json:"historyFailed,omitempty"`
 	Settings      domain.InspectionSettings `json:"settings"`
@@ -162,8 +163,14 @@ func (m *Manager) inspectionViewLocked(d domain.OnboardDevice, s domain.Inspecti
 	if view.Stopped {
 		return view
 	}
+	if serviceAllowed(d) {
+		view.Alerts = m.alertsLocked(d)
+	}
 	view.NextAt = inspectionDue(s)
 	if l := m.inspections[id]; l != nil && l.endpoint == bindingOf(d) {
+		if view.Alerts != nil && l.alertFailed {
+			view.Alerts.Error = true
+		}
 		view.HistoryFailed = l.historyFailed
 		view.LastAttempt, view.LastError = l.lastAttempt, l.lastError
 		if s.Revision == "" {

@@ -7,6 +7,7 @@ const labels = {
     ssh_terminal: "pty.title",
     sftp_edit:"sftp.edit", sftp_open:"sftp.openText", sftp_delete:"sftp.delete", sftp_overwrite:"sftp.overwrite", sftp_versions:"sftp.versions", sftp_restore:"sftp.restore",
     sftp_list: "sftp.open", sftp_download: "code.file_download", sftp_upload: "sftp.upload", sftp_mkdir: "sftp.mkdir", sftp_rename: "sftp.rename", sftp_preview: "sftp.review",
+    service_inventory:"hw.title", alerts_save:"alarm.rules", alerts_ack:"alarm.ack", alerts_clear:"alarm.clear", alerts_transition:"alarm.title",
     service_logs: "mon.logs", service_processes: "mon.proc", service_terminate: "mon.end", service_process_preview: "mon.review",
     service_list: "svc.list", service_status: "svc.status", service_preview: "svc.preview",
     service_start: "svc.start", service_stop: "svc.stop", service_restart: "svc.restart",

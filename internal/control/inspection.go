@@ -14,6 +14,7 @@ import (
 // The token serializes SSH samples for one device. All other fields except
 // pool are protected by Manager.mu. Network and keyring I/O never hold it.
 type inspectionLane struct {
+	alertFailed           bool
 	files                 fileTicket
 	terminal              *terminalSession
 	terminalTicket        terminalTicket
@@ -241,6 +242,9 @@ func (m *Manager) runInspection(p *plan, res domain.CallResult, startID string, 
 	}
 	if res.AuditWritten && !res.Cached && p.ctx.Err() != context.Canceled && m.inspections[p.device.ID] == p.lane && !m.stop {
 		p.recordContact(now)
+		if p.owner && serviceAllowed(p.device) {
+			m.observeAlerts(p, res, now.UnixMilli())
+		}
 	}
 	if p.owner && res.OK && !res.Cached && res.AuditWritten {
 		if values := resourceValues(res.Data); len(values) > 0 {

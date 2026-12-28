@@ -11,6 +11,7 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
+	Alerts        *Alerts             `json:"alerts,omitempty"`
 	Reachability  domain.Reachability `json:"reachability"`
 	SystemSeconds int                 `json:"systemSeconds,omitempty"`
 	DiskSeconds   int                 `json:"diskSeconds,omitempty"`
@@ -104,6 +105,10 @@ func projectInspectionCard(v *InspectionView) InspectionCard {
 	out := InspectionCard{Reachability: v.Reachability, Mode: v.Settings.Mode, NextAt: v.NextAt, Running: v.Running, Stopped: v.Stopped, LowBattery: v.LowBattery, LastError: v.LastError}
 	if v.Stopped {
 		return out
+	}
+	if a := v.Alerts; a != nil && (a.Error || len(a.Active) > 0 || a.Unread > 0) {
+		a.Events = a.Events[:min(1, len(a.Events))]
+		out.Alerts = a
 	}
 	out.SystemSeconds, out.DiskSeconds = v.Settings.SystemSeconds, v.Settings.DiskSeconds
 	out.HistoryFailed = v.HistoryFailed

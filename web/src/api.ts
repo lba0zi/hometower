@@ -887,13 +887,14 @@ export function fetchResources(id: string, span: string) {
 export type ServiceAction = "list" | "status" | "start" | "stop" | "restart";
 export interface ServiceResult {
   logs?: { text: string; level: string }[];
+  inventory?: Record<string,string[]>;
   processes?: ProcessRow[];
   rows?: { name: string; state: string }[];
   state?: string;
   token?: string;
   outcome: "listed" | "checked" | "protected" | "preview" | "verified" | "failed" | "unknown" | "changed" | "mismatch";
 }
-export function manageService(id: string, version: string, action: ServiceAction | "processes" | "logs" | "terminate", name: string, confirm = "") {
+export function manageService(id: string, version: string, action: ServiceAction | "inventory" | "processes" | "logs" | "terminate", name: string, confirm = "") {
   return post<ServiceResult>(`/api/local/devices/${encodeURIComponent(id)}/services`, { version, action, name, confirm });
 }
 export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:string;ref?:string}
@@ -951,4 +952,8 @@ export function deviceCommand(id:string, body:unknown) {
 export interface FileRoot {id:string;path:string;writable:boolean}
 export function fileRoots(id:string, version:string, action:"list"|"add"|"remove", input:Partial<FileRoot>={}){
   return post<{directories:FileRoot[]}>(`/api/local/devices/${encodeURIComponent(id)}/directories`,{version,action,...input});
+}
+
+export function updateAlerts(id:string,body:unknown){
+  return post<import("./types").Alerts>(`/api/local/devices/${encodeURIComponent(id)}/alerts`,body);
 }
