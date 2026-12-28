@@ -1,3 +1,4 @@
+import Team from "./Team";
 import { CopyButton } from "./CopyButton";
 import { AccessEditor, GrantState, GrantSummary } from "./ReadAccess";
 import { MCPSetup, MCPConfig, managementError } from "./MCPSetup";
@@ -164,6 +165,7 @@ export default function Vault({
   return (
     <div className="stack">
       <nav className="vault-nav" aria-label={t("tab.vault")}>
+        <a className="btn btn-sm" href="#team">{t("team.title")} ↓</a>
         {(["vault", "grant", "files", "wl"] as const).map((id) => (
           <a key={id} className="btn btn-sm" href={"#" + id}>
             {t(`${id}.title`)} ↓
@@ -547,6 +549,7 @@ export default function Vault({
         )}
       </article>
 
+      <Team clients={clients} devices={devices} grants={grants} busy={busy} refresh={refresh}/>
       <article id="grant" tabIndex={-1} className="card">
         <div className="card-head">
           <div>

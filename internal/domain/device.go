@@ -84,6 +84,8 @@ const (
 	ActionConnectionCheck Action = "connection_check"
 	ActionFileRead        Action = "file_read"
 	ActionFileDownload    Action = "file_download"
+	ActionRequestAccess   Action = "request_access"
+	ActionAccessStatus    Action = "access_status"
 	ActionCommandRun      Action = "command_run"
 	ActionConfigUpdate    Action = "config_update"
 	ActionChangeStatus    Action = "change_status"
@@ -111,7 +113,7 @@ func LocalFileActions() []Action {
 // KnownLocal reports whether a is any fixed action available on the local
 // agent channel, including onboarding and M2 read-only actions.
 func (a Action) KnownLocal() bool {
-	return a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck || a == ActionSystemHealth ||
+	return a == ActionRequestAccess || a == ActionAccessStatus || a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck || a == ActionSystemHealth ||
 		a == ActionCommandRun || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate || a == ActionChangeStatus
 }
 
@@ -150,7 +152,7 @@ func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
 // ReadOnly reports whether the action only reads state. No M1/M2 contract
 // mutates a device; M3 config_update is a proposed change and never read-only.
 func (a Action) ReadOnly() bool {
-	return a.KnownLocal() && a != ActionCommandRun && a != ActionConfigUpdate
+	return a.KnownLocal() && a != ActionRequestAccess && a != ActionCommandRun && a != ActionConfigUpdate
 }
 
 // Volume is a filesystem summary reported by disk_usage.

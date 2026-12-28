@@ -33,3 +33,31 @@ func (s *Server) localAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, out)
 }
+
+func (s *Server) localTeam(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("Authorization") != "" {
+		writeError(w, 403, "local_only", "local owner only")
+		return
+	}
+	if r.Method == http.MethodGet {
+		out, err := s.cfg.Control.TeamView()
+		if err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+		writeJSON(w, 200, out)
+		return
+	}
+	var q control.TeamUpdate
+	if decodeBody(w, r, &q) != nil {
+		writeError(w, 400, "invalid_body", "invalid request")
+		return
+	}
+	n, err := s.cfg.Control.TeamApply(q)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, 200, map[string]int{"changed": n})
+}

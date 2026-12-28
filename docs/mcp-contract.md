@@ -3,11 +3,30 @@
 The adapter speaks newline delimited JSON-RPC 2.0 on stdin and stdout, and
 implements `initialize`, `notifications/initialized` (as a notification,
 without a response), `ping`, `tools/list` and `tools/call`. Demo mode exposes
-exactly four read-only tools. Local mode registers three additional opt-in
-onboarding co-pilot tools, plus the M2 tools `connection_check`, `file_read`
-and `file_download`, plus `config_update`, `change_status` and `system_health` (thirteen local tools in total). Onboarding capabilities remain
-disabled by default per MCP client; file actions require an explicit per-device
-grant. All local tools are read-only or proposal-only; there is no write tool.
+exactly four read-only tools. Local mode registers 16 tools in total. In addition to
+the four basic tools it offers three opt-in onboarding tools, `connection_check`,
+`file_read`, `file_download`, `config_update`, `change_status`, `system_health`,
+`command_run`, `request_access` and `access_status`. The owner must grant file
+access separately. A configuration proposal cannot write a file directly.
+Running a registered command requires a separate grant and per-call approval.
+
+### Requesting access
+
+Call `request_access` with `device_id` and one missing grantable `operation`
+on an already visible managed device. Poll `access_status` with `request_id`
+from the same client. Requests expire after 15 minutes or restart. Duplicate
+pending requests reuse the ID. Up to 16 records per client and 256 overall
+are retained. The owner can approve or decline in Agent access. Approval adds
+the operation with per-use review and never runs it. Existing resource limits
+and execution approvals still apply.
+
+The local owner can apply a read template to up to 50 devices atomically.
+Only missing actions are added. New service checks require confirmation.
+Other reads support confirmation or a 1-hour or 24-hour window. The browser
+can save 12 named templates containing actions and duration, without targets
+or credentials. Per-client tool totals reflect retained audit records.
+Claude Code and Cursor use the mcpServers JSON format. VS Code uses servers
+and Codex uses TOML.
 
 Any other method, including every management action, is answered with the
 JSON-RPC error `-32601` (method not found).

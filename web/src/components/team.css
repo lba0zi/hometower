@@ -1,0 +1,44 @@
+.ht-team {
+  overflow-wrap: anywhere;
+  scroll-margin-top: 100px;
+}
+.ht-team fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}
+.ht-team h4 {
+  margin: 1.35rem 0 0.65rem;
+  letter-spacing: 0.04em;
+}
+.ht-team .team-line,
+.ht-team .btn-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ht-team .team-line,
+.ht-team details {
+  padding: 12px 0;
+  border-top: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+}
+.ht-team .team-line > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.ht-team input,
+.ht-team select {
+  max-width: 100%;
+}
+.ht-team .team-line span,
+.ht-team summary {
+  font-variant-numeric: tabular-nums;
+}
+.ht-team summary {
+  cursor: pointer;
+}
+.ht-team [role="alert"] {
+  color: #ff9846;
+}

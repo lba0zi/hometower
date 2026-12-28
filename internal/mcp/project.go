@@ -149,6 +149,12 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return out
 	case domain.ActionDiskUsage:
 		return projectDiskUsageData(data)
+	case domain.ActionRequestAccess, domain.ActionAccessStatus:
+		out := map[string]any{}
+		for _, k := range []string{"requestId", "status", "expiresAt"} {
+			putSanitizedString(out, data, k)
+		}
+		return out
 	case domain.ActionCommandRun:
 		out := map[string]any{}
 		putSanitizedString(out, data, "output")

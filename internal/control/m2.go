@@ -610,6 +610,7 @@ func (m *Manager) PauseClient(id string) (domain.Client, ActionResult, error) {
 		return client, ActionResult{}, err
 	}
 	m.dropLeadRefsForClientLocked(client.ID)
+	m.pruneInbox(now)
 	version, err := m.store.BumpPolicyVersion()
 	if err != nil {
 		return client, ActionResult{}, err

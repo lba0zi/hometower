@@ -957,3 +957,11 @@ export function fileRoots(id:string, version:string, action:"list"|"add"|"remove
 export function updateAlerts(id:string,body:unknown){
   return post<import("./types").Alerts>(`/api/local/devices/${encodeURIComponent(id)}/alerts`,body);
 }
+
+export interface TeamData {
+ version:string;
+ pending:{id:string;client:string;device:string;operation:string;expires:string}[];
+ stats:{client:string;tool:string;total:number;success:number;pending:number;last:string}[];
+}
+export function fetchTeam(){return request<TeamData>("/api/local/team")}
+export function applyTeam(input:unknown){return post<{changed:number}>("/api/local/team",input)}

@@ -163,8 +163,8 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	listed := driver.read()
 	tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-	if !ok || len(tools) != 14 {
-		t.Fatalf("local mode tools/list must expose 14 tools: %v", listed)
+	if !ok || len(tools) != 16 {
+		t.Fatalf("local mode tools/list must expose 16 tools: %v", listed)
 	}
 	names := map[string]bool{}
 	for _, raw := range tools {
@@ -177,7 +177,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	for _, name := range []string{
 		"devices_list", "device_profile", "disk_usage", "service_health",
 		"discovered_devices", "onboarding_guide", "request_onboarding",
-		"command_run", "connection_check", "file_read", "file_download", "system_health", "config_update", "change_status",
+		"request_access", "access_status", "command_run", "connection_check", "file_read", "file_download", "system_health", "config_update", "change_status",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q is missing from local mode tools/list: %v", name, listed)
@@ -196,6 +196,15 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 		}
 	}
 
+	petition := driver.callResult(driver.step(map[string]any{"tool": "request_access", "arguments": map[string]any{"device_id": deviceID, "operation": "command_run"}}))
+	if petition["ok"] != true {
+		t.Fatal(petition)
+	}
+	ridAccess := petition["data"].(map[string]any)["requestId"]
+	statusAccess := driver.callResult(driver.step(map[string]any{"tool": "access_status", "arguments": map[string]any{"request_id": ridAccess}}))
+	if statusAccess["ok"] != true || statusAccess["data"].(map[string]any)["status"] != "pending" {
+		t.Fatal(statusAccess)
+	}
 	// devices_list, device_profile and disk_usage run without an approval.
 	visible := driver.callResult(driver.step(map[string]any{"tool": "devices_list", "arguments": map[string]any{}}))
 	if visible["resultCode"] != "ok" {

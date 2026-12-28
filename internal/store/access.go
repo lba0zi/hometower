@@ -12,6 +12,15 @@ import (
 // ReplaceGrant commits the grant, version change, approval cancellations and
 // operator audit record together. Revocation remains a separate fail-safe path.
 func (s *Store) ReplaceGrant(grant domain.AgentGrant, event domain.AuditEvent) (string, int, error) {
+	return s.ReplaceGrants([]domain.AgentGrant{grant}, []domain.AuditEvent{event})
+}
+
+// ReplaceGrants applies one version to the entire reviewed set, including
+// approval invalidation and one audit row per target, or rolls everything back.
+func (s *Store) ReplaceGrants(grants []domain.AgentGrant, events []domain.AuditEvent) (string, int, error) {
+	if len(grants) == 0 || len(events) != len(grants) {
+		return "", 0, errors.New("invalid grant set")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.db == nil {
@@ -25,24 +34,29 @@ func (s *Store) ReplaceGrant(grant domain.AgentGrant, event domain.AuditEvent) (
 		return "", 0, err
 	}
 	defer tx.Rollback()
-	version, err := bumpPolicyVersionTx(tx, grant.UpdatedAt)
+	version, err := bumpPolicyVersionTx(tx, grants[0].UpdatedAt)
 	if err != nil {
 		return "", 0, err
 	}
-	grant.PolicyVersion = version
-	if err := saveGrantExec(tx, grant); err != nil {
-		return "", 0, err
+	total := 0
+	for i, grant := range grants {
+		event := events[i]
+		grant.PolicyVersion = version
+		if err := saveGrantExec(tx, grant); err != nil {
+			return "", 0, err
+		}
+		voided, err := cancelOpenApprovalsExec(tx, grant.DeviceID, grant.ClientID, grant.UpdatedAt)
+		if err != nil {
+			return "", 0, err
+		}
+		event.PolicyVersion = version
+		event.Note = fmt.Sprintf("grant replaced with %d action(s) and %d read rule(s), %d approval(s) voided", len(grant.Actions), len(grant.AccessRules), voided)
+		if err := insertAuditExec(tx, event); err != nil {
+			return "", 0, err
+		}
+		total += voided
 	}
-	voided, err := cancelOpenApprovalsExec(tx, grant.DeviceID, grant.ClientID, grant.UpdatedAt)
-	if err != nil {
-		return "", 0, err
-	}
-	event.PolicyVersion = version
-	event.Note = fmt.Sprintf("grant replaced with %d action(s) and %d read rule(s), %d approval(s) voided", len(grant.Actions), len(grant.AccessRules), voided)
-	if err := insertAuditExec(tx, event); err != nil {
-		return "", 0, err
-	}
-	return version, voided, tx.Commit()
+	return version, total, tx.Commit()
 }
 
 // Drop overrides in the same transaction that removes a service. Adding the
@@ -81,4 +95,34 @@ func pruneServiceRules(tx *sql.Tx, p domain.DevicePolicy, version string) error 
 		}
 	}
 	return nil
+}
+
+type ToolCount struct {
+	Client  string        `json:"client"`
+	Tool    domain.Action `json:"tool"`
+	Total   int           `json:"total"`
+	Success int           `json:"success"`
+	Pending int           `json:"pending"`
+	Last    string        `json:"last"`
+}
+
+func (s *Store) ToolCounts() ([]ToolCount, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query("SELECT client_code,action,count(*),sum(result_code=?),sum(result_code=?),max(time) FROM audit_events WHERE result_code<>'' AND client_code<>'' AND client_code<>'operator' GROUP BY client_code,action ORDER BY client_code,action", domain.ResultOK, domain.ResultApprovalPending)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ToolCount{}
+	for rows.Next() {
+		var v ToolCount
+		if err = rows.Scan(&v.Client, &v.Tool, &v.Total, &v.Success, &v.Pending, &v.Last); err != nil {
+			return nil, err
+		}
+		if v.Tool.KnownLocal() {
+			out = append(out, v)
+		}
+	}
+	return out, rows.Err()
 }

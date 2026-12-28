@@ -2124,6 +2124,7 @@ test("Agent formats retain stdio arguments and quote paths without creating a se
     args:["--mode","local","--token-file",'/a "quoted" folder/测试']};
   const raw = JSON.stringify({mcpServers:{hometower:entry}});
   assert.equal(formatConfig(raw,"JSON"),raw);
+  for (const host of ["Claude Code","Cursor"]) assert.deepEqual(JSON.parse(formatConfig(raw,host)),JSON.parse(raw));
   assert.deepEqual(JSON.parse(formatConfig(raw,"VS Code")),{servers:{hometower:{type:"stdio",...entry}}});
   const lines = formatConfig(raw,"Codex").split("\n");
   assert.equal(lines.length,3);

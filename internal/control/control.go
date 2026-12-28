@@ -104,6 +104,7 @@ type activeExec struct {
 
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
+	accessInbox    map[string]*AccessPetition
 	commandReviews map[string]commandReview
 	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
 	mu             sync.Mutex
@@ -823,6 +824,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	}
 	m.stop = true
 	m.commandReviews = nil
+	m.accessInbox = nil
 	m.stopFlag.Store(true)
 	m.clearInspectionsLocked()
 	_ = m.cancelPendingChanges()
@@ -1169,6 +1171,9 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	}
 	if action.KnownOnboarding() {
 		return m.onboardingCallLocked(fresh, action, args, now, res)
+	}
+	if action == domain.ActionRequestAccess || action == domain.ActionAccessStatus {
+		return m.petitionLocked(fresh, action, args, res, now)
 	}
 	if action == domain.ActionChangeStatus {
 		c, err := m.store.ChangeRequest(stringArg(args, "request_id"))

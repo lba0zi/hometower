@@ -1,6 +1,6 @@
 import { useT } from "../i18n";
 
-const formats = ["JSON", "VS Code", "Codex"] as const;
+const formats = ["JSON", "Claude Code", "Cursor", "VS Code", "Codex"] as const;
 export type AgentFormat = typeof formats[number];
 
 export function FormatPicker({ value, change, disabled }: {
@@ -12,7 +12,7 @@ export function FormatPicker({ value, change, disabled }: {
     <select className="input" value={value} disabled={disabled}
       onChange={e => change(e.target.value as AgentFormat)}>
       {formats.map(name => <option key={name} value={name}>
-        {name === "JSON" ? "mcpServers · JSON" : name === "Codex" ? "Codex · config.toml" : "VS Code · mcp.json"}
+        {name === "JSON" ? "mcpServers · JSON" : name === "Codex" ? "Codex · config.toml" : name === "Claude Code" ? "Claude Code · .mcp.json" : name === "Cursor" ? "Cursor · .cursor/mcp.json" : "VS Code · mcp.json"}
       </option>)}
     </select>
   </label>;
@@ -20,7 +20,7 @@ export function FormatPicker({ value, change, disabled }: {
 
 // Only transform the operator's local stdio entry, never interpolate shell text.
 export function formatConfig(json: string, mode: AgentFormat) {
-  if (mode === "JSON") return json;
+  if (mode === "JSON" || mode === "Claude Code" || mode === "Cursor") return json;
   const {command, args} = JSON.parse(json).mcpServers.hometower;
   if (typeof command !== "string" || !Array.isArray(args) || !args.every(s => typeof s === "string"))
     throw new Error("Invalid stdio configuration");
