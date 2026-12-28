@@ -82,3 +82,44 @@
     animation: none;
   }
 }
+.ft-panel {
+  scroll-margin-block: 94px;
+}
+.transfer .ft-warn {
+  color: var(--signal);
+}
+.ft-text,
+.ft-diff pre {
+  width: 100%;
+  min-width: 0;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px;
+  background: color-mix(in srgb, var(--brand) 4%, transparent);
+  color: inherit;
+  font: 14px/1.6 monospace;
+  tab-size: 4;
+  border: 1px solid var(--line);
+}
+.ft-text {
+  height: clamp(180px, 32vh, 480px);
+  resize: vertical;
+  margin: 12px 0;
+}
+.ft-text:focus {
+  outline: 1px solid var(--brand);
+}
+.ft-diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+.ft-diff pre {
+  max-height: 200px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 3px solid var(--signal);
+}
+.ft-diff pre:last-child {
+  border-color: var(--brand);
+}

@@ -898,8 +898,11 @@ export function manageService(id: string, version: string, action: ServiceAction
 }
 export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:string;ref?:string}
 
+export interface RemoteVersion { id:string; name:string; size:number; time:number }
 export interface Transfer {
-  action: "list" | "download" | "upload" | "mkdir" | "rename";
+  base?:string;
+  backup?:string;
+  action: "open" | "edit" | "delete" | "overwrite" | "versions" | "restore" | "list" | "download" | "upload" | "mkdir" | "rename";
   dir: string;
   name?: string;
   dest?: string;
@@ -915,8 +918,12 @@ export interface RemoteEntry {
 export function transfer(id: string, version: string, q: Transfer) {
   return post<{
     entries?: RemoteEntry[];
+    versions?: RemoteVersion[];
+    base?:string;
+    before?:number;
+    after?:number;
     limited?: boolean;
-    outcome: "ok" | "unavailable" | "changed" | "exists" | "failed" | "blocked" | "unknown" | "preview" | "large";
+    outcome: "binary" | "longName" | "unsupported" | "backupFailed" | "ok" | "unavailable" | "changed" | "exists" | "failed" | "blocked" | "unknown" | "preview" | "large";
     data?: string;
     token?: string;
   }>(`/api/local/devices/${encodeURIComponent(id)}/sftp`, { version, ...q });

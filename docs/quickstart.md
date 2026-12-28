@@ -408,7 +408,26 @@ and rename regular files. Up to 1,000 visible entries are shown per folder.
 Transfers and file renames are limited to 8 MiB per file. Hidden names,
 symbolic links and registered configuration paths are excluded from transfers.
 Keep registered configuration changes in the existing review and restore flow.
-There is no overwrite, deletion or MCP access through this panel.
+Only the local owner can use this panel. No MCP access is granted.
+
+Edit UTF-8 text up to 256 KiB with consistent LF or CRLF endings. Review the
+original and draft before saving. Uploading a duplicate regular filename
+offers a separate overwrite confirmation. Delete applies to a single regular
+file, never a directory. Choose Folder backups in the same folder to restore
+a version under its original name, even if the file has since been deleted.
+Replacing a file requires the OpenSSH POSIX rename extension. HomeTower checks
+the current bytes again and stops on conflicts. A failed or uncertain operation
+may still have created a backup.
+
+Before a deletion or replacement, HomeTower saves a verified copy on the
+remote device in the same directory as a hidden .hometower-v1- file (0600).
+These plaintext files consume space until manually removed. Keep independent
+backups. Only the newest 1,000 copies per folder are shown. Names exceeding
+159 UTF-8 bytes cannot be backed up. The checksum detects corruption but does
+not authenticate a backup against malicious changes on the remote device.
+Restoration recovers contents, not ownership, timestamps, ACLs or hard links.
+A missing file is recreated with mode 0600. Use this only for ordinary data
+files in private directories, never credentials, executable or shared files.
 
 Each change requires one local confirmation within 60 seconds. Uploads use a
 temporary file and standard SFTP rename, followed by read-back verification.

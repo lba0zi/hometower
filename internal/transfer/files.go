@@ -24,6 +24,8 @@ const MaxFile = 8 << 20
 const MaxEntries = 1000
 
 type Request struct {
+	Base    string `json:"base"`
+	Backup  string `json:"backup"`
 	Version string `json:"version"`
 	Action  string `json:"action"`
 	Dir     string `json:"dir"`
@@ -39,11 +41,15 @@ type Entry struct {
 	Modified int64  `json:"modified"`
 }
 type Result struct {
-	Outcome string  `json:"outcome"`
-	Entries []Entry `json:"entries,omitempty"`
-	Data    []byte  `json:"data,omitempty"`
-	Limited bool    `json:"limited,omitempty"`
-	Token   string  `json:"token,omitempty"`
+	Base     string    `json:"base,omitempty"`
+	Versions []Version `json:"versions,omitempty"`
+	Before   *int      `json:"before,omitempty"`
+	After    int       `json:"after"`
+	Outcome  string    `json:"outcome"`
+	Entries  []Entry   `json:"entries,omitempty"`
+	Data     []byte    `json:"data,omitempty"`
+	Limited  bool      `json:"limited,omitempty"`
+	Token    string    `json:"token,omitempty"`
 }
 
 func validName(n string) bool {
@@ -70,20 +76,29 @@ func (q Request) Valid() bool {
 			}
 		}
 	}
-	if q.Action != "upload" && q.Data != nil {
+	if (q.Action == "edit") != (q.Base != "") || (q.Action == "restore") != (q.Backup != "") {
+		return false
+	}
+	if q.Action != "upload" && q.Action != "overwrite" && q.Action != "edit" && q.Data != nil {
 		return false
 	}
 	if q.Action != "rename" && q.Dest != "" {
 		return false
 	}
 	switch q.Action {
-	case "list":
+	case "edit":
+		return validName(q.Name) && len(q.Base) == 64 && q.Data != nil && textOK(q.Data)
+	case "delete":
+		return validName(q.Name)
+	case "restore":
+		return validName(q.Name) && validBackup(q.Backup, q.Name)
+	case "versions", "list":
 		return q.Name == "" && q.Confirm == ""
-	case "download":
+	case "download", "open":
 		return validName(q.Name) && q.Confirm == ""
 	case "mkdir":
 		return validName(q.Name) && len(path.Join(q.Dir, q.Name)) <= 2048 && strings.Count(path.Join(q.Dir, q.Name), "/") < 32
-	case "upload":
+	case "upload", "overwrite":
 		return validName(q.Name) && q.Data != nil
 	case "rename":
 		return validName(q.Name) && validName(q.Dest) && q.Name != q.Dest
@@ -91,7 +106,7 @@ func (q Request) Valid() bool {
 	return false
 }
 func (q Request) Write() bool {
-	return q.Action == "mkdir" || q.Action == "rename" || q.Action == "upload"
+	return q.replace() || q.Action == "mkdir" || q.Action == "rename" || q.Action == "upload"
 }
 
 // Stamp binds a preview to the canonical home, destination and exact bytes.
@@ -99,6 +114,8 @@ func (q Request) Write() bool {
 type Stamp struct {
 	Home, Action, Dir, Name, Dest string
 	Digest                        [32]byte
+	Original                      string
+	Mode                          os.FileMode
 }
 
 func read(c *sftp.Client, p string) ([]byte, string) {
@@ -159,8 +176,8 @@ func list(ctx context.Context, c *sftp.Client, dir string, registered []string) 
 	return Result{Outcome: "ok", Limited: len(entries) > MaxEntries, Entries: entries[:min(len(entries), MaxEntries)]}
 }
 
-// Run never constructs a shell command. Only the standard non-replacing
-// RENAME is used. The SSH server is trusted to honor SFTP v3 semantics.
+// Run never constructs a shell command. New files use non-replacing rename.
+// Explicit replacements require the POSIX rename extension. The SSH server is trusted to honor SFTP v3 semantics.
 func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool) Result {
 	fail := func(code string) Result { return Result{Outcome: code} }
 	if !q.Valid() {
@@ -191,9 +208,25 @@ func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, ap
 	if q.Action == "list" {
 		return list(ctx, c, dir, registered)
 	}
+	if q.Action == "versions" {
+		return versions(ctx, c, dir, registered)
+	}
 	src := path.Join(dir, q.Name)
 	if protected(src, registered) {
 		return fail("blocked")
+	}
+	if q.replace() {
+		return replace(ctx, c, q, home, dir, src, approve)
+	}
+	if q.Action == "open" {
+		b, code := read(c, src)
+		if code != "ok" {
+			return fail(code)
+		}
+		if !textOK(b) {
+			return fail("binary")
+		}
+		return Result{Outcome: "ok", Data: b, Base: digest(b)}
 	}
 	var b []byte
 	if q.Action == "download" || q.Action == "rename" {
@@ -220,7 +253,7 @@ func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, ap
 	} else if !errors.Is(e, fs.ErrNotExist) {
 		return fail("failed")
 	}
-	stamp := Stamp{home, q.Action, q.Dir, q.Name, q.Dest, sha256.Sum256(b)}
+	stamp := Stamp{Home: home, Action: q.Action, Dir: q.Dir, Name: q.Name, Dest: q.Dest, Digest: sha256.Sum256(b)}
 	if ctx.Err() != nil || !approve(stamp) {
 		return fail("changed")
 	}

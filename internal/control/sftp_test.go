@@ -70,12 +70,29 @@ func TestSFTPOwner(t *testing.T) {
 	m.inspections[d.ID].files.expires = time.Time{}
 	m.mu.Unlock()
 	run(upload, "denied")
+	del := transfer.Request{Action: "delete", Dir: "test", Name: rename.Dest}
+	del.Confirm = run(del, "preview").Token
+	overwrite := transfer.Request{Action: "overwrite", Dir: "test", Name: rename.Dest, Data: []byte("private draft"), Confirm: del.Confirm}
+	run(overwrite, "changed")
+	run(del, "denied")
+	del.Confirm = ""
+	del.Confirm = run(del, "preview").Token
+	run(del, "ok")
+	run(del, "denied")
+	backups := run(transfer.Request{Action: "versions", Dir: "test"}, "ok").Versions
+	if len(backups) != 1 {
+		t.Fatal("expected one backup")
+	}
+	restore := transfer.Request{Action: "restore", Dir: "test", Name: rename.Dest, Backup: backups[0].ID}
+	restore.Confirm = run(restore, "preview").Token
+	run(restore, "ok")
+	run(restore, "denied")
 	events, err := db.AuditEvents(100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, ev := range events {
-		if strings.Contains(ev.Note, "样本") || strings.Contains(ev.Note, "new.bin") || strings.Contains(ev.Note, upload.Confirm) {
+		if strings.Contains(ev.Note, backups[0].ID) || strings.Contains(ev.Note, "private draft") || strings.Contains(ev.Note, "样本") || strings.Contains(ev.Note, "new.bin") || strings.Contains(ev.Note, upload.Confirm) {
 			t.Fatal("private file details in audit")
 		}
 	}
