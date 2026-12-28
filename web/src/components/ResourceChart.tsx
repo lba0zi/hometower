@@ -96,6 +96,7 @@ function Trace({points,end,duration,gap,unit}:{points:ResourcePoint[];end:number
   return <>
     <div className="rs-stats">{([["last",latest.last],["avg",avg],["min",low],["max",high]] as const).map(([key,val])=>
       <span key={key}>{t(`history.${key}`)}<strong>{fmt(val)}</strong></span>)}</div>
+    <div className="rs-chassis">
     <div className="rs-screen" role="slider" tabIndex={0} aria-label={t("history.title")} aria-valuemin={1}
       aria-valuemax={points.length} aria-valuenow={points.indexOf(p)+1} aria-valuetext={info}
       onKeyDown={e=>{
@@ -109,16 +110,23 @@ function Trace({points,end,duration,gap,unit}:{points:ResourcePoint[];end:number
         setCursor(points.reduce((i,v,j)=>Math.abs(x(v)-pos)<Math.abs(x(points[i]!)-pos)?j:i,0));
       }} onPointerLeave={()=>setCursor(undefined)}>
       <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
-        <path d={path} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+        <path className="rs-scale" d="M0 80H600M300 0V160" stroke="#83ffb1" opacity=".32" strokeWidth=".8"/>
+        <path className="rs-scale" d="M0 80H600M300 0V160" stroke="#91ffbd" opacity=".58" strokeWidth="6" strokeDasharray="1 9"/>
+        <path className="rs-base" d={path} fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
         {points.map(v=><g key={v.at}>
           <line x1={x(v)} x2={x(v)} y1={y(v.min)} y2={y(v.max)} stroke="currentColor" opacity=".55"/>
-          <circle cx={x(v)} cy={y(v.mean)} r="2.2" fill="currentColor"/>
+          <circle cx={x(v)} cy={y(v.mean)} r={points.length>20 ? "1.3" : "2.2"} fill="currentColor"/>
         </g>)}
-        <path d={`M${x(p)} 0v160`} stroke="var(--warn)" strokeDasharray="4 3"/>
-        <circle cx={x(p)} cy={y(p.mean)} r="5" fill="var(--warn)"/>
+        <path d={`M${x(p)} 0v160`} stroke="#ffb261" strokeDasharray="4 3"/>
+        <circle cx={x(p)} cy={y(p.mean)} r="4" fill="#ffae52" stroke="#fff1ad"/>
       </svg>
+      {["wake","beam"].map(layer=><svg key={layer} className={"rs-phosphor rs-"+layer} viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
+        <path d={path} fill="none" stroke="currentColor" strokeWidth={layer==="beam"?4:3} vectorEffect="non-scaling-stroke"/>
+        {points.length<2 && <circle cx={x(p)} cy={y(p.mean)} r="4" fill="currentColor"/>}
+      </svg>)}
       <span>{fmt(ceil)}</span>
       <span className="rs-tip" style={{left:Math.min(84,Math.max(16,x(p)/6))+"%"}}>{fmt(p.mean)}</span>
+    </div>
     </div>
     <div className="rs-time"><span>{stamp(start)}</span><span>{stamp(end)}</span></div>
     <output>{info}</output>

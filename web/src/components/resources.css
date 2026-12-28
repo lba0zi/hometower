@@ -12,7 +12,7 @@
 .rs-screen svg{display:block;width:100%;height:160px;filter:drop-shadow(0 0 3px #52fb8788)}
 .rs-screen span{position:absolute;top:4px;left:5px;font:11px var(--font-mono);background:#021109aa}
 @container(max-width:430px){.rs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(prefers-reduced-motion:no-preference){.rs-screen svg{animation:rs-trace .42s ease-out both}}
+@media(prefers-reduced-motion:no-preference){.rs-screen svg:first-child{animation:rs-trace .62s linear both}}
 @keyframes rs-trace{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
 
 .device-readings { min-width:0; grid-template-columns:minmax(0,1fr); }
@@ -46,11 +46,38 @@
 @media(max-width:900px) {
   .cm-columns:has(.resource-scope[data-expanded=true]) {grid-template-columns:minmax(0,1fr)}
 }
-@media(prefers-reduced-motion:no-preference) {
-  .rs-screen::after {
-    content:"";position:absolute;inset:0;pointer-events:none;
-    background:linear-gradient(to right,transparent 0%,#67ff9930 98%,#9affb884);
-    width:13%;animation:rs-sweep 6s linear infinite;
-  }
+.rs-chassis .rs-screen {
+  border-radius:0; border:0;
+  background:linear-gradient(#8affe52b 1px,transparent 1px) center/10% 25%,
+    linear-gradient(90deg,#8affe52b 1px,transparent 1px) center/10% 25%,
+    radial-gradient(ellipse at 48% 52%,#0d392a,#062018 69%,#000e0b);
+  color:#64f498;
+  box-shadow:inset 0 0 18px #010805;
 }
-@keyframes rs-sweep {from{transform:translateX(-110%)}to{transform:translateX(780%)}}
+.rs-screen::before,.rs-screen::after {
+  position:absolute; inset:0;content:"";pointer-events:none;z-index:1;
+}
+.rs-screen::before {
+  background:repeating-linear-gradient(transparent 0 2px,#00120742 2px 3px),
+    radial-gradient(ellipse at center,transparent 60%,#00110877);
+}
+.rs-screen::after {
+  background:radial-gradient(ellipse at 27% -15%,#dcffeb19,transparent 47%);
+}
+.rs-screen svg:first-child {filter:drop-shadow(0 0 3px #38ff7999)}
+.rs-screen .rs-phosphor {position:absolute;inset:0;pointer-events:none;display:none}
+.rs-screen .rs-wake {
+  color:#8cffae;filter:drop-shadow(0 0 4px #49ff82) drop-shadow(0 0 9px #00ff69);
+  mask-image:linear-gradient(90deg,transparent 31%,#0005 41%,black 50%,transparent 50.1%);
+}
+.rs-screen .rs-beam {
+  color:#f3fff2;filter:drop-shadow(0 0 4px #affecc);
+  mask-image:linear-gradient(90deg,transparent 49%,black 49.8% 50%,transparent 50.1%);
+}
+@media(prefers-reduced-motion:no-preference) {
+  .rs-screen .rs-phosphor {display:block;mask-size:250% 100%;mask-repeat:no-repeat;animation:rs-beam 4.8s linear infinite}
+  .rs-screen:is(:hover,:focus-within) .rs-phosphor {animation-play-state:paused;opacity:.32}
+  .rs-chassis {animation:rs-lock .38s ease-out both}
+}
+@keyframes rs-beam {from{mask-position:84% 0}to{mask-position:-16% 0}}
+@keyframes rs-lock {from{clip-path:inset(48% 4%);filter:brightness(1.5)}to{clip-path:inset(0);filter:brightness(1)}}
