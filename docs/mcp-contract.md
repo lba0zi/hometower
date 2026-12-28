@@ -664,3 +664,9 @@ Linux procfs. There are no external lookups. The `data.health` object reports:
 Unavailable optional metrics are omitted. Missing or invalid core readings
 fail the call. No raw command output, network addresses, interface names,
 routes, process names or configuration text are returned or logged.
+
+## Verify a local Agent connection
+
+The console offers three stdio snippets. Merge the HomeTower entry into the existing configuration and keep the other servers. Use the default JSON for hosts that recognize `mcpServers`, the VS Code JSON for `mcp.json`, or the Codex TOML for `config.toml`. Replace an existing HomeTower section instead of duplicating it. The keyring option requires the same local user session. Use separate credentials for Agents that need distinct grants.
+
+After reconnecting, ask the Agent to call `connection_check` and `devices_list`. Compare its client code and visible count with the local self-check. Zero visible devices can be expected before grants. A successful local check alone does not establish that an Agent has called HomeTower. The optional `lastVerifiedAt` field in the operator's self-check reflects a successful authenticated `connection_check` in retained audit history. It cannot establish current connectivity or identify a particular application sharing that credential. Ambiguous audit codes are excluded.

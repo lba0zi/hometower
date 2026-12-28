@@ -566,3 +566,29 @@ func (s *Store) ApprovalByID(requestID string) (domain.Approval, error) {
 	}
 	return domain.Approval{}, ErrNotFound
 }
+
+// LastAgentCheck is a historical receipt for the local operator, not a
+// heartbeat. Audit codes are short, so never attribute an ambiguous one.
+func (s *Store) LastAgentCheck(client domain.Client) (time.Time, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Ledger times are UTC RFC3339Nano. Strip Z so whole seconds sort
+	// before their fractional samples.
+	var stamp string
+	err := s.db.QueryRow(`SELECT time FROM audit_events
+ WHERE client_code=? AND action=? AND result_code=? AND decision=?
+ AND (SELECT count(*) FROM clients WHERE code=?)=1
+ ORDER BY rtrim(time,'Z') DESC LIMIT 1`,
+		client.Code, domain.ActionConnectionCheck, domain.ResultOK, domain.AuditDecisionAutoAllowed, client.Code).Scan(&stamp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	at := parseTime(stamp)
+	if at.Before(client.CreatedAt) {
+		return time.Time{}, nil
+	}
+	return at, nil
+}

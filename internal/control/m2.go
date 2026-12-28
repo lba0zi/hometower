@@ -544,7 +544,11 @@ func (m *Manager) SelfCheckClient(clientID string) (map[string]any, error) {
 	} else if visible == 0 {
 		nextStep = "The connection is healthy; ask the operator to grant at least one action for a managed device."
 	}
-	return map[string]any{
+	last, err := m.store.LastAgentCheck(client)
+	if err != nil {
+		return nil, err
+	}
+	result := map[string]any{
 		"ok":             ok,
 		"clientCode":     client.Code,
 		"clientState":    clientState(client),
@@ -552,7 +556,11 @@ func (m *Manager) SelfCheckClient(clientID string) (map[string]any, error) {
 		"visibleDevices": visible,
 		"checks":         checks,
 		"nextStep":       nextStep,
-	}, nil
+	}
+	if !last.IsZero() {
+		result["lastVerifiedAt"] = last
+	}
+	return result, nil
 }
 
 // connectionCheckLocked is used by the MCP connection_check tool. The gate

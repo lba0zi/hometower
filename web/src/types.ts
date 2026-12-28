@@ -436,6 +436,7 @@ export interface ClientPreview {
 }
 
 export interface ClientSelfCheck {
+  lastVerifiedAt?: string;
   ok: boolean;
   clientCode: string;
   clientState: string;

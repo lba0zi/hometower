@@ -1,3 +1,4 @@
+import { CopyButton } from "./CopyButton";
 import { AccessEditor, GrantState, GrantSummary } from "./ReadAccess";
 import { MCPSetup, MCPConfig, managementError } from "./MCPSetup";
 import { CodeLabel, labelFor } from "./CodeLabel";
@@ -189,6 +190,28 @@ export default function Vault({
             selectGrantPair(id, "");
           }}
         />
+        {current && !current.paused && <div className="agent-guide">
+          <section>
+            <strong>01　{t("agent.verify")}</strong>
+            <p>{t("agent.prompt")}</p>
+            <CopyButton label={t("agent.copyPrompt")} value={t("agent.prompt")} />
+          </section>
+          <section>
+            <strong>02　{t("vault.selfCheck")}</strong>
+            <p>{t("agent.evidence")}</p>
+            <button className="btn btn-sm" type="button" disabled={busy}
+              onClick={() => void openPanel(current.id,"selfcheck")}>{t("agent.check")}</button>
+          </section>
+          <section>
+            <strong>03　{t("grant.title")}</strong>
+            <p>{t("mcp.grant")}</p>
+            <div className="btn-row">
+              <a href="#grant" className="btn btn-sm" onClick={() => selectGrantPair(current.id,"")}>{t("grant.title")} ↓</a>
+              <button className="btn btn-sm" type="button" disabled={busy}
+                onClick={() => void openPanel(current.id,"preview")}>{t("vault.preview")}</button>
+            </div>
+          </section>
+        </div>}
         <details className="mcp-manual">
           <summary>{t("mcp.manual")}</summary>
           <p className="hint">{t("mcp.separate")}</p>
@@ -381,6 +404,8 @@ export default function Vault({
                           className="btn btn-sm btn-danger"
                           disabled={busy || (client.revoked && !cleanup.includes(client.id))}
                           onClick={() => void guard(async () => {
+                            const count = grants.filter(g=>g.clientId===client.id && !g.revoked).length;
+                            if (!client.revoked && !window.confirm(t("agent.revoke", {code:client.code,count}))) return;
                             const pending = await onRevokeClient(client.id);
                             setCleanup((prev) => [...prev.filter(id => id !== client.id), ...(pending ? [client.id] : [])]);
                             if (grantClient === client.id) setGrantClient("");
@@ -442,8 +467,20 @@ export default function Vault({
                   <span className={selfCheck.ok ? "chip ok" : "chip stop"}>
                     {selfCheck.ok ? t("vault.selfCheckOk") : t("vault.selfCheckFail")}
                   </span>{" "}
-                  {!selfCheck.ok ? t("mcp.fix") : selfCheck.visibleDevices === 0 ? t("mcp.grant") : t("mcp.verify")}
+                  {!selfCheck.ok ? t("mcp.fix") : !selfCheck.lastVerifiedAt ? t("mcp.verify") : selfCheck.visibleDevices === 0 ? t("mcp.grant") : ""}
                 </p>
+                <div className="agent-receipt">
+                  <strong>{selfCheck.lastVerifiedAt
+                    ? t("agent.receipt",{time:formatStamp(selfCheck.lastVerifiedAt,lang)})
+                    : t("agent.noReceipt")}</strong>
+                  <p>{t("agent.evidence")} · {t("agent.visible",{count:selfCheck.visibleDevices})}</p>
+                  <div className="btn-row">
+                    <CopyButton label={t("agent.copyPrompt")} value={t("agent.prompt")} />
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={()=>void openPanel(panelClient,"selfcheck")}>{t("topbar.refresh")}</button>
+                    <button type="button" className="btn btn-sm" disabled={busy} onClick={()=>void openPanel(panelClient,"preview")}>{t("vault.preview")}</button>
+                    <a className="btn btn-sm" href="#grant" onClick={()=>selectGrantPair(panelClient,"")}>{t("grant.title")} ↓</a>
+                  </div>
+                </div>
                 <ul className="detail-list">
                   {selfCheck.checks.map((check) => (
                     <li className="detail-list-item" key={check.name}>

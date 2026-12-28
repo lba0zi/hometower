@@ -1,3 +1,4 @@
+import { FormatPicker, formatConfig, type AgentFormat } from "./AgentFormat";
 import { useRef, useState } from "react";
 import { ApiError, prepareDefaultClient } from "../api";
 import { useT, type Translate } from "../i18n";
@@ -29,9 +30,11 @@ export function MCPConfig({ info }: { info: ClientInstructions }) {
   const file = path.trim();
   const invalid = !automatic && file !== "" && !/^(?:\/|[a-z]:[\\/])[^\r\n]+$/i.test(file);
   const filled = !automatic && file !== "" && !invalid && !!info.tokenFile;
-  const configText = filled
+  const [mode,setMode] = useState<AgentFormat>("JSON");
+  const json = filled
     ? info.configText.replace(JSON.stringify(info.tokenFile), () => JSON.stringify(file))
     : info.configText;
+  const configText = formatConfig(json,mode);
   return (
     <div className="mcp-config">
       <div className="section-head">
@@ -40,6 +43,8 @@ export function MCPConfig({ info }: { info: ClientInstructions }) {
           <CopyButton key={configText} value={configText} label={automatic || filled ? t("mcp.copy") : t("mcp.copyTemplate")} />
         )}
       </div>
+      <FormatPicker value={mode} change={setMode} />
+      <p className="hint">{t("agent.merge")}</p>
       <p className="hint">{automatic ? t("mcp.storage") : t("mcp.file")}</p>
       {!automatic && (
         <label className="field">
@@ -70,6 +75,7 @@ interface SetupProps {
 
 export function MCPSetup({ current, busy, refresh, grant }: SetupProps) {
   const t = useT();
+  const [mode,setMode] = useState<AgentFormat>("JSON");
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{id: string; copied: boolean; info: ClientInstructions}>();
@@ -81,7 +87,7 @@ export function MCPSetup({ current, busy, refresh, grant }: SetupProps) {
     try {
       const { client, instructions } = await prepareDefaultClient();
       if (!trigger.current || !instructions.defaultConnection || instructions.clientState !== "active") return;
-      const copied = await copyText(instructions.configText);
+      const copied = await copyText(formatConfig(instructions.configText,mode));
       setResult({id: client.id, copied, info: instructions});
     } catch (cause) {
       setError(managementError(t, cause));
@@ -107,6 +113,8 @@ export function MCPSetup({ current, busy, refresh, grant }: SetupProps) {
           <strong>{t("mcp.default")}</strong>
           {current && <span className="mono"> {current.code}</span>}
           <p className="hint">{current?.paused ? t("mcp.paused") : t("mcp.storage")}</p>
+          <FormatPicker value={mode} change={v=>{ setMode(v); setResult(undefined); }} disabled={preparing} />
+          <p className="hint">{t("agent.merge")}</p>
         </div>
         <button className="btn btn-primary" type="button" ref={trigger}
           disabled={busy || preparing || current?.paused} onClick={() => void copy()}>
@@ -120,8 +128,8 @@ export function MCPSetup({ current, busy, refresh, grant }: SetupProps) {
           <p role="status">{result.copied ? t("common.copied") : t("common.copyFail")} · {t("mcp.next")}</p>
           <details open={!result.copied}>
             <summary>{t("mcp.config")}</summary>
-            <pre className="code" tabIndex={0} dir="ltr">{result.info.configText}</pre>
-            <CopyButton value={result.info.configText} label={t("mcp.copy")} />
+            <pre className="code" tabIndex={0} dir="ltr">{formatConfig(result.info.configText,mode)}</pre>
+            <CopyButton value={formatConfig(result.info.configText,mode)} label={t("mcp.copy")} />
           </details>
           {current && <a className="btn btn-sm" href="#grant" onClick={() => grant(current.id)}>{t("grant.title")} ↓</a>}
         </div>

@@ -2117,3 +2117,18 @@ test("group review never retargets hidden devices and revocation needs confirmat
   await click(".cm-revoke .btn-danger");
   assert.deepEqual(revoke.mock.calls[0].arguments, ["b"]);
 });
+
+test("Agent formats retain stdio arguments and quote paths without creating a second server", async () => {
+  const {formatConfig} = await vite.ssrLoadModule("/src/components/AgentFormat.tsx");
+  const entry = {command: "C:\\Program Files\\HomeTower\\hometower-mcp.exe",
+    args:["--mode","local","--token-file",'/a "quoted" folder/测试']};
+  const raw = JSON.stringify({mcpServers:{hometower:entry}});
+  assert.equal(formatConfig(raw,"JSON"),raw);
+  assert.deepEqual(JSON.parse(formatConfig(raw,"VS Code")),{servers:{hometower:{type:"stdio",...entry}}});
+  const lines = formatConfig(raw,"Codex").split("\n");
+  assert.equal(lines.length,3);
+  assert.equal(lines[0],"[mcp_servers.hometower]");
+  assert.equal(JSON.parse(lines[1].slice(10)),entry.command);
+  assert.deepEqual(JSON.parse(lines[2].slice(7)),entry.args);
+  assert.throws(()=>formatConfig('{"mcpServers":{"hometower":{"args":[]}}}',"Codex"));
+});

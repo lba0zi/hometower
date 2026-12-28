@@ -51,8 +51,19 @@ func TestMCPDefaultCopy(t *testing.T) {
 	if !reflect.DeepEqual(args, []any{"--mode", "local", "--server", c.base, "--keyring-client", id}) {
 		t.Fatal("wrong adapter arguments")
 	}
+	receipt := func() any { return c.mustGet("/api/local/clients/"+id+"/self-check", http.StatusOK)["lastVerifiedAt"] }
+	if receipt() != nil || receipt() != nil {
+		t.Fatal("console checks must not impersonate an agent")
+	}
 	if code := c.callCode(token, "connection_check", nil); code != "ok" {
 		t.Fatal(code)
+	}
+	if receipt() == nil {
+		t.Fatal("missing agent receipt")
+	}
+	other, _ := c.newClient("Other")
+	if c.mustGet("/api/local/clients/"+other+"/self-check", 200)["lastVerifiedAt"] != nil {
+		t.Fatal("another client inherited the receipt")
 	}
 	c.mustPost("/api/local/clients/"+id+"/pause", struct{}{}, http.StatusOK)
 	c.mustPost(path, struct{}{}, http.StatusConflict)
