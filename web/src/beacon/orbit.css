@@ -115,24 +115,6 @@
     height: 40px;
   }
 }
-.app .shell > .orbit-trails {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  pointer-events: none;
-  overflow: clip;
-  z-index: 1;
-}
-.orbit-trails i {
-  position: absolute;
-  border: 1px solid var(--brand);
-  background: repeating-linear-gradient(
-    transparent 0 4px,
-    color-mix(in srgb, var(--brand) 15%, transparent) 4px 5px
-  );
-}
 @container connections (max-width:740px) {
   .shell[data-orbit] .cm-hub {
     order: -1;

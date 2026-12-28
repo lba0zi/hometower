@@ -376,7 +376,7 @@ export function projection(g) {
       net = weights[1],
       q = 1 - weights[0];
     if (q < 0.005) return;
-    const col = ack > 0.5 ? fire : neon;
+    const col = `rgb(${97+158*ack} ${255-116*ack} ${138-76*ack})`;
     g.save();
     g.globalAlpha *= q;
     const r = 118 - 7 * radar + weights[6] * 21;
@@ -473,7 +473,7 @@ export function projection(g) {
     const blend = (values) => values.reduce((sum, v, i) => sum + v * weights[i], 0);
     pose = {
       tilt: blend([0.287, -0.31, PI / 2, 0.045, -0.425, -0.01, 0.404]),
-      roll: blend([-0.34, 0.12, 0, 0.45, -0.29, 0.15, -0.25]) - 0.37 * pulse,
+      roll: blend([-0.34, 0.12, 0, 0.45, -0.29, 0.15, -0.25]) - 0.11 * pulse,
     };
     const size = g.canvas.width;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -481,7 +481,7 @@ export function projection(g) {
     g.translate(size / 2, size / 2);
     g.scale(size / 400, size / 400);
     glow(0, 0, 150, "#21fb6c", 0.36);
-    if (pulse > 0) ring(0, 0, 104 + 63 * pulse, neon, 0.9, 1 - pulse);
+    if (pulse > 0) ring(0, 0, 104 + 34 * pulse, neon, 0.9, pulse * 0.46);
     equalizer();
     reticle();
     flight(false);

@@ -1,3 +1,4 @@
+import { changeView } from "../beacon/departure";
 import { useLayoutEffect, useRef, useState, type RefObject, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { InspectAll, type CardInspections } from "./QuickInspection";
@@ -50,9 +51,10 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
             type="button"
             className={tab === key ? "tab on" : "tab"}
             aria-current={tab === key ? "page" : undefined}
-            onClick={() => {
+            onClick={(event) => {
               setMore(false);
-              navigate(key);
+              if (key === tab || key === "safety") navigate(key);
+              else changeView(event.currentTarget, () => navigate(key));
               if (["vault", "audit", "safety"].includes(key)) toggle.current?.focus();
             }}
           >

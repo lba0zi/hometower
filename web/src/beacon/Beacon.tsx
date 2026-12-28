@@ -1,3 +1,4 @@
+import { changeView } from "./departure";
 import { DeviceStatus, deviceStatus, isConnected, needsSetup } from "../components/DeviceStatus";
 import { memo, useId, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { InspectionReadout } from "./InspectionReadout";
@@ -321,7 +322,7 @@ export function Beacon<D extends Unit>({
               )}
             </svg>
           </button>
-          <button type="button" className="b-links" onClick={() => options.openMap()}
+          <button type="button" className="b-links" onClick={(event) => changeView(event.currentTarget, () => options.openMap())}
             aria-label={t("topo.title")} title={t("topo.title")}>
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
               <path d="M9 2h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 8v4M5 16v-4h14v4"/>

@@ -1,3 +1,4 @@
+import { departures } from "./departure";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import type { Tab } from "../components/Workspace";
 import { projection } from "./sphere.mjs";
@@ -20,15 +21,24 @@ type Options = { tab: Tab; map: boolean; grid: boolean; day: boolean; motion: bo
 const scenes = ["devices", "map", "discovery", "vault", "approvals", "audit", "safety"];
 const mix = (a: number, b: number, p: number) => a + (b - a) * p;
 type Camera = { x: number; y: number; r: number; weights: number[] };
-// On interruption the last displayed camera becomes the next origin.
-export function interpolate(from: Camera, target: Camera, elapsed: number, fixed: boolean) {
-  const t = fixed ? 1 : Math.max(0, Math.min(1, elapsed / 1010));
-  const k = t * t * (3 - 2 * t);
-  const pulse = t === 1 ? 0 : Math.sin(Math.PI * k);
+const duration = 780;
+type Drift = { x: number; y: number; pulse: number };
+const rest: Drift = { x: 0, y: 0, pulse: 0 };
+
+// Front-loaded quintic easing. The velocity term vanishes at the destination,
+// so a second click redirects the moving globe without stopping it for a frame.
+export function interpolate(from: Camera, target: Camera, elapsed: number, fixed: boolean, drift = rest) {
+  const t = fixed ? 1 : Math.max(0, Math.min(1, elapsed / duration));
+  if (t === 1) return { camera: target, pulse: 0, t };
+  const tail = (1 - t) ** 4;
+  const k = 1 - tail * (1 + 4 * t);
+  const carry = duration * t * tail;
+  const pulse = drift.pulse * (1 - k) + (1 - drift.pulse) * Math.sin(Math.PI * k);
+  const arc = Math.min(32, Math.abs(target.x - from.x) * 0.055);
   const camera = {
-    x: mix(from.x, target.x, k),
-    y: mix(from.y, target.y, k),
-    r: mix(from.r, target.r, k) * (1 - 0.12 * pulse),
+    x: mix(from.x, target.x, k) + drift.x * carry,
+    y: mix(from.y, target.y, k) + drift.y * carry - arc * Math.sin(Math.PI * k),
+    r: mix(from.r, target.r, k) * (1 - 0.045 * Math.sin(Math.PI * k)),
     weights: target.weights.map((v, i) => mix(from.weights[i]!, v, k)),
   };
   return { camera, pulse, t };
@@ -56,34 +66,56 @@ function controller(canvas: HTMLCanvasElement) {
   let anchor: HTMLElement | null = null;
   let flights: Animation[] = [];
   const panels = ".orbit-panel,.b-marker,.b-bottom,.cm-rows,.scope-console";
-  let outgoing: { x: number; y: number; w: number; h: number }[] = [];
-  // Keep only panel bounds across navigation. No bitmap or copy of sensitive content.
-  const trails = document.createElement("div");
-  trails.className = "orbit-trails";
-  trails.setAttribute("aria-hidden", "true");
-  canvas.after(trails);
-  function retract(center: Camera, previous: typeof outgoing) {
-    for (const { x, y, w, h } of previous) {
-      const strip = document.createElement("i");
-      strip.style.cssText = "left:" + x + "px;top:" + y + "px;width:" + w + "px;height:" + h + "px";
-      trails.append(strip);
-      const flight = strip.animate(
-        [
-          { opacity: 0.76, transform: "none" },
-          {
-            opacity: 0,
-            transform:
-              "translate(" + (center.x - x - w / 2) + "px," + (center.y - y - h / 2) + "px) scale(.04,.015)",
-          },
-        ],
-        { duration: 405, easing: "cubic-bezier(.5,.05,.25,1)" },
-      );
-      flight.onfinish = () => strip.remove();
-      flights.push(flight);
+  let drift = rest,
+    velocity = rest;
+  let timer = 0;
+  let lastSwitch = -Infinity;
+  const scenery =
+    ".b-head,.b-graticule,.b-dial,.overview,.scope-head,.registration,.scope-head ~ *,.orbit-dock";
+  const tracks = () => shell.querySelectorAll<HTMLElement>(panels + "," + scenery);
+  function abortExit() {
+    if (!timer) return;
+    window.clearTimeout(timer);
+    lastSwitch = performance.now(); // A second click should redirect immediately.
+    timer = 0;
+    cancel();
+  }
+  function leave(commit: () => void) {
+    const now = performance.now();
+    if (!pose || still() || now - lastSwitch < 450 || !canvas.animate || shell.querySelector(".surface")) {
+      commit();
+      return;
     }
+    // Keep the actual panel on screen for the brief exit. No copies of
+    // service data, form fields or credentials survive a route change.
+    const center = pose;
+    const bounds = shell.getBoundingClientRect();
+    const items = Array.from(tracks()).filter((e) => !e.parentElement?.closest(scenery));
+    const boxes = items.map((e) => e.getBoundingClientRect());
+    items.forEach((el, i) => {
+      if (el.closest(".security") || el.querySelector(".security")) return;
+      const box = boxes[i]!;
+      if (!box.width || box.top > innerHeight || box.bottom < 0) return;
+      const dx = (bounds.left + center.x - box.left - box.width / 2) * 0.075;
+      const dy = (bounds.top + center.y - box.top - Math.min(200, box.height / 2)) * 0.075;
+      flights.push(
+        el.animate(
+          [
+            { opacity: 1, translate: "0px 0px", scale: "1" },
+            { opacity: 0, translate: dx + "px " + dy + "px", scale: ".94" },
+          ],
+          { duration: 132, easing: "cubic-bezier(.36,0,.82,.53)", fill: "forwards" },
+        ),
+      );
+    });
+    timer = window.setTimeout(() => {
+      timer = 0;
+      commit();
+    }, 132);
   }
   function onFocus(event: FocusEvent) {
-    if (event.target instanceof Element && event.target.closest(panels)) cancel();
+    // Moving a card on pointer focus can drop the click between down and up.
+    if (event.target instanceof Element && event.target.matches(":focus-visible") && event.target.closest(panels)) cancel();
   }
 
   const still = () =>
@@ -108,37 +140,48 @@ function controller(canvas: HTMLCanvasElement) {
   function cancel() {
     flights.forEach((a) => a.cancel());
     flights = [];
-    trails.replaceChildren();
   }
-  function open(scene: string, origin: Camera, previous: typeof outgoing) {
+  function open(origin: Camera, layoutOnly: boolean) {
     cancel();
-    if (still() || typeof canvas.animate !== "function") return;
-    if (pose) retract(pose, previous);
-    const list = shell.querySelectorAll<HTMLElement>(panels);
+    if (still() || !canvas.animate) return;
     const bounds = shell.getBoundingClientRect();
+    const list = Array.from(tracks()).slice(0, 24);
+    const rects = list.map((el) => el.getBoundingClientRect());
     list.forEach((el, i) => {
-      if (!el.animate || i > 12 || el.closest('.projection[data-scene="safety"]')) return;
-      const rect = el.getBoundingClientRect();
-      if (!rect.width || rect.top > innerHeight) return;
+      if (layoutOnly && el.matches(".b-bottom,.b-head")) return;
+      const rect = rects[i]!;
+      if (!rect.width || rect.top > innerHeight || rect.bottom < 0 || el.querySelector(".security")) return;
+      if (el.matches(scenery)) {
+        const cable = el.matches(".orbit-dock");
+        flights.push(
+          el.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: cable ? 420 : 320,
+            delay: cable ? 225 : 0,
+            easing: "ease-in-out",
+            fill: "backwards",
+          }),
+        );
+        return;
+      }
+      // One continuous curve. Keep type legible, even on tall scrolling panes.
       const dx = origin.x + bounds.left - rect.left - rect.width * 0.5;
-      const dy = origin.y + bounds.top - rect.top - Math.min(rect.height, 440) * 0.5;
+      const dy = origin.y + bounds.top - rect.top - Math.min(rect.height, 360) * 0.5;
+      const amount = Math.min(0.38, 168 / Math.max(1, Math.hypot(dx, dy)));
       flights.push(
         el.animate(
           [
-            { opacity: 0, translate: dx + "px " + dy + "px", scale: ".06 .02", clipPath: "inset(44% 44%)" },
             {
-              opacity: 0.7,
-              translate: dx * 0.24 + "px " + dy * 0.24 + "px",
-              scale: ".73 .68",
-              clipPath: "inset(10% 7%)",
-              offset: 0.48,
+              opacity: 0,
+              translate: dx * amount + "px " + dy * amount + "px",
+              scale: ".86",
+              clipPath: "inset(6% 10%)",
             },
-            { opacity: 1, translate: "0px 0px", scale: "1 1", clipPath: "inset(0%)" },
+            { opacity: 1, translate: "0px 0px", scale: "1", clipPath: "inset(0%)" },
           ],
           {
-            duration: 620,
-            delay: (scene === "devices" ? 155 : 210) + Math.min(5, i) * 32,
-            easing: "cubic-bezier(.25,.65,.23,1)",
+            duration: 595,
+            delay: 62 + Math.min(4, i) * 18,
+            easing: "cubic-bezier(.2,.72,.24,1)",
             fill: "backwards",
           },
         ),
@@ -186,28 +229,14 @@ function controller(canvas: HTMLCanvasElement) {
       weights: scenes.map((s) => Number(s === scene && !mini)),
     };
     if (key !== active) {
-      from = pose ?? { ...dest, r: dest.r * 0.13 };
+      abortExit();
+      from = pose ?? { ...dest, r: dest.r * 0.38 };
+      drift = velocity;
+      if (active) lastSwitch = performance.now();
       start = now;
-
+      const layoutOnly = (active === "grid" && key === "devices") || (active === "devices" && key === "grid");
       active = key;
-    }
-    const previous = outgoing;
-    if (!flights.some((a) => a.playState === "running") || key !== shell.dataset.orbit) {
-      outgoing = Array.from(shell.querySelectorAll(panels))
-        .slice(0, 10)
-        .map((panel) => {
-          const rect = panel.getBoundingClientRect();
-          return {
-            x: rect.left - base.left,
-            y: rect.top - base.top,
-            w: rect.width,
-            h: Math.min(rect.height, 460),
-          };
-        })
-        .filter((rect) => rect.w > 0 && rect.h > 0 && rect.y < innerHeight);
-    }
-    if (key !== shell.dataset.orbit) {
-      open(scene, dest, previous);
+      open(dest, layoutOnly);
     }
     target = dest;
     canvas.hidden = false;
@@ -224,16 +253,23 @@ function controller(canvas: HTMLCanvasElement) {
     }
     if (!valid || !target || !from) return;
     const fixed = still();
-    if (fixed) cancel();
-    const { camera, pulse, t } = interpolate(from, target, now - start, fixed);
+    if (fixed) {
+      abortExit();
+      cancel();
+    }
+    const { camera, pulse, t } = interpolate(from, target, now - start, fixed, drift);
+    const speed = (value: number) => Math.max(-1.25, Math.min(1.25, value / (dt * 1000)));
+    if (t === 1) velocity = rest;
+    else if (pose && dt && t > 0)
+      velocity = { x: speed(camera.x - pose.x), y: speed(camera.y - pose.y), pulse };
     pose = camera;
     const { x, y, r, weights } = pose;
     const scope = anchor?.closest<HTMLElement>(".scope-head");
     const scanning = scope?.dataset.state === "scanning";
     const offset = Number(anchor?.closest<HTMLElement>(".beacon")?.dataset.angle || 0);
     if (!fixed) {
-      angle += dt * (0.217 + pulse * 2);
-      theta += dt * (scanning ? 2.5 : active === "discovery" ? 0 : 0.625 + pulse * 0.66);
+      angle += dt * (0.217 + pulse * 0.78);
+      theta += dt * (scanning ? 2.5 : active === "discovery" ? 0 : 0.625 + pulse * 0.44);
     }
     const size = Math.min(
       1400,
@@ -270,6 +306,8 @@ function controller(canvas: HTMLCanvasElement) {
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("resize", wake);
   shell.addEventListener("focusin", onFocus);
+  shell.addEventListener("click", abortExit, true);
+  departures.set(shell, leave);
   return {
     update(next: Options) {
       options = next;
@@ -278,7 +316,9 @@ function controller(canvas: HTMLCanvasElement) {
     dispose() {
       cancelAnimationFrame(frame);
       cancel();
-      trails.remove();
+      abortExit();
+      departures.delete(shell);
+      shell.removeEventListener("click", abortExit, true);
       observer.disconnect();
       resized.disconnect();
       monitor?.disconnect();
