@@ -962,6 +962,9 @@ func (s *Server) localApprovals(w http.ResponseWriter, _ *http.Request) {
 		s.writeLocalError(w, err, nil)
 		return
 	}
+	if s.cfg.Control != nil {
+		s.cfg.Control.DescribeCommands(approvals)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"approvals": approvals})
 }
 

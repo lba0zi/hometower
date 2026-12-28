@@ -163,8 +163,8 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	listed := driver.read()
 	tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-	if !ok || len(tools) != 13 {
-		t.Fatalf("local mode tools/list must expose 13 tools: %v", listed)
+	if !ok || len(tools) != 14 {
+		t.Fatalf("local mode tools/list must expose 14 tools: %v", listed)
 	}
 	names := map[string]bool{}
 	for _, raw := range tools {
@@ -177,7 +177,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	for _, name := range []string{
 		"devices_list", "device_profile", "disk_usage", "service_health",
 		"discovered_devices", "onboarding_guide", "request_onboarding",
-		"connection_check", "file_read", "file_download", "system_health", "config_update", "change_status",
+		"command_run", "connection_check", "file_read", "file_download", "system_health", "config_update", "change_status",
 	} {
 		if !names[name] {
 			t.Fatalf("tool %q is missing from local mode tools/list: %v", name, listed)
@@ -275,5 +275,34 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	}
 	if target.server.ServiceExecCount() != 1 {
 		t.Fatalf("a replay must never run again, got %d", target.server.ServiceExecCount())
+	}
+	c.grant(clientID, deviceID, "command_run")
+	base := "/api/local/devices/" + deviceID
+	version := c.mustGet(base, 200)["inspection"].(map[string]any)["version"]
+	target.server.SetOutput("uname -m", "test-arch password=redactme")
+	c.mustPost(base+"/commands", map[string]any{"action": "add", "version": version, "id": "check-arch", "text": "uname -m"}, 200)
+	self := driver.callResult(driver.step(map[string]any{"tool": "connection_check", "arguments": map[string]any{}}))
+	raw, _ := json.Marshal(self)
+	if !strings.Contains(string(raw), "check-arch") || strings.Contains(string(raw), "uname -m") {
+		t.Fatal(self)
+	}
+	args := map[string]any{"device_id": deviceID, "command_id": "check-arch"}
+	run := func() map[string]any {
+		return driver.callResult(driver.step(map[string]any{"tool": "command_run", "arguments": args}))
+	}
+	pending = run()
+	rid := c.pendingRequest(clientID, deviceID, "check-arch")
+	if pending["requestId"] != rid {
+		t.Fatal(pending)
+	}
+	c.approve(rid)
+	args["approval_request_id"] = rid
+	result = run()
+	raw, _ = json.Marshal(result)
+	if result["ok"] != true || !strings.Contains(string(raw), "test-arch") || strings.Contains(string(raw), "redactme") {
+		t.Fatal(result)
+	}
+	if run()["ok"] == true || target.server.ExecCountFor("uname -m") != 1 {
+		t.Fatal("MCP replay")
 	}
 }

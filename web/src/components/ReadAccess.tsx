@@ -6,7 +6,7 @@ import { CodeLabel, labelFor } from "./CodeLabel";
 
 const operations: Action[] = [
   "device_profile", "system_health", "disk_usage", "service_health",
-  "file_read", "file_download", "config_update",
+  "file_read", "file_download", "config_update", "command_run",
 ];
 
 function sameTarget(rule: AccessRule, action: Action, service?: string) {
@@ -83,7 +83,7 @@ export function GrantSummary({ grant, policy }: { grant: AccessScope; policy?: D
         : [];
       return <span className="read-summary-line" key={a}>
         <CodeLabel raw={a} />
-        {!grant.revoked && (a === "config_update" ? t("mcp.approval")
+        {!grant.revoked && ((a === "config_update" || a === "command_run") ? t("mcp.approval")
           : names.length ? names.map((service) => <span key={service}>
             <bdi className="mono">{service}</bdi> · <RuleLabel rule={initialRule(grant, a, service)} />
           </span>) : a === "service_health" && policy ? t("access.noServices")
@@ -148,7 +148,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
   const lookup = (a: Action, service?: string) =>
     current.edits.find((r) => sameTarget(r, a, service)) ?? initialRule(saved, a, service);
   const rulesFor = (action: Action) => action === "service_health"
-    ? services.map((name) => lookup(action, name)) : action === "config_update" ? [] : [lookup(action)];
+    ? services.map((name) => lookup(action, name)) : (action === "config_update" || action === "command_run") ? [] : [lookup(action)];
   const change = (rule: AccessRule) => setDraft({
     ...current, edits: [...current.edits.filter((r) => !sameTarget(r, rule.action, rule.service)), rule],
   });
@@ -158,7 +158,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
     <div className="read-grid">
       {operations.map((a) => {
         const checked = current.actions.includes(a);
-        const unavailable = a === "system_health" && !canHealth;
+        const unavailable = (a === "system_health" || a === "command_run") && !canHealth;
         return <div className={checked ? "read-row is-on" : "read-row"} key={a}>
           <label className="check">
             <input type="checkbox" value={a} disabled={locked || (unavailable && !checked)} checked={checked}
@@ -168,7 +168,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
             <CodeLabel raw={a} />
           </label>
           {!checked ? <span className="hint">{t(unavailable && device ? "code.denied_health_unsupported" : "access.deny")}</span>
-            : a === "config_update" ? <span className="hint">{t("access.write")}</span>
+            : (a === "config_update" || a === "command_run") ? <span className="hint">{t(a === "command_run" ? "cmd.share" : "access.write")}</span>
             : a === "service_health" && !services.length ? <a href="#wl">{t("access.noServices")}</a>
             : <div className="read-choices">
               {rulesFor(a).map((rule) => <ModeSelect key={rule.service ?? a} rule={rule} disabled={locked} onChange={change} />)}

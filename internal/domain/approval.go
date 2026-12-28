@@ -33,6 +33,8 @@ var (
 // the normalized arguments and the policy version that created it. It expires
 // and, when SingleUse is true, it may be consumed at most once.
 type Approval struct {
+	CommandPreview string    `json:"commandPreview,omitempty"`
+	CommandTarget  string    `json:"commandTarget,omitempty"`
 	RequestID      string    `json:"requestId"`
 	Client         ClientID  `json:"client"`
 	DeviceID       string    `json:"deviceId"`

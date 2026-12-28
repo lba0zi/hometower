@@ -1,0 +1,90 @@
+package acceptance
+
+import (
+	"fmt"
+	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/keyring"
+	"strings"
+	"testing"
+)
+
+func TestRegisteredCommand(t *testing.T) {
+	target, _ := newIsolatedSSH(t)
+	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
+	defer c.stop()
+	id := managedDevice(t, c, target)
+	cid, token := c.newClient("Runner")
+	c.grant(cid, id, "device_profile")
+	const cmd = "uname -m"
+	const op = "command_run"
+	target.server.SetOutput(cmd, "testarch password=hidden-value\n")
+	base := "/api/local/devices/" + id
+	args := map[string]any{"device_id": id, "command_id": "arch"}
+	if c.callCode(token, op, args) != string(domain.ResultDeniedNotAuthorized) {
+		t.Fatal("grant required")
+	}
+	c.grant(cid, id, op)
+	v := c.mustGet(base, 200)["inspection"].(map[string]any)["version"]
+	q := map[string]any{"action": "add", "id": "arch", "version": v}
+	post := func(status int) map[string]any { return c.mustPost(base+"/commands", q, status) }
+	for _, bad := range []string{"uname; id", "uname\nid", "uname | cat", "uname $(id)"} {
+		q["text"] = bad
+		post(400)
+	}
+	q["text"] = cmd
+	add := func() {
+		q["action"] = "add"
+		q["revision"] = post(200)["commands"].([]any)[0].(map[string]any)["revision"]
+	}
+	add()
+	if check := fmt.Sprint(c.mustCall(token, "connection_check", nil)); !strings.Contains(check, "arch") || strings.Contains(check, cmd) {
+		t.Fatal(check)
+	}
+	args["text"] = "id"
+	if c.callCode(token, op, args) != string(domain.ResultInvalidArgs) {
+		t.Fatal("extra args")
+	}
+	delete(args, "text")
+	request := func() string {
+		delete(args, "approval_request_id")
+		if got := c.callCode(token, op, args); got != string(domain.ResultApprovalPending) {
+			t.Fatal(got)
+		}
+		rid := c.pendingRequest(cid, id, "arch")
+		if !strings.Contains(fmt.Sprint(c.mustGet("/api/local/approvals", 200)), cmd) {
+			t.Fatal("no preview")
+		}
+		c.approve(rid)
+		return rid
+	}
+	rid := request()
+	if c.callCode(token, op, args) == string(domain.ResultOK) || target.server.ExecCountFor(cmd) != 0 {
+		t.Fatal("implicit approval")
+	}
+	args["approval_request_id"] = rid
+	res := c.mustCall(token, op, args)
+	if res["ok"] != true || !strings.Contains(fmt.Sprint(res), "testarch") || strings.Contains(fmt.Sprint(res), "hidden-value") {
+		t.Fatal(res)
+	}
+	if c.callCode(token, op, args) != string(domain.ResultDeniedApprovalReplay) {
+		t.Fatal("replay")
+	}
+	rid = request()
+	q["action"] = "remove"
+	post(200)
+	add()
+	args["approval_request_id"] = rid
+	if c.callCode(token, op, args) == string(domain.ResultOK) || target.server.ExecCountFor(cmd) != 1 {
+		t.Fatal("stale approval")
+	}
+	q["action"] = "preview"
+	q["token"] = post(200)["token"]
+	q["action"] = "run"
+	if post(200)["ok"] != true {
+		t.Fatal("owner run")
+	}
+	post(409)
+	if target.server.ExecCountFor(cmd) != 2 {
+		t.Fatal("unexpected run count")
+	}
+}

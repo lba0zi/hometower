@@ -134,10 +134,10 @@ func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 13 {
-		t.Fatalf("local mode must expose 13 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 14 {
+		t.Fatalf("local mode must expose 14 tools, got %d", len(srv.Tools()))
 	}
-	argsByTool := map[string]map[string]any{"config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
+	argsByTool := map[string]map[string]any{"command_run": {"device_id": "dev-1", "command_id": "status"}, "config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
 		string(domain.ActionDevicesList):       {},
 		string(domain.ActionDeviceProfile):     {"device_id": "dev-1"},
 		string(domain.ActionDiskUsage):         {"device_id": "dev-1"},

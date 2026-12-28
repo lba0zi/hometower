@@ -91,7 +91,7 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
 
               <div>
                 <p className="binding-key">{t("appr.args")}</p>
-                <p className="args">{approval.normalizedArgs}</p>
+                {approval.action === "command_run" ? <div className="cmd-review"><strong>{approval.commandTarget}</strong><pre>{approval.commandPreview || t("svc.changed")}</pre>{t("cmd.share")}</div> : <p className="args">{approval.normalizedArgs}</p>}
               </div>
 
               <div className="chip-row">
@@ -112,7 +112,7 @@ export default function ApprovalCards({ approvals, busy, onDecide, emptyText }: 
                   <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={busy || !(Date.parse(approval.expiresAt) > Date.now())}
+                    disabled={busy || (approval.action === "command_run" && !approval.commandPreview) || !(Date.parse(approval.expiresAt) > Date.now())}
                     onClick={() => onDecide(approval.requestId, true)}
                   >
                     {t("appr.approve")}

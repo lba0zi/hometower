@@ -104,6 +104,7 @@ type activeExec struct {
 
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
+	commandReview  commandReview
 	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
 	mu             sync.Mutex
 	store          *store.Store
@@ -495,6 +496,9 @@ func (m *Manager) SetGrantAccess(clientID, deviceID string, actions []domain.Act
 	clean := make([]domain.Action, 0, len(actions))
 	seen := map[domain.Action]bool{}
 	for _, action := range actions {
+		if action == domain.ActionCommandRun && !serviceAllowed(device) {
+			return domain.AgentGrant{}, ActionResult{}, ErrInvalidInput
+		}
 		if action == domain.ActionSystemHealth && !healthCapable(device) {
 			return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: system health requires Linux over SSH", ErrInvalidInput)
 		}
@@ -797,6 +801,8 @@ func (m *Manager) approveRefusalLocked(client domain.Client, approval domain.App
 		return fmt.Errorf("%w: %s", ErrEmergencyStopEngaged, approval.RequestID)
 	case client.Revoked:
 		return fmt.Errorf("%w: %s", ErrClientRevoked, client.ID)
+	case approval.Action == domain.ActionCommandRun && !m.describeCommand(&approval):
+		return ErrPolicyChanged
 	case approval.PolicyVersion != m.policyVersion():
 		return fmt.Errorf("%w: the request was created under %s, %s is in force",
 			ErrPolicyChanged, approval.PolicyVersion, m.policyVersion())
@@ -816,6 +822,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 		return ActionResult{}, ErrEmergencyStopState
 	}
 	m.stop = true
+	m.commandReview = commandReview{}
 	m.stopFlag.Store(true)
 	m.clearInspectionsLocked()
 	_ = m.cancelPendingChanges()
@@ -933,6 +940,7 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
+	command                 RegisteredCommand
 	sshStatus               domain.Reachability
 	content, policy         string
 	owner, fresh, scheduled bool
@@ -986,6 +994,10 @@ func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next 
 			RequestID:     res.RequestID,
 			PolicyVersion: m.policyVersion(),
 			Note:          "call started: the gate allowed the fixed read-only command to run",
+		}
+		if next.action == domain.ActionCommandRun {
+			start.Note = "approved command " + next.command.ID
+			start.Decision = domain.AuditDecisionApproved
 		}
 		if next.scheduled {
 			start.Note = "scheduled inspection started"
@@ -1041,6 +1053,9 @@ func auditActionFor(action domain.Action) string {
 
 func (m *Manager) finalizeCall(startID string, res domain.CallResult, deviceCode string, started time.Time) error {
 	clientCode := ""
+	if res.Client == "operator" {
+		clientCode = "operator"
+	}
 	if client, err := m.store.Client(string(res.Client)); err == nil {
 		clientCode = client.Code
 	}
@@ -1116,7 +1131,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	// Local read tools accept an optional explicit single-use selector.
 	// Keep it out of normalized arguments and leave demo contracts unchanged.
 	explicitRequestID := ""
-	if _, present := args["approval_request_id"]; present && action.ConfigurableRead() {
+	if _, present := args["approval_request_id"]; present && (action.ConfigurableRead() || action == domain.ActionCommandRun) {
 		explicitRequestID = strings.TrimSpace(stringArg(args, "approval_request_id"))
 		if explicitRequestID == "" {
 			return deny(domain.ResultInvalidArgs, domain.AuditDecisionDenied, "an explicit approval id cannot be empty")
@@ -1232,6 +1247,13 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 
 	next := &plan{client: fresh, device: device, devicePolicy: devicePolicy, action: action, fresh: force}
 	switch action {
+	case domain.ActionCommandRun:
+		cmd, ok := m.lookupCommand(device, stringArg(args, "command_id"))
+		if !ok {
+			return deny(domain.ResultNotFound, domain.AuditDecisionDenied, "command not registered")
+		}
+		next.command, next.policy = cmd, m.policyVersion()
+		normalized = cmd.binding(device)
 	case domain.ActionDeviceProfile:
 		// A ledger-only read still observes the configured approval mode.
 	case domain.ActionSystemHealth:
@@ -1301,6 +1323,9 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultUnknownTool, domain.AuditDecisionDenied, "unknown tool")
 	}
 	mode := grant.ReadMode(action, next.service, now)
+	if action == domain.ActionCommandRun {
+		mode = domain.AccessAsk
+	}
 	if mode == domain.AccessDeny {
 		return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "this read permission is denied or expired")
 	}
@@ -1694,6 +1719,9 @@ func (m *Manager) approvalGateLocked(client domain.Client, device domain.Onboard
 			copied := candidate
 			return &copied, domain.ResultApprovalPending, nil
 		case candidate.Decision == domain.DecisionApproved:
+			if action == domain.ActionCommandRun {
+				return &candidate, domain.ResultApprovalPending, nil
+			}
 			consumed, consumeErr := m.store.ConsumeApproval(candidate.RequestID, version, now)
 			if consumeErr != nil {
 				return &candidate, domain.ResultError, consumeErr
@@ -1783,6 +1811,9 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		}
 		target.Expected = sshclient.HostKey{Algorithm: next.device.HostKeyAlgorithm, Fingerprint: next.device.HostKeyFingerprint}
 		target.Signer = signer
+	}
+	if next.action == domain.ActionCommandRun {
+		return m.executeCommand(next, target, res)
 	}
 	hooks := executor.Hooks{OnConn: func(conn io.Closer) { m.attach(next.running, conn) }}
 	if next.lane != nil {

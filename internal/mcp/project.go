@@ -149,6 +149,12 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return out
 	case domain.ActionDiskUsage:
 		return projectDiskUsageData(data)
+	case domain.ActionCommandRun:
+		out := map[string]any{}
+		putSanitizedString(out, data, "output")
+		putNumber(out, data, "exitCode")
+		putBool(out, data, "truncated")
+		return out
 	case domain.ActionServiceHealth:
 		return projectServiceHealthData(data)
 	case domain.ActionDiscoveredDevices:
@@ -358,6 +364,15 @@ func projectConnectionCheckData(data map[string]any) map[string]any {
 					projectedOp := map[string]any{}
 					for _, key := range []string{"action", "reason", "nextStep"} {
 						putSanitizedString(projectedOp, op, key)
+					}
+					if ids, ok := op["commands"].([]any); ok && op["action"] == "command_run" {
+						names := []string{}
+						for _, raw := range ids {
+							if id, ok := raw.(string); ok && domain.ValidCommandID(id) {
+								names = append(names, id)
+							}
+						}
+						projectedOp["commands"] = names
 					}
 					putBool(projectedOp, op, "available")
 					putBool(projectedOp, op, "approvalRequired")

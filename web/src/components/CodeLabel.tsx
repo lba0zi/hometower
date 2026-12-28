@@ -19,6 +19,7 @@ const labels = {
     file_read: "code.file_read",
     file_download: "code.file_download",
     config_update: "code.config_update",
+    command_run: "code.command_run",
     config_restore: "code.config_restore",
     change_status: "code.change_status",
     discovered_devices: "code.discovered_devices",

@@ -69,7 +69,7 @@ func (g AgentGrant) ReadMode(action Action, service string, now time.Time) Acces
 func (g AgentGrant) ReadSummary(a Action, p DevicePolicy, now time.Time) (allowed, ask, mixed bool) {
 	if a != ActionServiceHealth {
 		if !a.ConfigurableRead() {
-			return g.Allows(a), a == ActionConfigUpdate, false
+			return g.Allows(a), a == ActionConfigUpdate || a == ActionCommandRun, false
 		}
 		mode := g.ReadMode(a, "", now)
 		return mode != AccessDeny, mode == AccessAsk, false

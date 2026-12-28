@@ -426,6 +426,16 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 				op["available"] = false
 				op["reason"] = "device_paused"
 				op["nextStep"] = "Ask the operator to resume access for this device in the local console."
+			} else if action == domain.ActionCommandRun {
+				cmds, err := m.readCommands(device)
+				ids := []string{}
+				if err == nil && serviceAllowed(device) {
+					for _, cmd := range cmds {
+						ids = append(ids, cmd.ID)
+					}
+				}
+				op["commands"] = ids
+				op["available"] = len(ids) > 0
 			} else if action == domain.ActionSystemHealth && !healthCapable(device) {
 				op["available"] = false
 				op["reason"] = "health_unsupported"
@@ -708,6 +718,14 @@ func stageForAction(action domain.Action) string {
 }
 
 func nextStepForResult(action domain.Action, res domain.CallResult) string {
+	if action == domain.ActionCommandRun {
+		switch res.ResultCode {
+		case domain.ResultApprovalPending:
+			return "Wait for approval. Then call once with the same command_id, device_id and the explicit approval_request_id."
+		case domain.ResultStatusUnknown, domain.ResultError, domain.ResultAuditUnavailable:
+			return "Check the audit log and remote state. Do not retry automatically."
+		}
+	}
 	code := res.ResultCode
 	switch code {
 	case domain.ResultDeniedNotAuthorized, domain.ResultDeniedGrantRevoked,
@@ -804,7 +822,7 @@ func decorateCallResult(action domain.Action, res domain.CallResult) domain.Call
 			Message:   audit.SanitizeText(res.Message),
 			NextStep:  nextStepForResult(action, res),
 			Outcome:   res.Outcome,
-			Retryable: action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
+			Retryable: action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
 		}
 	}
 	return res

@@ -24,6 +24,7 @@ func (e *ArgError) Error() string {
 // allowedArgs lists the argument keys each action accepts. Anything else is
 // rejected, so the code, the JSON schema and the documented contract agree.
 var allowedArgs = map[Action][]string{
+	ActionCommandRun:        {"device_id", "command_id"},
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
 	ActionSystemHealth:      {"device_id"},
@@ -41,6 +42,7 @@ var allowedArgs = map[Action][]string{
 
 // requiredArgs lists the argument keys each action requires.
 var requiredArgs = map[Action][]string{
+	ActionCommandRun:        {"device_id", "command_id"},
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
 	ActionSystemHealth:      {"device_id"},

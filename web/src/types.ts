@@ -22,6 +22,7 @@ export type Action =
   | "service_health"
   | "file_read"
   | "config_update"
+  | "command_run"
   | "file_download"
   | "connection_check";
 
@@ -67,6 +68,8 @@ export interface Device {
 export type Decision = "pending" | "approved" | "denied" | "canceled";
 
 export interface Approval {
+  commandTarget?: string;
+  commandPreview?: string;
   requestId: string;
   client: string;
   deviceId: string;
