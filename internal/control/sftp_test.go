@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,15 @@ func TestSFTPOwner(t *testing.T) {
 	m.inspections[d.ID].files.expires = time.Time{}
 	m.mu.Unlock()
 	run(upload, "denied")
+	events, err := db.AuditEvents(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range events {
+		if strings.Contains(ev.Note, "样本") || strings.Contains(ev.Note, "new.bin") || strings.Contains(ev.Note, upload.Confirm) {
+			t.Fatal("private file details in audit")
+		}
+	}
 	db.SetAuditFault(errors.New("offline"))
 	before := srv.Logins()
 	run(list, "denied")

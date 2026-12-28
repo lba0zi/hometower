@@ -82,7 +82,7 @@ func (q Request) Valid() bool {
 	case "download":
 		return validName(q.Name) && q.Confirm == ""
 	case "mkdir":
-		return validName(q.Name)
+		return validName(q.Name) && len(path.Join(q.Dir, q.Name)) <= 2048 && strings.Count(path.Join(q.Dir, q.Name), "/") < 32
 	case "upload":
 		return validName(q.Name) && q.Data != nil
 	case "rename":
@@ -171,11 +171,15 @@ func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, ap
 		return fail("failed")
 	}
 	dir := home
+	root, err := c.Lstat(home)
+	if err != nil || !root.IsDir() || root.Mode().Perm()&0002 != 0 {
+		return fail("blocked")
+	}
 	if q.Dir != "" {
 		for _, part := range strings.Split(q.Dir, "/") {
 			dir = path.Join(dir, part)
 			st, e := c.Lstat(dir)
-			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 {
+			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 {
 				return fail("blocked")
 			}
 		}
