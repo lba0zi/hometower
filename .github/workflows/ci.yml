@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - 'verify/m8-*'
 
 # The CI workflow only ever reads the repository.
 permissions:
@@ -57,6 +58,9 @@ jobs:
 
       - name: Run the standard checks
         run: make test
+
+      - name: Verify v0.1.2 upgrade and rollback with synthetic data
+        run: bash tests/scripts/check-v012-upgrade.sh
 
       - name: Race tests and six-platform vet
         run: make pre-push

@@ -1,0 +1,37 @@
+package main
+
+import (
+	"fmt"
+	"github.com/lba0zi/hometower/internal/domain"
+	"github.com/lba0zi/hometower/internal/store"
+	"os"
+)
+
+func main() {
+	if s, err := store.OpenInDir(os.Args[1]); err == nil {
+		s.Close()
+		panic("old controller accepted a future ledger")
+	}
+	s, err := store.OpenInDir(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	defer s.Close()
+	for _, id := range []string{"linux", "windows", "android", "macos"} {
+		d, e := s.Device(id)
+		if e != nil || d.Alias != "Synthetic "+id || d.Adoption != "managed" {
+			panic("device rollback")
+		}
+	}
+	for _, id := range []string{"a", "b"} {
+		c, e := s.Client(id)
+		if e != nil || c.Revoked != (id == "b") {
+			panic("client rollback")
+		}
+		g, e := s.Grant(id, "linux")
+		if e != nil || g.Revoked != (id == "b") || len(g.Actions) != 1 || g.Actions[0] != domain.ActionDeviceProfile {
+			panic("grant rollback")
+		}
+	}
+	fmt.Println("v0.1.2 rejected upgraded ledger and reopened migration backup with original devices, clients and grants")
+}

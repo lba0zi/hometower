@@ -29,7 +29,11 @@ func TestV012ActualLedger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() {
+		if s != nil {
+			s.Close()
+		}
+	}()
 	backups, err := filepath.Glob(path + ".*.bak")
 	if err != nil || len(backups) != 1 {
 		t.Fatal("migration backup missing")
@@ -55,6 +59,28 @@ func TestV012ActualLedger(t *testing.T) {
 	}
 	if f, err := s.AllRegisteredFiles(); err != nil || len(f) != 0 {
 		t.Fatal("unexpected registrations")
+	}
+	if dst := os.Getenv("HT_ROLLBACK_DIR"); dst != "" {
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = nil
+		for name, source := range map[string]string{"backup": backups[0], "upgraded": path} {
+			b, err := os.ReadFile(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := os.OpenFile(filepath.Join(dst, name, FileName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = out.Write(b); err != nil {
+				t.Fatal(err)
+			}
+			if err = out.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

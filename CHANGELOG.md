@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Per-device SSH inspection schedules default to on demand. Linux power readings can slow or pause automatic checks. Failed checks back off.
-- Consecutive inspections can reuse a pinned SSH connection. Agents can request a fresh reading and see when each SSH result was sampled.
-
 ## [0.2.0] - Local release candidate
 
 ### Added
+
+- The device map combines filtering, grouping and connection diagnostics. Resource history lasts 30 days. Optional local alerts record up to 64 transitions per binding.
+- Linux SSH owner tools include service management, logs, processes, a terminal, SFTP with scoped directories and recovery, confirmed power actions and sequential batches of up to five devices.
+- Clients can request a missing permission and check its status. Owners can review individual requests, add read permissions in batches, inspect usage and configure registered commands. Local mode has 16 tools.
+- Per-device SSH inspection schedules default to on demand. Linux power readings can slow or pause automatic checks. Failed checks back off.
+- Consecutive inspections can reuse a pinned SSH connection. Agents can request a fresh reading and see when each SSH result was sampled.
 
 - A separately granted [system health probe](docs/mcp-contract.md#system-health) for live, read-only Linux and OpenWrt SSH measurements.
 - Discovery corrections, resumable SSH onboarding, client and device pause, connection checks and permission previews.
@@ -21,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Schema 10 migrates v0.1.2 with a backup and leaves existing grants unchanged. An SSH service alone no longer implies a server. Demo mode keeps four tools.
+- Schema 15 migrates v0.1.2 with a backup and leaves existing grants unchanged. An SSH service alone no longer implies a server. Demo mode keeps four tools.
 
 ## Earlier preview changes
 

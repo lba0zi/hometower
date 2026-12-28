@@ -352,7 +352,7 @@ multi-user OS account isolation.
 - The four original tools, their schemas and the refusal of every management
   method are identical to the demo mode. Local mode additionally registers the
   three opt-in onboarding co-pilot tools, `connection_check`, `file_read` and
-  `file_download`, plus `config_update`, `change_status` and `system_health` (thirteen local tools in total). `connection_check` shares the
+  `file_download`, plus `config_update`, `change_status` and `system_health` plus `command_run`, `request_access` and `access_status` (sixteen local tools in total). `connection_check` shares the
   same visible-device and operation rules as `devices_list` and the console
   preview; it accepts no management action. Client pause/resume and the
   console Agent management routes remain local-management-only.

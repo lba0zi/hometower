@@ -12,6 +12,14 @@
 
 **别给你家所有的设备都安装上臃肿的 Agent 客户端了，HomeTower 通过 SSH 帮你管理配置局域网中所有设备。**
 
+## v0.2.0 候选版 · 尚未发布
+
+从设备连接图选择设备，查看最近 30 天的资源趋势，按需开启[异常提醒](docs/monitoring.md)。在受管 Linux SSH 设备上，本机所有者可以使用终端、管理服务、查看日志和进程、在[授权目录](docs/authorized-directories.md)内编辑和恢复文件。终端按远端登录账户的权限运行。
+
+在「Agent 接入」核对申请、批量添加只读权限、查看调用统计。批准权限不会执行操作。[登记命令](docs/controlled-commands.md)仍需逐次审批。升级前请先看[备份与回退步骤](docs/releases/v0.2.0.md)。
+
+[模拟设备概览](docs/screenshots/v0.2.0/overview-zh-CN.png) · [权限申请与统计](docs/screenshots/v0.2.0/access-zh-CN.png)
+
 ## 痛点与核心思路
 
 家里或工作室的设备越来越杂：NAS、Linux 主机、Windows 电脑、MacBook、Android 电视和平板各管各的。想让 AI 助手帮你看看磁盘、查查服务状态，往往意味着在每台设备上安装常驻 Agent 客户端，或者把私密凭据交出去。
@@ -24,7 +32,7 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 2. **自动局域网探测与设备识别**：本地模式默认自动温和探测局域网（可一键暂停，或用 `-discovery=false` 以暂停状态启动），融合多服务 mDNS、本机 ARP 邻居表、SSDP/UPnP M-SEARCH 与同源直连 HTTP 描述请求、反向 DNS、NetBIOS 机器名与 570+ 常见厂商 OUI，自动标记隐私随机 MAC，并将已开放 SSH/ADB 且已识别名称的设备置顶展示。发现的设备只是候选提示：探测绝不会自动认证、配对或连接。
 
-3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，另有单独授权的 `system_health`，合计 13 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
+3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，另有单独授权的 `system_health`，另有 `command_run`、`request_access`、`access_status`，合计 16 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
 
 4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；数据库仅保存 Agent 令牌的 SHA-256 哈希，默认连接的令牌由系统密钥环保管；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），仅在你主动查找本机 SSH 配置时读取匹配信息，选择并确认接入后才会临时使用对应私钥安装设备公钥；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
 

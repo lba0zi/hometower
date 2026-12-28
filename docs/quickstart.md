@@ -260,7 +260,7 @@ per client credential. Demo mode exposes exactly those four tools; local mode
 adds three opt-in onboarding/discovery tools (`discovered_devices`,
 `onboarding_guide`, `request_onboarding`) that stay disabled by default for
 each client, plus `connection_check`, `file_read`, `file_download`, `config_update`, `change_status`
-and [`system_health`](mcp-contract.md#system-health), for thirteen local tools in total. `connection_check` reports the authenticated client,
+and [`system_health`](mcp-contract.md#system-health), plus `command_run`, `request_access` and `access_status` for sixteen local tools in total. `connection_check` reports the authenticated client,
 self-check results and a shared preview of visible devices and allowed
 operations. The console client list can copy MCP configuration without
 including any token, run local self-checks and
