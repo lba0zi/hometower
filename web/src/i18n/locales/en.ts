@@ -758,6 +758,8 @@ export const en = {
   "wiz.status.pending": "pending",
   "wiz.status.blocked": "blocked",
   "wiz.failure": "What to do next",
+  "wiz.linux": "Enable SSH on the device and check the login and port. Prefer a dedicated non-admin account.",
+  "wiz.optional": "You can use the device directly. Grant Agent access separately if needed.",
   "wiz.resume": "You can leave this wizard and resume at the current step later.",
 
   /* M2 agent management and registered files */

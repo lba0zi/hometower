@@ -751,6 +751,8 @@ export const ja: Record<MessageKey, string> = {
   "wiz.status.pending": "待機",
   "wiz.status.blocked": "ブロック",
   "wiz.failure": "次にすること",
+  "wiz.linux": "SSH を有効にしてログイン名とポートを確認してください。専用の一般アカウントを推奨します。",
+  "wiz.optional": "接続後はそのまま利用できます。必要な場合だけ Agent を個別に許可してください。",
   "wiz.resume": "ウィザードを離れて、後で現在の手順から再開できます。",
   "vault.pause": "クライアントを一時停止",
   "vault.resume": "クライアントを再開",

@@ -751,6 +751,8 @@ export const zhTW: Record<MessageKey, string> = {
   "wiz.status.pending": "待完成",
   "wiz.status.blocked": "已阻止",
   "wiz.failure": "後續處理",
+  "wiz.linux": "在裝置上開啟 SSH，確認登入帳號與連接埠。建議使用專用的一般帳號。",
+  "wiz.optional": "連接後即可自行使用。需要 Agent 操作時再另外授權。",
   "wiz.resume": "可以先離開精靈，稍後從目前步驟繼續。",
   "vault.pause": "暫停用戶端",
   "vault.resume": "恢復用戶端",

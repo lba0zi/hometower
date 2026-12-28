@@ -2077,3 +2077,17 @@ section.fold {
     width: 100%;
   }
 }
+
+.ssh-identity {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-block: 16px;
+  padding: clamp(14px, 3vw, 24px);
+  border: 1px solid var(--line-strong);
+  border-inline-start: 3px solid var(--brand);
+  background: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in srgb, var(--brand) 4%, transparent) 3px 4px);
+}
+.ssh-identity strong { color: var(--brand); }
+.ssh-identity > *, .ssh-identity code { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ssh-identity .fingerprint { display: grid; gap: 10px; justify-items: start; }

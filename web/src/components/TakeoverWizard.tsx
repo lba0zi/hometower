@@ -7,6 +7,7 @@ import { osFamilyLabel, protocolLabel, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { PlatformPicker, ProfileInstall, type ChangePlatform } from "./SSHSetup";
 import { CopyButton } from "./CopyButton";
+import { SSHIdentity, type IdentityActions } from "./SSHIdentity";
 import { KeyIcon } from "./Icons";
 
 const FALLBACK_STEPS = [
@@ -72,6 +73,7 @@ function displayStep(wizard: Wizard, step: WizardStep): WizardStep {
 }
 
 interface TakeoverWizardProps {
+  identity?: IdentityActions;
   onPlatform?: ChangePlatform;
   wizard: Wizard;
   onClose: () => void;
@@ -89,6 +91,7 @@ interface TakeoverWizardProps {
  *  devices after their host key fingerprint was confirmed. */
 export default function TakeoverWizard({
   wizard,
+  identity,
   onClose,
   onVault,
   busy,
@@ -105,6 +108,9 @@ export default function TakeoverWizard({
   const [viewing, select] = useState(
     () => wizard.currentStep || steps.find((step) => step.status === "current")?.key || steps[0]?.key,
   );
+  useEffect(() => {
+    if (wizard.currentStep) select(wizard.currentStep);
+  }, [wizard.currentStep]);
   const selection = Math.max(
     0,
     steps.findIndex((step) => step.key === viewing),
@@ -125,7 +131,8 @@ export default function TakeoverWizard({
   };
   const openWrt = wizard.sshProfile === "openwrt";
   const [acknowledged, acknowledge] = useState(false);
-  const passwordAvailable = wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
+  const mismatch = steps.some(s => s.key === "fingerprint_verified" && s.status === "blocked");
+  const passwordAvailable = !mismatch && wizard.protocol === "ssh" && (wizard.hostKeyFingerprint ?? "") !== "";
   const profileAvailable = passwordAvailable && !openWrt && wizard.resumeAvailable && onInstallKey !== undefined;
   const [mode, setMode] = useState<"manual" | "password" | "profile">("manual");
   const [password, setPassword] = useState<string>("");
@@ -150,6 +157,7 @@ export default function TakeoverWizard({
   }, [passwordAvailable, profileAvailable, mode]);
 
   const localizedHint = openWrt ? t("router.setup") :
+    wizard.protocol === "ssh" && wizard.osFamily === "linux" ? t("wiz.linux") :
     wizard.osFamily === "macos"
       ? t("wiz.setupHint.macos")
       : wizard.osFamily === "windows"
@@ -167,7 +175,7 @@ export default function TakeoverWizard({
         : undefined;
 
   const submitPassword = async () => {
-    if (onInstallKey === undefined || (!usingSaved && !password) || (openWrt && !acknowledged) || wizard.paused) {
+    if (busy || installing || !passwordAvailable || onInstallKey === undefined || (!usingSaved && !password) || (openWrt && !acknowledged) || wizard.paused) {
       return;
     }
     const save = isRoot && !wizard.rootPasswordState && remember;
@@ -252,8 +260,8 @@ export default function TakeoverWizard({
         <span>
           {current && Object.hasOwn(info, current.key) ? info[current.key as keyof typeof info] : current?.key}
         </span>
-        {current?.key === "connection_verified" && onVerify && wizard.hostKeyFingerprint && (
-          <button type="button" className="btn btn-sm" disabled={busy || installing} onClick={() => void onVerify()}>
+        {current?.key === "connection_verified" && onVerify && wizard.hostKeyFingerprint && !mismatch && (
+          <button type="button" className="btn btn-sm" disabled={busy || installing || wizard.paused} onClick={() => void onVerify()}>
             {wizard.connectionVerified ? t("detail.retest") : t("ld.verify")}
           </button>
         )}
@@ -264,11 +272,11 @@ export default function TakeoverWizard({
           </span>
         )}
         {current?.key === "authorization" && (
-          <button className="btn btn-sm" onClick={onVault}>
+          <button className="btn btn-sm" disabled={busy || wizard.paused || !wizard.connectionVerified || mismatch} onClick={onVault}>
             {t("vault.title")} →
           </button>
         )}
-        {current?.detail && (
+        {current?.detail && wizard.protocol !== "ssh" && (
           <details className="step-info">
             <summary>{t("wiz.details")}</summary>
             <p>{current.detail}</p>
@@ -276,6 +284,12 @@ export default function TakeoverWizard({
         )}
       </section>
 
+      {identity && wizard.protocol === "ssh" && !wizard.hostKeyFingerprint && (
+        <SSHIdentity guide={wizard} actions={identity} busy={busy} />
+      )}
+      {mismatch && <p className="notice stop" role="alert">{t("mismatch.body")}</p>}
+      {wizard.paused && <p className="notice warn">{t("detail.pausedHint")}</p>}
+      {wizard.connectionVerified && wizard.authorizationState !== "authorized" && <p className="hint">{t("wiz.optional")}</p>}
       {wizard.resumeAvailable === true && <p className="hint">{t("wiz.resume")}</p>}
 
       {wizard.failure !== undefined && (
@@ -329,7 +343,7 @@ export default function TakeoverWizard({
           )}
         </div>
 
-        <div className="wizard-block">
+        {wizard.hostKeyFingerprint && <div className="wizard-block">
           <p className="block-title">
             <KeyIcon width={13} height={13} /> {t("wiz.hostKey")}
           </p>
@@ -339,7 +353,7 @@ export default function TakeoverWizard({
             </span>
             <span className="hint mono">{wizard.keyComment}</span>
           </div>
-        </div>
+        </div>}
 
         {passwordAvailable && (
           <div className="wizard-block">
@@ -378,7 +392,7 @@ export default function TakeoverWizard({
           <ProfileInstall guide={wizard} busy={busy} install={onInstallKey} />
         )}
 
-        {mode === "manual" && wizard.authorizedKeyLine && (
+        {!mismatch && (wizard.protocol !== "ssh" || wizard.hostKeyFingerprint) && mode === "manual" && wizard.authorizedKeyLine && (
           <>
             <div className="wizard-block fold back">
               <p className="block-title">{t("wiz.authorized")}</p>
@@ -398,6 +412,11 @@ export default function TakeoverWizard({
               )}
             </div>
           </>
+        )}
+
+        {mode === "manual" && passwordAvailable && wizard.resumeAvailable && wizard.authorizedKeyLine && onVerify && current?.key !== "connection_verified" && (
+          <button type="button" className="btn btn-primary" disabled={busy || installing || wizard.paused}
+            onClick={() => { setBack(false); select("connection_verified"); void onVerify(); }}>{t("ld.verify")}</button>
         )}
 
         {mode === "password" && passwordAvailable && (
@@ -435,7 +454,7 @@ export default function TakeoverWizard({
                   spellCheck={false}
                   value={password}
                   placeholder={t(isRoot ? "wiz.password.input" : "wiz.password.placeholder")}
-                  disabled={installing || !passwordAvailable || onInstallKey === undefined}
+                  disabled={busy || wizard.paused || installing || !passwordAvailable || onInstallKey === undefined}
                   onChange={(event) => setPassword(event.target.value)}
                 />
                 <span className="hint">{t("wiz.password.clearHint")}</span>
@@ -480,7 +499,7 @@ export default function TakeoverWizard({
         <div className="wizard-block">
           <p className="block-title">{t("wiz.steps")}</p>
           <ul className="check-list">
-            {(openWrt ? [t("wiz.probeHint"), t("router.manual"), t("router.check")] : wizard.verifySteps ?? []).map((step) => (
+            {(openWrt ? [t("wiz.probeHint"), t("router.manual"), t("router.check")] : wizard.protocol === "ssh" ? [t("wiz.probeHint"), t("wiz.install"), t("ld.verify"), t("wiz.optional")] : wizard.verifySteps ?? []).map((step) => (
               <li className="check-item" key={step}>
                 <span className="fact-mark">→</span>
                 <span>{step}</span>
@@ -489,7 +508,7 @@ export default function TakeoverWizard({
           </ul>
         </div>
 
-        <div className="wizard-block">
+        {(wizard.removalCommand || wizard.keyComment) && <div className="wizard-block">
           <p className="block-title">{t("wiz.removal")}</p>
           {openWrt ? <p>{t("router.remove")}</p> : wizard.removalCommand && (
             <div className="copy-row">
@@ -500,7 +519,7 @@ export default function TakeoverWizard({
           {wizard.keyComment && <p className="hint">
             {t("wiz.marker")}: {openWrt ? wizard.keyComment : wizard.removalMarkerHint}
           </p>}
-        </div>
+        </div>}
       </div>
     </article>
   );

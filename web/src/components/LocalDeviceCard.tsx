@@ -43,7 +43,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
   const [port, setPort] = useState<string>(String(device.port));
 
   const active = device.adoption !== "revoked" && device.adoption !== "unsupported";
-  const probeHere = probe !== null && probe.device.id === device.id;
+  const probeHere = probe !== null && probe.device.id === device.id && probe.device.address === device.address && probe.device.port === device.port;
   const observedDiffers =
     (device.observedFingerprint ?? "") !== "" && device.observedFingerprint !== device.hostKeyFingerprint;
 
@@ -222,7 +222,7 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         >
           {t("detail.open")}
         </button>
-        {device.publicKey !== undefined && device.publicKey !== "" && (
+        {((device.protocol === "ssh" && device.adoption === "pending_verify") || !!device.publicKey) && (
           <button
             type="button"
             className="btn btn-sm"

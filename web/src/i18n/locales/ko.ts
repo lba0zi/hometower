@@ -751,6 +751,8 @@ export const ko: Record<MessageKey, string> = {
   "wiz.status.pending": "대기",
   "wiz.status.blocked": "차단됨",
   "wiz.failure": "다음 조치",
+  "wiz.linux": "SSH를 켜고 로그인 계정과 포트를 확인하세요. 전용 일반 계정을 권장합니다.",
+  "wiz.optional": "연결 후 직접 사용할 수 있습니다. 필요한 경우에만 Agent 권한을 별도로 부여하세요.",
   "wiz.resume": "마법사를 나갔다가 나중에 현재 단계에서 계속할 수 있습니다.",
   "vault.pause": "클라이언트 일시 중지",
   "vault.resume": "클라이언트 재개",

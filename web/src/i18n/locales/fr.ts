@@ -751,6 +751,8 @@ export const fr: Record<MessageKey, string> = {
   "wiz.status.pending": "en attente",
   "wiz.status.blocked": "bloqué",
   "wiz.failure": "Que faire ensuite",
+  "wiz.linux": "Activez SSH et vérifiez le compte et le port. Préférez un compte dédié sans privilèges.",
+  "wiz.optional": "Vous pouvez utiliser l’appareil directement. Autorisez les agents séparément si nécessaire.",
   "wiz.resume": "Vous pouvez quitter cet assistant et reprendre plus tard à l'étape actuelle.",
   "vault.pause": "Mettre le client en pause",
   "vault.resume": "Reprendre le client",

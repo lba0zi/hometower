@@ -751,6 +751,8 @@ export const zhCN: Record<MessageKey, string> = {
   "wiz.status.pending": "待完成",
   "wiz.status.blocked": "已阻止",
   "wiz.failure": "后续处理",
+  "wiz.linux": "在设备上开启 SSH，核对登录账号和端口。建议使用专用的普通账号。",
+  "wiz.optional": "接入后即可自己使用。需要 Agent 操作时，再单独授权。",
   "wiz.resume": "可以先离开向导，稍后从当前步骤继续。",
   "vault.pause": "暂停连接",
   "vault.resume": "恢复连接",

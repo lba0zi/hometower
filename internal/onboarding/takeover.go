@@ -147,6 +147,11 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 		algorithm, fingerprint = presented.Algorithm, presented.Fingerprint
 	}
 	if probeErr != nil {
+		// A failed retry invalidates a pending observation, never a trusted pin.
+		if !device.Bound() && deviceProtocol(device) == domain.ProtocolSSH {
+			device.ObservedAlgorithm, device.ObservedFingerprint = "", ""
+			device.ObservedAt = time.Time{}
+		}
 		device.Reachability = domain.ReachabilityOffline
 		failure := classifyConnectFailure("reachability", device, probeErr, false)
 		device.LastFailure = failure

@@ -910,3 +910,23 @@ func TestRouterOwnerAPIAndReopen(t *testing.T) {
 		t.Fatal("unexpected audit content")
 	}
 }
+
+func TestUnboundSSHRetryInvalidatesOldObservation(t *testing.T) {
+	target, _ := newIsolatedSSH(t)
+	c := startLocalConsole(t, t.TempDir(), keyring.NewMemory(), discovery.NewStatic())
+	defer c.stop()
+	device := deviceOf(t, c.mustPost("/api/local/devices", map[string]any{"alias": "sample", "address": target.host, "port": target.port, "username": "hometower"}, http.StatusCreated))
+	path := "/api/local/devices/" + stringOf(t, device, "id")
+	observed := c.mustPost(path+"/probe", map[string]any{}, http.StatusOK)["probe"].(map[string]any)
+	target.server.Close()
+	if status, _ := c.do(http.MethodPost, path+"/probe", map[string]any{}); status == http.StatusOK {
+		t.Fatal("unexpected live probe")
+	}
+	if status, _ := c.do(http.MethodPost, path+"/confirm", map[string]any{"algorithm": observed["algorithm"], "fingerprint": observed["fingerprint"]}); status == http.StatusOK {
+		t.Fatal("stale fingerprint accepted")
+	}
+	d := firstDevice(t, c.mustGet("/api/local/devices", http.StatusOK))
+	if d["adoption"] != "pending_verify" || d["observedFingerprint"] != nil || d["hostKeyFingerprint"] != nil {
+		t.Fatal("stale or bound fingerprint")
+	}
+}

@@ -751,6 +751,8 @@ export const ptBR: Record<MessageKey, string> = {
   "wiz.status.pending": "pendente",
   "wiz.status.blocked": "bloqueado",
   "wiz.failure": "O que fazer agora",
+  "wiz.linux": "Ative o SSH e confira a conta e a porta. Prefira uma conta comum dedicada.",
+  "wiz.optional": "Use o dispositivo diretamente. Autorize cada agente separadamente se necessário.",
   "wiz.resume": "Você pode sair deste assistente e continuar depois do passo atual.",
   "vault.pause": "Pausar cliente",
   "vault.resume": "Retomar cliente",

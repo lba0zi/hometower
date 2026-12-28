@@ -137,13 +137,14 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [proposals, setProposals] = useState<OnboardingProposal[]>([]);
   const [files, setFiles] = useState<RegisteredFile[]>([]);
   const [wizard, updateWizard] = useState<Wizard | null>(null);
+  const wizardRequest = useRef(0);
   const wizardIdRef = useRef("");
   const setWizard = useCallback((guide: Wizard | null) => {
+    if (!guide) wizardRequest.current++;
     wizardIdRef.current = guide?.deviceId ?? "";
     updateWizard(guide);
   }, []);
   const [detail, setDetail] = useState<DeviceDetailData | null>(null);
-  const wizardRequest = useRef(0);
   const detailIdRef = useRef<string>("");
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [mismatch, setMismatch] = useState<HostKeyDiff | null>(null);
@@ -372,6 +373,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         } else {
           setActionError(tab === "vault" ? translate(lang, "vault.panel.error") : cause instanceof Error ? cause.message : "the request failed");
         }
+        if (wizardIdRef.current) await refresh();
         throw cause;
       } finally {
         setBusy(false);
@@ -386,6 +388,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       probe: async (id) => {
         setWorking(id);
         await act(async () => {
+          setProbe(null);
           setProbe(await probeLocalDevice(id));
         });
       },
@@ -407,6 +410,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       verify: async (id) => {
         setWorking(id);
         await act(async () => {
+          setVerifyNote(null);
           const result = await verifyLocalDevice(id);
           setVerifyNote({ deviceId: id, online: result.online, message: result.message });
         });
@@ -550,13 +554,20 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   };
   // Return directly to the newly registered device, even when another
   // device was pinned. The operator still starts the fingerprint probe.
-  const showRegistered = (device: OnboardDevice) => {
+  const showRegistered = async (device: OnboardDevice) => {
     const { id } = device;
     setDevices((current) => current.some((d) => d.id === id) ? current : [...current, device]);
     setProbe(null);
     navigate("devices");
     view.openMap(id);
+    if (device.protocol === "ssh") {
+      const request = ++wizardRequest.current;
+      // Registration already succeeded. A failed guide fetch must not invite a duplicate registration.
+      const guide = await fetchWizard(id).catch(() => null);
+      if (guide?.deviceId === id && request === wizardRequest.current) setWizard(guide);
+    }
   };
+  const wizardDevice = devices.find(d => d.id === wizard?.deviceId);
   const awaitingDecision = approvals.filter(needsDecision).length;
   const notices = useMemo(() => visibleNotices([...connections, ...bulletin.changes], devices, leads), [connections, bulletin, devices, leads]);
   const unread = notices.filter(n => !read.has(n.key)).length;
@@ -871,7 +882,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                             group.trim(),
                             openWrt ? "openwrt" : undefined,
                           );
-                          showRegistered(device);
+                          await showRegistered(device);
                         });
                         setAlias("");
                         setGroup("");
@@ -921,7 +932,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 onAdopt={(id, user, alias, profile, sshPort) =>
                   act(async () => {
                     const device = await adoptLead(id, user, alias, profile, sshPort);
-                    showRegistered(device);
+                    await showRegistered(device);
                   })
                 }
                 onCorrect={(id, correction) =>
@@ -980,9 +991,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   <TakeoverWizard
                     key={JSON.stringify([wizard.osFamily, wizard.deviceId, wizard.hostKeyFingerprint, wizard.address, wizard.port, wizard.username])}
                     wizard={wizard}
+                    identity={wizardDevice ? { device: wizardDevice, updateAddress: deviceActions.updateAddress, probe: deviceActions.probe, confirm: deviceActions.confirm } : undefined}
                     onForgetPassword={forgetPassword}
                     feedback={verifyNote?.deviceId === wizard.deviceId ? verifyNote : undefined}
-                    busy={busy}
+                    busy={busy || stop || stopping || keyringBlocked || auditBroken || !!syncError}
                     onVerify={
                       devices.some(
                         (device) =>

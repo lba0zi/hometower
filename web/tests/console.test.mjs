@@ -2013,3 +2013,44 @@ test("a protocol or vendor alone does not identify a device and a real name wins
   assert.equal(leadLabel({ ...lead, alias: "Studio", hostname: "studio.example" }), "Studio");
   assert.equal(isIdentifiedLead({ ...lead, alias: "Studio" }), true);
 });
+
+test("SSH guide requires an explicit matching observation before confirmation", async t => {
+  const { default: Guide } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example", pretendToBeVisual: true });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const device = { id: "sample", address: "sample.example", port: 22, username: "operator", protocol: "ssh",
+    osFamily: "linux", adoption: "pending_verify", reachability: "unknown" };
+  const observed = { observedAt: new Date().toISOString(), observedAlgorithm: "example", observedFingerprint: "sample-pin", reachability: "online" };
+  const confirm = t.mock.fn(), probe = t.mock.fn();
+  const render = (next, step = "ssh_reachable") => act(() => root.render(createElement(Guide, {
+    wizard: { ...device, deviceId: device.id, currentStep: step, resumeAvailable: true },
+    identity: { device: { ...device, ...next }, confirm, probe }, onVault: assert.fail,
+  })));
+  const action = k => [...main.querySelectorAll(".ssh-identity button")].find(b => b.textContent === translate("en", k));
+  await render({});
+  assert.equal(probe.mock.callCount(), 0);
+  assert.equal(action("ld.confirm"), undefined);
+  await act(async () => action("ld.probe").click());
+  assert.equal(probe.mock.callCount(), 1);
+  await render(observed, "fingerprint_verified");
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(main.querySelectorAll(".step")[1].getAttribute("aria-pressed"), "true");
+  await act(async () => action("ld.confirm").click());
+  assert.deepEqual(confirm.mock.calls[0].arguments, ["sample", "example", "sample-pin"]);
+  await render({ ...observed, paused: true });
+  assert.ok(action("ld.confirm").disabled);
+  for (const changes of [{ id: "other" }, { address: "other.example" }, { reachability: "offline" }, { hostKeyFingerprint: "prior" }]) {
+    await render({ ...observed, ...changes });
+    assert.equal(action("ld.confirm"), undefined);
+  }
+  await render({}, "authorization");
+  assert.ok(main.querySelector(".fold button").disabled);
+});
