@@ -933,6 +933,7 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
+	sshStatus               domain.Reachability
 	content, policy         string
 	owner, fresh, scheduled bool
 	revision                string
@@ -1420,7 +1421,7 @@ func (m *Manager) visibleDevicesLocked(client domain.Client) ([]map[string]any, 
 			"label":        safeAgentAlias(device.Alias, device.Code),
 			"platform":     safePlatform(device.Platform),
 			"adoption":     device.Adoption,
-			"reachability": device.Reachability,
+			"reachability": m.agentReachabilityLocked(device),
 			"paused":       device.Paused,
 			"actions":      actionsOrEmpty(grant.Actions),
 		})
@@ -1443,7 +1444,7 @@ func (m *Manager) profileLocked(device domain.OnboardDevice, grant domain.AgentG
 		"label":               safeAgentAlias(device.Alias, device.Code),
 		"platform":            safePlatform(device.Platform),
 		"adoption":            device.Adoption,
-		"reachability":        device.Reachability,
+		"reachability":        m.agentReachabilityLocked(device),
 		"paused":              device.Paused,
 		"actions":             actionsOrEmpty(grant.Actions),
 		"allowedMountCount":   len(devicePolicy.AllowedMounts),
@@ -1785,6 +1786,7 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 	}
 	hooks := executor.Hooks{OnConn: func(conn io.Closer) { m.attach(next.running, conn) }}
 	if next.lane != nil {
+		target.SSHStatus = &next.sshStatus
 		next.signerID = sshclient.Fingerprint(target.Signer.PublicKey())
 		m.mu.Lock()
 		if !m.currentLocked(next, res.Approval != nil) {

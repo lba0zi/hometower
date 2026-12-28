@@ -6,7 +6,7 @@ import { connectionState, needsSetup } from "./DeviceStatus";
 
 type Unit = Device | OnboardDevice;
 const filters = [
-  ["all", "disc.filter.all"], ["online", "dev.online"], ["offline", "dev.offline"],
+  ["all", "disc.filter.all"], ["online", "dev.online"], ["offline", "dev.offline"], ["unknown", "dev.unknownReach"],
   ["pending", "dev.notManaged"], ["issues", "topo.issues"],
   ["paused", "detail.paused"], ["credential", "fleet.credentials"], ["cleanup", "stat.policy.cleanups"],
   ["ungrouped", "fleet.none"],

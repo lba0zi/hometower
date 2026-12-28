@@ -282,6 +282,11 @@ func (s *Server) localDevices(w http.ResponseWriter, _ *http.Request) {
 			s.writeLocalError(w, err, nil)
 			return
 		}
+		for i, d := range devices {
+			if card, ok := cards[d.ID]; ok {
+				devices[i].Reachability = card.Reachability
+			}
+		}
 		payload["inspections"] = cards
 	}
 	writeJSON(w, http.StatusOK, payload)
@@ -298,6 +303,9 @@ func (s *Server) localDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		if err != nil && !errors.Is(err, control.ErrDeviceNotFound) {
 			s.writeLocalError(w, err, nil)
 			return
+		}
+		if view != nil {
+			detail.Device.Reachability = view.Reachability
 		}
 		writeJSON(w, http.StatusOK, struct {
 			onboarding.DeviceDetail

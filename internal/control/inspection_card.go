@@ -11,11 +11,12 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
-	SystemSeconds int          `json:"systemSeconds,omitempty"`
-	DiskSeconds   int          `json:"diskSeconds,omitempty"`
-	HistoryFailed bool         `json:"historyFailed,omitempty"`
-	Trend         [][2]float64 `json:"trend,omitempty"`
-	Mode          string       `json:"mode"`
+	Reachability  domain.Reachability `json:"reachability"`
+	SystemSeconds int                 `json:"systemSeconds,omitempty"`
+	DiskSeconds   int                 `json:"diskSeconds,omitempty"`
+	HistoryFailed bool                `json:"historyFailed,omitempty"`
+	Trend         [][2]float64        `json:"trend,omitempty"`
+	Mode          string              `json:"mode"`
 	// Only the local owner receives the version for an actionable scope.
 	Version      string            `json:"version,omitempty"`
 	NextAt       time.Time         `json:"nextAt,omitzero"`
@@ -100,7 +101,7 @@ func cardValue[T bool | int64 | float64](v *T) *T {
 }
 
 func projectInspectionCard(v *InspectionView) InspectionCard {
-	out := InspectionCard{Mode: v.Settings.Mode, NextAt: v.NextAt, Running: v.Running, Stopped: v.Stopped, LowBattery: v.LowBattery, LastError: v.LastError}
+	out := InspectionCard{Reachability: v.Reachability, Mode: v.Settings.Mode, NextAt: v.NextAt, Running: v.Running, Stopped: v.Stopped, LowBattery: v.LowBattery, LastError: v.LastError}
 	if v.Stopped {
 		return out
 	}

@@ -326,7 +326,7 @@ export default function Topology<D extends Unit>(props: Props<D>) {
     const kind = "alias" in d ? d.sshProfile === "openwrt" ? "router" :
       d.osFamily === "linux" ? "computer" : d.osFamily : d.platform;
     const issue = issueLabel(t, d);
-    const tone: Tone = paused ? "paused" : issue ? "offline" : d.adoption !== "managed" ? "idle" :
+    const tone: Tone = paused ? "paused" : issue ? "offline" : d.adoption !== "managed" || status.state === "unknown" ? "idle" :
       stale ? "offline" : "managed";
     return {
       id: d.id, busy,

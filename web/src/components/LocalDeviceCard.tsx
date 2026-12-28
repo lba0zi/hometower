@@ -133,6 +133,9 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
         </div>
       )}
 
+      {device.reachability === "unknown" && device.adoption === "managed" && device.protocol === "ssh" && !stopped && !device.paused && (
+        <p className="hint">{t("link.uncertain")}</p>
+      )}
       {device.reachability === "offline" && (
         <div className="notice warn">
           <span className="notice-dot" />

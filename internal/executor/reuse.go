@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lba0zi/hometower/internal/domain"
@@ -89,6 +91,9 @@ func (p *InspectionPool) Close() {
 }
 
 func (e *Executor) runSSH(ctx context.Context, target Target, command string, hooks Hooks) ([]byte, error) {
+	if target.SSHStatus != nil {
+		*target.SSHStatus = domain.ReachabilityUnknown
+	}
 	expected := target.Expected
 	cfg := sshclient.Config{Address: target.Address, Port: target.Port, Username: target.Username, Expected: &expected, Timeout: e.timeout}
 	var pub []byte
@@ -113,9 +118,15 @@ func (e *Executor) runSSH(ctx context.Context, target Target, command string, ho
 			dialCfg.Signer = target.Signer
 			conn, err := e.dial(ctx, dialCfg)
 			if err != nil {
+				if target.SSHStatus != nil {
+					*target.SSHStatus = dialStatus(err)
+				}
 				return nil, err
 			}
 			c = &transport{conn: conn, cfg: cfg, profile: target.SSHProfile, pub: pub, opened: time.Now()}
+		}
+		if !reused && target.SSHStatus != nil {
+			*target.SSHStatus = domain.ReachabilityOnline
 		}
 		if hooks.OnConn != nil {
 			hooks.OnConn(c.conn)
@@ -126,11 +137,17 @@ func (e *Executor) runSSH(ctx context.Context, target Target, command string, ho
 		}
 		out, err := c.conn.RunLimited(ctx, command, nil, e.maxOutput)
 		if err == nil && ctx.Err() == nil {
+			if target.SSHStatus != nil {
+				*target.SSHStatus = domain.ReachabilityOnline
+			}
 			pool.put(c)
 			return out, nil
 		}
 		_ = c.conn.Close()
 		if ctx.Err() != nil {
+			if target.SSHStatus != nil {
+				*target.SSHStatus = domain.ReachabilityUnknown
+			}
 			return nil, ErrInterrupted
 		}
 		// A server may close its idle transport. Retry only a failed
@@ -140,4 +157,16 @@ func (e *Executor) runSSH(ctx context.Context, target Target, command string, ho
 		}
 		c = nil
 	}
+}
+
+// A refusal, host-key mismatch or failed authentication is not proof of
+// network loss. DNS failures and local cancellations are inconclusive too.
+func dialStatus(err error) domain.Reachability {
+	var op *net.OpError
+	var dns *net.DNSError
+	if errors.As(err, &op) && op.Op == "dial" && !errors.As(err, &dns) && !errors.Is(err, context.Canceled) &&
+		(op.Timeout() || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH)) {
+		return domain.ReachabilityOffline
+	}
+	return domain.ReachabilityUnknown
 }

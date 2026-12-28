@@ -159,6 +159,9 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 			}
 			return
 		}
+		if m.serviceCurrent(p) {
+			p.recordContact(m.clock())
+		}
 		if q.Action == "processes" && out.Outcome == "listed" {
 			p.lane.processes = make(map[string]executor.Process)
 			p.lane.processExpiry = m.clock().Add(5 * time.Minute)
@@ -185,7 +188,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	if e != nil {
 		return out, nil
 	}
-	target := executor.Target{Address: d.Address, Port: d.Port, Username: d.Username, Expected: sshclient.HostKey{Algorithm: d.HostKeyAlgorithm, Fingerprint: d.HostKeyFingerprint}, Signer: signer, SSHProfile: d.SSHProfile, OSFamily: d.OSFamily, Protocol: domain.ProtocolSSH}
+	target := executor.Target{SSHStatus: &p.sshStatus, Address: d.Address, Port: d.Port, Username: d.Username, Expected: sshclient.HostKey{Algorithm: d.HostKeyAlgorithm, Fingerprint: d.HostKeyFingerprint}, Signer: signer, SSHProfile: d.SSHProfile, OSFamily: d.OSFamily, Protocol: domain.ProtocolSSH}
 	m.mu.Lock()
 	current := m.serviceCurrent(p)
 	m.mu.Unlock()

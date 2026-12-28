@@ -379,3 +379,19 @@ For eligible processes of the SSH user, Python 3 at /usr/bin/python3 and Linux
 pidfd support are required. Review the target and confirm once within 60 seconds.
 SIGTERM can lose unsaved work. An exit is reported only after verification.
 Refresh after an uncertain result. There is no automatic retry or forced kill.
+
+### Reading SSH connection status
+
+A managed binding remains in place when a device sleeps. The console and MCP
+use recent SSH inspection and service-panel results. Network timeouts during
+dial or an unreachable host or network indicate offline from this console.
+A refused connection or inconclusive handshake does not prove the device is
+offline. A failed command after successful authentication can still show online.
+Cached answers never extend freshness. A fresh successful connection restores
+online status without a separate scan.
+
+Live status is kept in memory for twice the shortest scheduled interval
+(minimum 10 minutes, maximum one hour, with battery throttling taken into
+account). On-demand status lasts 10 minutes. After restart, old enrollment
+records and a schedule in retry backoff cannot establish that a device is
+online. Unconfirmed devices can be checked with an immediate inspection.

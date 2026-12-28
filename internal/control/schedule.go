@@ -23,6 +23,7 @@ type Observation struct {
 }
 
 type InspectionView struct {
+	Reachability  domain.Reachability       `json:"reachability"`
 	HistoryFailed bool                      `json:"historyFailed,omitempty"`
 	Settings      domain.InspectionSettings `json:"settings"`
 	Version       string                    `json:"version"`
@@ -156,7 +157,7 @@ func (m *Manager) Inspection(id string) (*InspectionView, error) {
 // Observation data is borrowed under m.mu. Project or clone it before unlocking.
 func (m *Manager) inspectionViewLocked(d domain.OnboardDevice, s domain.InspectionSchedule) *InspectionView {
 	id := d.ID
-	view := &InspectionView{Settings: s.Settings, Running: m.rounds[id],
+	view := &InspectionView{Reachability: m.reachabilityLocked(d, s), Settings: s.Settings, Running: m.rounds[id],
 		Stopped: d.Paused || m.stop, OnBattery: s.OnBattery, LowBattery: s.LowBattery, BackingOff: s.Backoff > 0, Observations: []Observation{}}
 	if view.Stopped {
 		return view

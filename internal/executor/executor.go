@@ -190,6 +190,9 @@ func targetOSFamily(target Target) domain.OSFamily {
 
 // Target describes one managed device connection.
 type Target struct {
+	// SSHStatus optionally captures transport evidence for a single call.
+	// No dial (including a cache hit) leaves the caller's zero value intact.
+	SSHStatus  *domain.Reachability
 	SSHProfile string
 	Address    string
 	Port       int

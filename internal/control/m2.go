@@ -470,7 +470,7 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 			"label":        safeAgentAlias(device.Alias, device.Code),
 			"platform":     safePlatform(device.Platform),
 			"adoption":     device.Adoption,
-			"reachability": device.Reachability,
+			"reachability": m.agentReachabilityLocked(device),
 			"paused":       device.Paused,
 			"actions":      actionsOrEmpty(grant.Actions),
 			"operations":   operations,
