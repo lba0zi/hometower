@@ -29,6 +29,10 @@ done
 
 func inspectionFixture(t *testing.T) (*Manager, *store.Store, *testssh.Server, domain.OnboardDevice) {
 	t.Helper()
+	return inspectionTarget(t, false)
+}
+func inspectionTarget(t *testing.T, router bool) (*Manager, *store.Store, *testssh.Server, domain.OnboardDevice) {
+	t.Helper()
 	m, db := newGate(t)
 	d := putDevice(t, db, "fixture", domain.AdoptionManaged)
 	key, err := sshkey.Generate()
@@ -43,7 +47,11 @@ func inspectionFixture(t *testing.T) (*Manager, *store.Store, *testssh.Server, d
 	if err = os.WriteFile(path, []byte(sshkey.AuthorizedKeyLine(key.Public, sshkey.Comment(d.ID))+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	srv, err := testssh.New(testssh.Options{AuthorizedKeysPath: path, Username: d.Username})
+	if router {
+		d.Username = "root"
+		d.SSHProfile = domain.SSHProfileOpenWrt
+	}
+	srv, err := testssh.New(testssh.Options{OpenWrt: router, AuthorizedKeysPath: path, Username: d.Username})
 	if err != nil {
 		t.Fatal(err)
 	}

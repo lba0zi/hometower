@@ -349,3 +349,15 @@ entries of the local mode.
 4. A conflict requires a fresh preview. Check the service independently after verified read-back. Preview restore creates a new request which needs another confirmation. After a disconnect, stop or unknown result inspect the actual file before any further action. Never retry blindly.
 
 Keep the controller data directory private. The `blobs` subdirectory contains plaintext originals and proposals outside the SQLite backup. Protect it when moving the installation and remove it when retiring the data.
+
+### Manage system services locally
+
+Open Device settings → System services on a managed Linux SSH device.
+Load the list on demand. Linux lists loaded systemd service units, including
+inactive ones. OpenWrt lists executable init scripts and checks individual
+procd states on demand. Only names accepted by the service policy appear.
+Use Agent access → allowed items to review the device service whitelist.
+Changing that shared list may affect existing read grants. No agent receives
+service control. Check status, choose an available action, review the exact
+device and service, then confirm once. Use an isolated test service first.
+The SSH account must already have permission. Protected services are read-only.

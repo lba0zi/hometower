@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/lba0zi/hometower/internal/control"
 	"github.com/lba0zi/hometower/internal/domain"
 )
 
@@ -40,4 +41,18 @@ func (s *Server) localRefreshInspection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
+	var q control.ServiceRequest
+	if decodeBody(w, r, &q) != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "invalid service request")
+		return
+	}
+	out, err := s.cfg.Control.ManageService(r.Context(), r.PathValue("id"), q)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

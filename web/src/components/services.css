@@ -1,0 +1,18 @@
+.svc { border-left: 3px solid var(--brand); min-width: 0; overflow-wrap: anywhere; }
+.svc-head, .svc-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+.svc-head .block-title { margin:0; }
+.svc-head bdi { font-family:monospace; min-width:0; }
+.svc-row, .svc-list { border-top:1px solid var(--line); padding:12px 0; }
+.svc-row bdi::before { content:"▰ ▰ ▰"; color:var(--brand); margin-right:.8em; }
+.svc-result { padding-top:10px; font-size:.92rem; }
+.svc-result b { color:var(--brand); }
+.svc-actions { justify-content:flex-start; margin-top:10px; }
+.svc-confirm { margin-top:8px; padding:14px; background:var(--well); border-left:3px solid var(--signal); }
+.svc-confirm strong,.svc-confirm button:last-child { color:var(--signal); }
+.svc-list ul { max-height:16rem; overflow:auto; padding:0; }
+.svc-list li { padding:7px 4px; border-bottom:1px solid var(--line); }
+.svc-load { color:var(--brand); padding-bottom:8px; background:linear-gradient(90deg,transparent,var(--brand),transparent) bottom left / 35% 2px no-repeat; }
+@media(prefers-reduced-motion:no-preference) {
+  .svc-load { animation: svc-trace 1.15s ease-in-out infinite alternate; }
+  @keyframes svc-trace { to { background-position:bottom right; } }
+}

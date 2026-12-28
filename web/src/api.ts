@@ -883,3 +883,14 @@ export type ResourceHistory = { end: number; step: number; series: Record<string
 export function fetchResources(id: string, span: string) {
   return request<ResourceHistory>(`/api/local/devices/${encodeURIComponent(id)}/resources?range=${span}`);
 }
+
+export type ServiceAction = "list" | "status" | "start" | "stop" | "restart";
+export interface ServiceResult {
+  rows?: { name: string; state: string }[];
+  state?: string;
+  token?: string;
+  outcome: "listed" | "checked" | "protected" | "preview" | "verified" | "failed" | "unknown" | "changed" | "mismatch";
+}
+export function manageService(id: string, version: string, action: ServiceAction, name: string, confirm = "") {
+  return post<ServiceResult>(`/api/local/devices/${encodeURIComponent(id)}/services`, { version, action, name, confirm });
+}

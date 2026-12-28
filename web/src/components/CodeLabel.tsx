@@ -4,6 +4,8 @@ import type { MessageKey, Translate } from "../i18n";
 // A new wire value must never inherit an unrelated label (e.g. a result called "approved").
 const labels = {
   action: {
+    service_list: "svc.list", service_status: "svc.status", service_preview: "svc.preview",
+    service_start: "svc.start", service_stop: "svc.stop", service_restart: "svc.restart",
     service_health: "code.service_health",
     system_health: "code.system_health",
     inspection_settings: "inspect.title",

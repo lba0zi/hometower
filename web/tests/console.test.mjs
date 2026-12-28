@@ -2132,3 +2132,43 @@ test("Agent formats retain stdio arguments and quote paths without creating a se
   assert.deepEqual(JSON.parse(lines[2].slice(7)),entry.args);
   assert.throws(()=>formatConfig('{"mcpServers":{"hometower":{"args":[]}}}',"Codex"));
 });
+
+test("service control requires fresh status, preview and a separate single confirmation", async t => {
+  const { default: Services } = await vite.ssrLoadModule("/src/components/Services.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/local/devices/fixture/services");
+    const req = JSON.parse(init.body);
+    requests.push(req);
+    if (req.action === "list") return Response.json({ outcome: "listed", rows: [{ name: "other.service", state: "inactive" }] });
+    if (req.action === "status") return Response.json({ outcome: "checked", state: "active" });
+    return Response.json(req.confirm ? { outcome: "verified", state: "active" } : { outcome: "preview", state: "active", token: "once" });
+  });
+  await act(() => root.render(createElement(Services, { device: { id: "fixture", alias: "Lab" }, names: ["demo.service"], version: "v", act: work => work() })));
+  assert.equal(requests.length, 0);
+  const click = selector => act(async () => main.querySelector(selector).click());
+  await click(".svc-head button");
+  assert.match(main.textContent, /other.service/);
+  assert.equal(main.querySelector(".svc-list button"), null);
+  await click(".svc-row button");
+  await click(".svc-actions button:last-child");
+  assert.match(main.querySelector(".svc-confirm").textContent, /Lab.*demo.service/);
+  await click(".svc-confirm button");
+  assert.equal(requests.length, 3);
+  await click(".svc-row button");
+  await click(".svc-actions button:last-child");
+  await click(".svc-confirm button:last-child");
+  assert.deepEqual(requests[5], { version: "v", name: "demo.service", action: "restart", confirm: "once" });
+  assert.equal(main.querySelector(".svc-confirm"), null);
+  assert.match(main.textContent, /verified/);
+});

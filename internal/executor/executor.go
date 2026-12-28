@@ -1,12 +1,11 @@
-// Package executor runs the fixed, read-only inspection commands of the M2
+// Package executor runs the fixed inspection and owner-confirmed service commands of the
 // local mode against a managed SSH device.
 //
 // Three rules hold for everything in this package:
 //
 //   - The command string is always one of the fixed commands defined here.
-//     Nothing is ever concatenated from remote data, and the only variable
-//     part, a service identifier, is validated against a strict character
-//     whitelist before it is used.
+//     Nothing is ever concatenated from remote data, and service identifiers use a strict
+//     character whitelist and service verbs are a closed enumeration.
 //   - A connection is only opened through sshclient.Dial, which refuses to
 //     continue unless the remote presents the confirmed host key, and it is
 //     authenticated with the per device key from the system keyring.
@@ -856,11 +855,20 @@ func (e *Executor) ApplyRegisteredFile(ctx context.Context, target Target, file 
 // raw ubus output can contain arguments and environment variables.
 // Do not source or execute service scripts as root.
 func openWrtServiceCommand(name string) (string, error) {
+	return procdCommand(name, false)
+}
+
+func procdCommand(name string, owner bool) (string, error) {
 	if err := policy.ValidService(name); err != nil {
 		return "", err
 	}
-	return `command -v jsonfilter >/dev/null || exit 1; ` +
-		`data=$(ubus call service list '{"name":"` + name + `"}') || exit 1; ` +
+	prefix, absent := "", ""
+	if owner {
+		prefix = `[ -f /etc/init.d/` + name + ` ] && [ -x /etc/init.d/` + name + ` ] || exit 1; `
+		absent = `if [ "$(printf '%s' "$data" | tr -d '[:space:]')" = '{}' ]; then echo '0 false'; exit 0; fi; `
+	}
+	return prefix + `command -v jsonfilter >/dev/null || exit 1; ` +
+		`data=$(ubus call service list '{"name":"` + name + `"}') || exit 1; ` + absent +
 		`enabled=0; for f in /etc/rc.d/S[0-9][0-9]` + name + `; do [ ! -L "$f" ] || enabled=1; done; ` +
 		`echo "$enabled"; printf '%s\n' "$data" | jsonfilter -e '@["` + name + `"].instances[*].running'`, nil
 }

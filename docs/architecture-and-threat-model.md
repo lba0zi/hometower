@@ -194,7 +194,7 @@ and presents a client credential.
 - **Whitelists come first.** A mount point or a service identifier must be on
   the preset whitelist of the device before an approval is opened and before
   any connection is made.
-- **The executor is fixed.** `internal/executor` runs only platform-specific
+- **Inspection commands are fixed.** The inspection path runs platform-specific
   fixed read-only commands: `env LC_ALL=C df -B1 -P` and one
   `env LC_ALL=C systemctl show` with a fixed property list on Linux, BSD
   `df -k -P` and `launchctl print system/<label>` on macOS, one fixed
@@ -466,3 +466,22 @@ as the trust boundary and do not run untrusted code on the machine.
   and confirming the cleanup as `operator_declared`.
 - Android support has only been verified against isolated loopback ADB mock
   servers; real Android phones, TVs and projectors are pending.
+
+## Local owner service controls
+
+The device settings page may request a bounded inventory of loaded systemd
+services or executable OpenWrt init script names. This owner-only inventory
+does not grant control, add entries to a whitelist, or expose a new MCP tool.
+The controller requires the exact configured name, a managed and unpaused
+Linux SSH binding, the pinned host key, the current policy, and a writable
+audit ledger. One operator preview is valid per device for at most 60 seconds.
+The confirmation binds the action, target, service, revision and prior state.
+It is consumed before execution. An emergency stop invalidates previews.
+
+Only start, stop and restart are available. There is no privilege escalation
+or change to boot settings. Protected names include common SSH and network
+services. The block list cannot cover local aliases, dependencies or custom
+scripts. Allow only trusted services on trusted hosts. A successful read-back
+checks the reported state, not application health or a new process identity.
+An interrupted operation can have taken effect. Check status before deciding
+whether to act again. HomeTower never retries a service change automatically.

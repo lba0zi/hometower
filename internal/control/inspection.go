@@ -14,6 +14,7 @@ import (
 // The token serializes SSH samples for one device. All other fields except
 // pool are protected by Manager.mu. Network and keyring I/O never hold it.
 type inspectionLane struct {
+	preview               servicePreview
 	historyFailed         bool
 	token                 chan struct{}
 	pool                  executor.InspectionPool
