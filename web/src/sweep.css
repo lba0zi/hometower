@@ -233,7 +233,7 @@
 }
 .scope-head[data-state="idle"] .scope-arm {
   opacity: .7;
-  animation: scope-settle .65s ease-out;
+  animation: scope-turn 5s linear infinite;
 }
 @keyframes scope-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes scope-pulse {
@@ -249,7 +249,6 @@
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-5px); }
 }
-@keyframes scope-settle { from { opacity: .05; } }
 .scope-console {
   padding: clamp(20px, 2.15vw, 38px) clamp(22px, 3vw, 62px);
   align-self: center;

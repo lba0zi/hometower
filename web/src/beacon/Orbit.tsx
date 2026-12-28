@@ -44,6 +44,14 @@ export function interpolate(from: Camera, target: Camera, elapsed: number, fixed
   return { camera, pulse, t };
 }
 
+// Idle means automatic discovery is enabled between probes. Only the
+// display clock runs here, independently of the network scheduler.
+export function advanceSweep(previous: number, state: string | undefined, dt: number, fixed: boolean) {
+  const target = state === "scanning" ? 1 : state === "idle" ? 0.6 : 0;
+  if (fixed) return target;
+  return previous < target ? Math.min(target, previous + dt * 3) : Math.max(target, previous - dt * 3);
+}
+
 function controller(canvas: HTMLCanvasElement) {
   const shell = canvas.parentElement!;
   if (typeof Path2D === "undefined" || typeof ResizeObserver === "undefined") return;
@@ -266,8 +274,8 @@ function controller(canvas: HTMLCanvasElement) {
     pose = camera;
     const { x, y, r, weights } = pose;
     const scope = anchor?.closest<HTMLElement>(".scope-head");
-    const scanning = scope?.dataset.state === "scanning" && !options.stopped;
-    sweep = fixed ? Number(scanning) : Math.max(0, Math.min(1, sweep + dt * (scanning ? 4 : -5)));
+    const signal = options.stopped ? undefined : scope?.dataset.state;
+    sweep = advanceSweep(sweep, signal, dt, fixed);
     const offset = Number(anchor?.closest<HTMLElement>(".beacon")?.dataset.angle || 0);
     if (!fixed) {
       angle += dt * (0.217 + pulse * 0.78);
@@ -294,7 +302,7 @@ function controller(canvas: HTMLCanvasElement) {
       count: Number(scope?.dataset.count || 0),
       mobile: innerWidth <= 760,
     });
-    if (!fixed && (visible || t < 1) && (t < 1 || active !== "discovery" || scanning || sweep > 0))
+    if (!fixed && (visible || t < 1) && (t < 1 || active !== "discovery" || sweep > 0 || signal === "idle" || signal === "scanning"))
       frame = requestAnimationFrame(paint);
   }
   // Only visual state feeds the renderer. It cannot trigger a scan or inspection.

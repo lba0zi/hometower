@@ -1964,3 +1964,21 @@ test("orbital navigation carries the visible pose through interruptions and sett
   assert.deepEqual(redirect(780), { camera: map, pulse: 0, t: 1 });
   assert.deepEqual(interpolate(pose, home, 0, true, drift).camera, home);
 });
+
+test("the discovery sweep keeps turning between scans until paused", async () => {
+  const { advanceSweep } = await vite.ssrLoadModule("/src/beacon/Orbit.tsx");
+  let speed = advanceSweep(0, "scanning", 1, false);
+  assert.equal(speed, 1);
+  let radians = 0;
+  for (let i = 0; i < 900; i++) {
+    speed = advanceSweep(speed, "idle", 1 / 60, false);
+    assert.ok(speed > 0 && speed < 1);
+    radians += speed * 2.1 / 60;
+  }
+  assert.ok(radians > 4 * Math.PI);
+  assert.ok(advanceSweep(speed, "scanning", 1 / 60, false) > speed);
+  for (const state of ["paused", "failed", "unknown", undefined]) {
+    assert.equal(advanceSweep(speed, state, 1, false), 0);
+    assert.equal(advanceSweep(speed, state, 0, true), 0);
+  }
+});
