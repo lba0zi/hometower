@@ -232,6 +232,7 @@ export function Beacon<D extends Unit>({
     <section
       ref={root}
       className="beacon"
+      data-angle={spin}
       data-grid={grid}
       data-pure={pure}
       data-stop={options.stopped}
@@ -255,6 +256,7 @@ export function Beacon<D extends Unit>({
       }}
     >
       <header className="b-head">
+        {grid && <span className="orbit-mini" aria-hidden="true" />}
         <div className="b-heading">
           <div className="b-index" aria-hidden="true">
             CH. {String(index + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}

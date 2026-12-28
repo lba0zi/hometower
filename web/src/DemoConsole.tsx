@@ -1,3 +1,4 @@
+import { Orbit, Projection } from "./beacon/Orbit";
 import { isConnected } from "./components/DeviceStatus";
 import { Fleet } from "./components/Fleet";
 import { useDeviceView } from "./components/useDeviceView";
@@ -136,6 +137,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
   const stop = status?.emergencyStop === true;
 
   const navigate = (next: Tab) => {
+    if (next === "devices" && view.mapOpen) view.showBeacon();
     setTab(next);
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
@@ -165,6 +167,7 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
 
   return (
     <div className="shell">
+      <Orbit tab={tab} map={view.mapOpen} grid={view.beaconProps.grid} day={theme === "light"} motion={motion} stopped={stop} />
       <div className="station-nav">
         <TopBar
           mode="demo"
@@ -233,34 +236,36 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
       ) : (
         <>
           {tab === "safety" && (
-            <section className="bento security">
-              <EmergencyCard
-                engaged={stop}
-                busy={stopping || (stop && busy) || status === null}
-                onEngage={() => void engage()}
-                onRelease={() =>
-                  void run(async () => {
-                    const engaged = await setEmergencyStop(false);
-                    setStatus((current) => current && { ...current, emergencyStop: engaged });
-                    setStopError("");
-                  })
-                }
-              />
+            <Projection scene="safety">
+              <section className="bento security">
+                <EmergencyCard
+                  engaged={stop}
+                  busy={stopping || (stop && busy) || status === null}
+                  onEngage={() => void engage()}
+                  onRelease={() =>
+                    void run(async () => {
+                      const engaged = await setEmergencyStop(false);
+                      setStatus((current) => current && { ...current, emergencyStop: engaged });
+                      setStopError("");
+                    })
+                  }
+                />
 
-              <ModeCard
-                mode="demo"
-                networkProbing={status?.networkProbing === true}
-                sshKeysRead={status?.sshKeysRead === true}
-                externalModelCall={status?.externalModelCall === true}
-              />
-              <KeyringCard keyring={status?.keyring} />
-              <AuditCard auditWritable={undefined} />
-              <PolicyCard
-                policyVersion={status?.policyVersion ?? ""}
-                deviceCount={status?.deviceCount ?? devices.length}
-                pendingApprovals={pending.length}
-              />
-            </section>
+                <ModeCard
+                  mode="demo"
+                  networkProbing={status?.networkProbing === true}
+                  sshKeysRead={status?.sshKeysRead === true}
+                  externalModelCall={status?.externalModelCall === true}
+                />
+                <KeyringCard keyring={status?.keyring} />
+                <AuditCard auditWritable={undefined} />
+                <PolicyCard
+                  policyVersion={status?.policyVersion ?? ""}
+                  deviceCount={status?.deviceCount ?? devices.length}
+                  pendingApprovals={pending.length}
+                />
+              </section>
+            </Projection>
           )}
           {tab === "devices" && (
             <div className="stack workspace">
@@ -312,78 +317,82 @@ export default function DemoConsole({ lang, onLang, theme, onTheme, motion, onMo
             </div>
           )}
           {tab === "approvals" && (
-            <section className="section">
-              <div className="section-head">
-                <div>
-                  <h2 className="section-title">{t("appr.title")}</h2>
-                  <p className="section-sub">{t("appr.sub")}</p>
-                </div>
-                <div className="section-tools">
-                  <span className={pending.length > 0 ? "chip warn" : "chip ok"}>
-                    {t("stat.policy.pending")} {pending.length}
-                  </span>
-                </div>
-              </div>
-              <ApprovalCards
-                approvals={approvals}
-                busy={busy}
-                onDecide={(requestId, approve) => void run(() => decideApproval(requestId, approve))}
-              />
-
-              <article className="card">
-                <div className="card-head">
+            <Projection scene="approvals">
+              <section className="section">
+                <div className="section-head">
                   <div>
-                    <p className="eyebrow">{t("appr.create.title")}</p>
-                    <h3 className="card-title">{t("appr.create.title")}</h3>
-                    <p className="card-sub">{t("appr.create.sub")}</p>
+                    <h2 className="section-title">{t("appr.title")}</h2>
+                    <p className="section-sub">{t("appr.sub")}</p>
+                  </div>
+                  <div className="section-tools">
+                    <span className={pending.length > 0 ? "chip warn" : "chip ok"}>
+                      {t("stat.policy.pending")} {pending.length}
+                    </span>
                   </div>
                 </div>
-                <div className="form-grid">
-                  <label className="field">
-                    <span>{t("appr.create.client")}</span>
-                    <select className="select" value={client} onChange={(event) => setClient(event.target.value)}>
-                      <option value="client-a">client-a</option>
-                      <option value="client-b">client-b</option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>{t("appr.create.device")}</span>
-                    <select className="select" value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
-                      {devices.map((device) => (
-                        <option key={device.id} value={device.id}>
-                          {device.code}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>{t("appr.create.service")}</span>
-                    <input className="input" value={service} onChange={(event) => setService(event.target.value)} />
-                  </label>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busy || deviceId === "" || service.trim() === ""}
-                    onClick={() => void run(() => createApproval(client, deviceId, service.trim()))}
-                  >
-                    {t("appr.create.submit")}
-                  </button>
-                </div>
-              </article>
-            </section>
+                <ApprovalCards
+                  approvals={approvals}
+                  busy={busy}
+                  onDecide={(requestId, approve) => void run(() => decideApproval(requestId, approve))}
+                />
+
+                <article className="card">
+                  <div className="card-head">
+                    <div>
+                      <p className="eyebrow">{t("appr.create.title")}</p>
+                      <h3 className="card-title">{t("appr.create.title")}</h3>
+                      <p className="card-sub">{t("appr.create.sub")}</p>
+                    </div>
+                  </div>
+                  <div className="form-grid">
+                    <label className="field">
+                      <span>{t("appr.create.client")}</span>
+                      <select className="select" value={client} onChange={(event) => setClient(event.target.value)}>
+                        <option value="client-a">client-a</option>
+                        <option value="client-b">client-b</option>
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>{t("appr.create.device")}</span>
+                      <select className="select" value={deviceId} onChange={(event) => setDeviceId(event.target.value)}>
+                        {devices.map((device) => (
+                          <option key={device.id} value={device.id}>
+                            {device.code}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>{t("appr.create.service")}</span>
+                      <input className="input" value={service} onChange={(event) => setService(event.target.value)} />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={busy || deviceId === "" || service.trim() === ""}
+                      onClick={() => void run(() => createApproval(client, deviceId, service.trim()))}
+                    >
+                      {t("appr.create.submit")}
+                    </button>
+                  </div>
+                </article>
+              </section>
+            </Projection>
           )}
           {tab === "audit" && (
-            <section className="section">
-              <div className="section-head">
-                <div>
-                  <h2 className="section-title">{t("audit.title")}</h2>
-                  <p className="section-sub">{t("audit.sub")}</p>
+            <Projection scene="audit">
+              <section className="section">
+                <div className="section-head">
+                  <div>
+                    <h2 className="section-title">{t("audit.title")}</h2>
+                    <p className="section-sub">{t("audit.sub")}</p>
+                  </div>
                 </div>
-              </div>
-              <article className="card">
-                <AuditTimeline events={events} />
-              </article>
-            </section>
+                <article className="card">
+                  <AuditTimeline events={events} />
+                </article>
+              </section>
+            </Projection>
           )}
         </>
       )}

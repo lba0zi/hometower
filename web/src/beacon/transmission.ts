@@ -62,6 +62,7 @@ export function connectTransmission(root: HTMLElement) {
     if (dial.textContent !== label) dial.textContent = label;
   }
   function draw(phase: number, signal: number, shine: number, still = false) {
+    if (root.closest("[data-orbit]")) return;
     meridians.forEach((path, i) => path.setAttribute("d", meridian(i, -1.48 + phase)));
     dot.setAttribute("transform", satellite(signal));
     trails.forEach((path, i) => path.setAttribute("d", still ? masters[i]! : tail(signal, i === 1)));

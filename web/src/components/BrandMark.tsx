@@ -10,7 +10,7 @@ const iconPath = "M0 0H30V30H70V21H39V0H132V21H101V82H70V51H30V82H0Z";
 const O =
   "M16 0H52Q68 0 68 16V44Q68 60 52 60H16Q0 60 0 44V16Q0 0 16 0ZM21 15Q18 15 18 19V41Q18 45 21 45H47Q50 45 50 41V19Q50 15 47 15Z";
 const E = "M0 0H60V14H18V23H56V36H18V46H60V60H0Z";
-const type = [
+export const wordmarkPaths = [
   [0, "M0 0H18V22H46V0H64V60H46V37H18V60H0Z"],
   [70, O],
   [144, "M0 0H25L40 32 55 0H80V60H63V21L46 60H34L17 21V60H0Z"],
@@ -236,7 +236,7 @@ function Alloy({
   const letters = "#" + id + "letters";
   const outlines = (
     <g fillRule="evenodd">
-      {type.map(([x, d]) => (
+      {wordmarkPaths.map(([x, d]) => (
         <path key={x} d={d} transform={"translate(" + x + " 0)"} />
       ))}
     </g>

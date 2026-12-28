@@ -1946,3 +1946,16 @@ test("inspection mode edits are explicit, bounded and isolated from grants and m
   await render({ ...view, version: "three", stopped: true });
   assert.ok(button("Check now").disabled && button("Real time").disabled);
 });
+
+test("orbital navigation carries the visible pose through interruptions and settles in reduced motion", async () => {
+  const { interpolate } = await vite.ssrLoadModule("/src/beacon/Orbit.tsx");
+  const home = { x: 600, y: 380, r: 165, weights: [1, 0, 0] };
+  const radar = { x: 300, y: 300, r: 110, weights: [0, 0, 1] };
+  const map = { x: 600, y: 480, r: 95, weights: [0, 1, 0] };
+  const halfway = interpolate(home, radar, 505, false).camera;
+  assert.equal(halfway.x, 450);
+  assert.deepEqual(halfway.weights, [0.5, 0, 0.5]);
+  assert.deepEqual(interpolate(halfway, map, 0, false).camera, halfway);
+  assert.deepEqual(interpolate(halfway, map, 1050, false).camera, map);
+  assert.deepEqual(interpolate(halfway, home, 0, true).camera, home);
+});

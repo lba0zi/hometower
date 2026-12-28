@@ -1,3 +1,4 @@
+import { Orbit, Projection } from "./beacon/Orbit";
 import { managementError } from "./components/MCPSetup";
 import { isConnected } from "./components/DeviceStatus";
 import { RouterGuide, routerHint } from "./components/RouterGuide";
@@ -523,6 +524,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       closeDetail();
       setWizard(null);
     }
+    if (next === "devices" && view.mapOpen) view.showBeacon();
     setTab(next);
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
@@ -577,6 +579,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         trigger.current = event.target instanceof Element ? event.target.closest("button") : null;
       }}
     >
+      <Orbit tab={tab} map={view.mapOpen} grid={view.beaconProps.grid} day={theme === "light"} motion={motion} stopped={stop} />
       <div className="station-nav">
         <TopBar
           mode="local"
@@ -694,39 +697,41 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
       ) : (
         <>
           {tab === "safety" && (
-            <section className="bento security">
-              <EmergencyCard
-                engaged={stop}
-                busy={stopping || (stop && busy) || status === null}
-                onEngage={() => void engage()}
-                onRelease={() =>
-                  void guard(async () => {
-                    await act(async () => {
-                      const response = await setLocalEmergencyStop(false);
-                      setStatus((current) => current && { ...current, emergencyStop: response.emergencyStop });
-                      setStopError("");
-                      pushReceipt(response.result);
-                    });
-                  })
-                }
-              />
+            <Projection scene="safety">
+              <section className="bento security">
+                <EmergencyCard
+                  engaged={stop}
+                  busy={stopping || (stop && busy) || status === null}
+                  onEngage={() => void engage()}
+                  onRelease={() =>
+                    void guard(async () => {
+                      await act(async () => {
+                        const response = await setLocalEmergencyStop(false);
+                        setStatus((current) => current && { ...current, emergencyStop: response.emergencyStop });
+                        setStopError("");
+                        pushReceipt(response.result);
+                      });
+                    })
+                  }
+                />
 
-              <ModeCard
-                mode="local"
-                networkProbing={status?.networkProbing === true}
-                sshKeysRead={status?.sshKeysRead === true}
-                externalModelCall={status?.externalModelCall === true}
-              />
-              <KeyringCard keyring={status?.keyring} />
-              <AuditCard auditWritable={status?.auditWritable} />
-              <PolicyCard
-                policyVersion={status?.policyVersion ?? ""}
-                deviceCount={status?.deviceCount ?? devices.length}
-                pendingApprovals={awaitingDecision}
-                pendingCleanups={status?.pendingCleanups}
-                discoveryEnabled={status?.discoveryEnabled}
-              />
-            </section>
+                <ModeCard
+                  mode="local"
+                  networkProbing={status?.networkProbing === true}
+                  sshKeysRead={status?.sshKeysRead === true}
+                  externalModelCall={status?.externalModelCall === true}
+                />
+                <KeyringCard keyring={status?.keyring} />
+                <AuditCard auditWritable={status?.auditWritable} />
+                <PolicyCard
+                  policyVersion={status?.policyVersion ?? ""}
+                  deviceCount={status?.deviceCount ?? devices.length}
+                  pendingApprovals={awaitingDecision}
+                  pendingCleanups={status?.pendingCleanups}
+                  discoveryEnabled={status?.discoveryEnabled}
+                />
+              </section>
+            </Projection>
           )}
           {revokeReceipt !== null && (
             <div className={revokeReceipt.result.cleaned ? "notice ok" : "notice warn"}>
@@ -1078,131 +1083,137 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           )}
 
           {tab === "vault" && (
-            <Vault
-              initialGrant={grantTarget}
-              refresh={refresh}
-              clients={clients}
-              grants={grants}
-              policies={policies}
-              devices={devices}
-              files={files}
-              busy={busy}
-              created={created}
-              onStored={() => setCreated(null)}
-              onCreateClient={(name, allowDiscoveryRead, allowOnboardingRequest) =>
-                act(async () => {
-                  const response = await createLocalClient(name, allowDiscoveryRead, allowOnboardingRequest);
-                  setCreated({ code: response.client.code, token: response.token });
-                  pushReceipt(response.result);
-                })
-              }
-              onRevokeClient={async (id) => {
-                let pending = false;
-                await act(async () => {
-                  const response = await revokeLocalClient(id);
-                  pending = !!response.result.credentialCleanupPending;
-                  pushReceipt(response.result);
-                });
-                return pending;
-              }
-              }
-              onPauseClient={(id) =>
-                act(async () => {
-                  const response = await pauseLocalClient(id);
-                  pushReceipt(response.result);
-                })
-              }
-              onResumeClient={(id) =>
-                act(async () => {
-                  const response = await resumeLocalClient(id);
-                  pushReceipt(response.result);
-                })
-              }
-              onFetchInstructions={(id) => fetchClientInstructions(id)}
-              onSelfCheck={(id) => runClientSelfCheck(id)}
-              onFetchPreview={(id) => fetchClientPreview(id)}
-              onUpdateCapabilities={(id, next) =>
-                act(async () => {
-                  const response = await updateLocalClientCapabilities(id, next);
-                  pushReceipt(response.result);
-                })
-              }
-              onSaveGrant={(clientId, deviceId, actions: Action[], access) =>
-                act(async () => {
-                  const response = await setLocalGrant(clientId, deviceId, actions, access);
-                  pushReceipt(response.result);
-                })
-              }
-              onRevokeGrant={(clientId, deviceId) =>
-                act(async () => {
-                  const response = await revokeLocalGrant(clientId, deviceId);
-                  pushReceipt(response.result);
-                })
-              }
-              onSavePolicy={(deviceId, mounts, services) =>
-                act(async () => {
-                  const response = await setLocalDevicePolicy(deviceId, mounts, services);
-                  pushReceipt(response.result);
-                })
-              }
-              onRegisterFile={(deviceId, path, label, allowChange) =>
-                act(async () => {
-                  await registerLocalFile(deviceId, path, label, allowChange);
-                })
-              }
-              onDeleteFile={(deviceId, fileRef) =>
-                act(async () => {
-                  await deleteLocalFile(deviceId, fileRef);
-                })
-              }
-              onReadFile={(deviceId, fileRef) => readLocalFile(deviceId, fileRef)}
-              fileDownloadURL={(deviceId, fileRef) => localFileDownloadURL(deviceId, fileRef)}
-            />
+            <Projection scene="vault">
+              <Vault
+                initialGrant={grantTarget}
+                refresh={refresh}
+                clients={clients}
+                grants={grants}
+                policies={policies}
+                devices={devices}
+                files={files}
+                busy={busy}
+                created={created}
+                onStored={() => setCreated(null)}
+                onCreateClient={(name, allowDiscoveryRead, allowOnboardingRequest) =>
+                  act(async () => {
+                    const response = await createLocalClient(name, allowDiscoveryRead, allowOnboardingRequest);
+                    setCreated({ code: response.client.code, token: response.token });
+                    pushReceipt(response.result);
+                  })
+                }
+                onRevokeClient={async (id) => {
+                  let pending = false;
+                  await act(async () => {
+                    const response = await revokeLocalClient(id);
+                    pending = !!response.result.credentialCleanupPending;
+                    pushReceipt(response.result);
+                  });
+                  return pending;
+                }
+                }
+                onPauseClient={(id) =>
+                  act(async () => {
+                    const response = await pauseLocalClient(id);
+                    pushReceipt(response.result);
+                  })
+                }
+                onResumeClient={(id) =>
+                  act(async () => {
+                    const response = await resumeLocalClient(id);
+                    pushReceipt(response.result);
+                  })
+                }
+                onFetchInstructions={(id) => fetchClientInstructions(id)}
+                onSelfCheck={(id) => runClientSelfCheck(id)}
+                onFetchPreview={(id) => fetchClientPreview(id)}
+                onUpdateCapabilities={(id, next) =>
+                  act(async () => {
+                    const response = await updateLocalClientCapabilities(id, next);
+                    pushReceipt(response.result);
+                  })
+                }
+                onSaveGrant={(clientId, deviceId, actions: Action[], access) =>
+                  act(async () => {
+                    const response = await setLocalGrant(clientId, deviceId, actions, access);
+                    pushReceipt(response.result);
+                  })
+                }
+                onRevokeGrant={(clientId, deviceId) =>
+                  act(async () => {
+                    const response = await revokeLocalGrant(clientId, deviceId);
+                    pushReceipt(response.result);
+                  })
+                }
+                onSavePolicy={(deviceId, mounts, services) =>
+                  act(async () => {
+                    const response = await setLocalDevicePolicy(deviceId, mounts, services);
+                    pushReceipt(response.result);
+                  })
+                }
+                onRegisterFile={(deviceId, path, label, allowChange) =>
+                  act(async () => {
+                    await registerLocalFile(deviceId, path, label, allowChange);
+                  })
+                }
+                onDeleteFile={(deviceId, fileRef) =>
+                  act(async () => {
+                    await deleteLocalFile(deviceId, fileRef);
+                  })
+                }
+                onReadFile={(deviceId, fileRef) => readLocalFile(deviceId, fileRef)}
+                fileDownloadURL={(deviceId, fileRef) => localFileDownloadURL(deviceId, fileRef)}
+              />
+            </Projection>
           )}
 
           {tab === "approvals" && (
-            <div className="stack">
-              {pendingProposals.length > 0 && (
-                <PendingProposals
-                  proposals={pendingProposals}
-                  leads={leads}
-                  busy={busy}
-                  onApprove={approveProposal}
-                  onReject={rejectProposal}
-                />
-              )}
+            <Projection scene="approvals">
+              <div className="stack">
+                {pendingProposals.length > 0 && (
+                  <PendingProposals
+                    proposals={pendingProposals}
+                    leads={leads}
+                    busy={busy}
+                    onApprove={approveProposal}
+                    onReject={rejectProposal}
+                  />
+                )}
 
-              <div className="section-head">
-                <div>
-                  <h2 className="section-title">{t("appr.title")}</h2>
-                  <p className="section-sub">{t("appr.sub")}</p>
+                <div className="section-head">
+                  <div>
+                    <h2 className="section-title">{t("appr.title")}</h2>
+                    <p className="section-sub">{t("appr.sub")}</p>
+                  </div>
                 </div>
+                <ApprovalCards
+                  approvals={approvals}
+                  busy={busy}
+                  onDecide={(requestId, approve) =>
+                    void guard(async () => {
+                      await act(async () => {
+                        await decideLocalApproval(requestId, approve);
+                      });
+                    })
+                  }
+                />
               </div>
-              <ApprovalCards
-                approvals={approvals}
-                busy={busy}
-                onDecide={(requestId, approve) =>
-                  void guard(async () => {
-                    await act(async () => {
-                      await decideLocalApproval(requestId, approve);
-                    });
-                  })
-                }
-              />
-            </div>
+            </Projection>
           )}
           {tab === "audit" && (
-            <div className="stack">
-              <div className="section-head">
-                <div>
-                  <h2 className="section-title">{t("audit.title")}</h2>
-                  <p className="section-sub">{t("audit.sub")}</p>
+            <Projection scene="audit">
+              <div className="stack">
+                <div className="section-head">
+                  <div>
+                    <h2 className="section-title">{t("audit.title")}</h2>
+                    <p className="section-sub">{t("audit.sub")}</p>
+                  </div>
                 </div>
+                <article className="card">
+                  <AuditTimeline events={events} />
+                </article>
               </div>
-              <article className="card">
-                <AuditTimeline events={events} />
-              </article>
-            </div>
+            </Projection>
           )}
         </>
       )}

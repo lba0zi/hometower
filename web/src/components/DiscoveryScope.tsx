@@ -173,7 +173,7 @@ export function DiscoveryScope(props: ScopeProps) {
     scanning: t("disc.status.scanning"), failed: t("disc.failed"), unknown: t("disc.unknown"),
   }[state];
   return <>
-    <header className="scope-head" data-state={state}>
+    <header className="scope-head" data-state={state} data-count={count}>
       <div className="scope-display"><ScopeArt count={count} /></div>
       <div className="scope-console">
         <div className="scope-state" role="status"><i aria-hidden="true"/>{status}</div>
