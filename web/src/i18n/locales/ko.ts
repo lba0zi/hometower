@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const ko: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "확대",
+  "history.shrink": "접기",
   "history.title": "리소스 기록",
   "history.load": "부하 (1분)",
   "history.used": "사용 메모리",

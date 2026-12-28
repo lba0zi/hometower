@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const zhTW: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "放大",
+  "history.shrink": "收合",
   "history.title": "資源歷史",
   "history.load": "負載（1 分鐘）",
   "history.used": "已用記憶體",

@@ -3,6 +3,8 @@
 
 export const en = {
   /* shell */
+  "history.expand": "Expand",
+  "history.shrink": "Collapse",
   "history.title": "Resource history",
   "history.load": "Load (1 min)",
   "history.used": "Used memory",

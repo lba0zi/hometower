@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const ptBR: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "Ampliar",
+  "history.shrink": "Recolher",
   "history.title": "Histórico de recursos",
   "history.load": "Carga (1 min)",
   "history.used": "Memória usada",

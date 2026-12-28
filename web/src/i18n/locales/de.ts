@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const de: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "Vergrößern",
+  "history.shrink": "Verkleinern",
   "history.title": "Ressourcenverlauf",
   "history.load": "Last (1 Min.)",
   "history.used": "Belegter Speicher",

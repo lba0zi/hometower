@@ -273,6 +273,9 @@ export interface CardSample {
 }
 
 export interface InspectionCard {
+  systemSeconds?: number;
+  diskSeconds?: number;
+  historyFailed?: boolean;
   trend?: [number, number][];
   mode: InspectionMode;
   version?: string;

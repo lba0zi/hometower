@@ -14,3 +14,43 @@
 @container(max-width:430px){.rs-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(prefers-reduced-motion:no-preference){.rs-screen svg{animation:rs-trace .42s ease-out both}}
 @keyframes rs-trace{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+
+.device-readings { min-width:0; grid-template-columns:minmax(0,1fr); }
+.device-readings .resource-scope {
+  margin:0; padding:12px; border:1px solid var(--line-strong);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--brand) 5%,transparent),transparent 65%),var(--panel);
+  scroll-margin-block:100px 24px;
+}
+.resource-scope .rs-head h3 { font-size:15px; color:var(--ink); }
+.resource-scope .rs-zoom { color:var(--brand); font-size:13px; }
+.rs-range div { width:100%; }
+.rs-range button { flex:1; font-size:13px; padding:7px 3px; white-space:nowrap; }
+.rs-metrics { display:flex; flex-wrap:wrap; gap:4px; }
+.rs-metrics button {
+  cursor:pointer; border:1px solid var(--line); padding:5px 8px; background:transparent;
+  color:var(--ink-2); font:600 12px/1.4 var(--font-mono); overflow-wrap:anywhere;
+}
+.rs-metrics button[aria-pressed=true],.rs-metrics button:hover,.rs-zoom:hover {
+  border-color:var(--brand); color:var(--brand);
+  background:color-mix(in srgb,var(--brand) 10%,transparent);
+}
+.rs-screen { overflow:hidden; }
+.rs-screen .rs-tip {
+  transform:translateX(-50%); color:#ffb36d; top:auto; bottom:10%;
+  opacity:0; padding:4px; pointer-events:none; white-space:nowrap;
+}
+.rs-screen:is(:hover,:focus) .rs-tip { opacity:1; }
+.cm-columns:has(.resource-scope[data-expanded=true]) {grid-template-columns:repeat(2,minmax(0,1fr))}
+.cm-columns:has(.resource-scope[data-expanded=true]) > .cm-controls {grid-column:1/-1}
+.resource-scope[data-expanded=true] .rs-screen svg {height:clamp(240px,40vh,480px)}
+@media(max-width:900px) {
+  .cm-columns:has(.resource-scope[data-expanded=true]) {grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .rs-screen::after {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(to right,transparent 0%,#67ff9930 98%,#9affb884);
+    width:13%;animation:rs-sweep 6s linear infinite;
+  }
+}
+@keyframes rs-sweep {from{transform:translateX(-110%)}to{transform:translateX(780%)}}

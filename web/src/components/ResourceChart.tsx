@@ -1,16 +1,25 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchResources, type ResourceHistory, type ResourcePoint } from "../api";
 import { useLang, useT } from "../i18n";
-import type { InspectionView } from "../types";
+import type { InspectionCard, InspectionView } from "../types";
 import "./resources.css";
 
 const hours = { "1h": 1, "24h": 24, "7d": 168, "30d": 720 };
 type Span = keyof typeof hours;
 const spans = Object.keys(hours) as Span[];
 
-export default function ResourceChart({ id, view }: { id: string; view: InspectionView }) {
+export default function ResourceChart({ id, view }: { id: string; view: InspectionView | InspectionCard }) {
   const t = useT();
-  const [span,setSpan] = useState<Span>("24h");
+  const inline = !("settings" in view);
+  const cadence = inline ? view : view.settings;
+  const revision = inline ? Math.max(view.system?.sampledAtUnixMs ?? 0, view.disk?.sampledAtUnixMs ?? 0) : view.lastAttempt;
+  const [span,setSpan] = useState<Span>(inline ? "1h" : "24h");
+  const [expanded,expand] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  function resize(next: boolean) {
+    expand(next);
+    requestAnimationFrame(() => root.current?.scrollIntoView({block:"nearest"}));
+  }
   const [selected,select] = useState("cpu");
   const [result,save] = useState<{span: Span; data?:ResourceHistory}>();
   useEffect(() => {
@@ -24,7 +33,7 @@ export default function ResourceChart({ id, view }: { id: string; view: Inspecti
     void load();
     const timer = window.setInterval(() => { if (!document.hidden) void load(); },60000);
     return () => { active=false; clearInterval(timer); };
-  },[id,span,view.lastAttempt,view.running]);
+  },[id,span,revision,view.running]);
   const labels:Record<string,string> = {
     cpu:"CPU",load:t("history.load"),memory:t("readout.memory"),used:t("history.used"),free:t("history.free"),
     temp:t("readout.temp"),tx:t("history.tx"),rx:t("history.rx"),
@@ -34,18 +43,33 @@ export default function ResourceChart({ id, view }: { id: string; view: Inspecti
   const keys = [...Object.keys(labels).filter(k=>series[k]?.length),...Object.keys(series).filter(k=>k.startsWith("disk:")).sort()];
   const metric = keys.includes(selected) ? selected : keys[0] ?? "";
   const unit = metric==="load" ? "" : metric==="temp" ? "°C" : ["used","free"].includes(metric) ? "MiB" : ["rx","tx"].includes(metric) ? "KiB/s" : "%";
-  const interval = metric?.startsWith("disk:") ? view.settings.diskSeconds : view.settings.systemSeconds;
-  return <section className="wizard-block resource-scope">
+  const interval = metric?.startsWith("disk:") ? cadence.diskSeconds : cadence.systemSeconds;
+  return <section ref={root} className="wizard-block resource-scope" data-expanded={expanded}
+    onKeyDown={e => {
+      if (expanded && e.key==="Escape") {
+        e.stopPropagation();
+        resize(false);
+      }
+    }}>
     <div className="rs-head"><h3>{t("history.title")}</h3>
+      {inline && <button type="button" className="rs-zoom" aria-expanded={expanded} onClick={()=>resize(!expanded)}>
+        <span aria-hidden="true">{expanded ? "↙" : "↗"}</span> {expanded ? t("history.shrink") : t("history.expand")}
+      </button>}
+    </div>
+    <div className="rs-head rs-range">
       <div>{spans.map(s=><button type="button" key={s} aria-pressed={s===span} onClick={()=>setSpan(s)}>
         {parseInt(s)}{s.endsWith("h") ? t("history.h") : t("history.d")}
       </button>)}</div>
     </div>
     {view.historyFailed && <p role="alert">{t("history.error")}</p>}
     {data && metric ? <>
-      <select aria-label={t("history.title")} value={metric} onChange={e=>select(e.target.value)}>
+      {inline ? <div className="rs-metrics" role="group" aria-label={t("history.title")}>
+        {keys.map(k=><button key={k} type="button" aria-pressed={k===metric} onClick={()=>select(k)}>
+          {labels[k] ?? t("readout.disk")+" · "+k.slice(5)}
+        </button>)}
+      </div> : <select aria-label={t("history.title")} value={metric} onChange={e=>select(e.target.value)}>
         {keys.map(k=><option key={k} value={k}>{labels[k] ?? t("readout.disk")+" · "+k.slice(5)}</option>)}
-      </select>
+      </select>}
       <Trace key={metric+span} points={series[metric]!} end={data.end} duration={hours[span]*3600000}
         gap={Math.max(data.step, (interval||1800)*1000)*2.5} unit={unit}/>
     </> : <p role="status">{result?.span!==span ? t("common.loading") : data ? t("history.empty") : t("history.error")}</p>}
@@ -79,6 +103,7 @@ function Trace({points,end,duration,gap,unit}:{points:ResourcePoint[];end:number
         const next=({ArrowLeft:idx-1,ArrowRight:idx+1,ArrowDown:idx-1,ArrowUp:idx+1,Home:0,End:points.length-1} as Record<string,number>)[e.key];
         if(next!==undefined){e.preventDefault();setCursor(Math.min(points.length-1,Math.max(0,next)));}
       }}
+      onPointerDown={e=>{e.currentTarget.focus();}}
       onPointerMove={e=>{
         const rect=e.currentTarget.getBoundingClientRect(), pos=(e.clientX-rect.left)*600/rect.width;
         setCursor(points.reduce((i,v,j)=>Math.abs(x(v)-pos)<Math.abs(x(points[i]!)-pos)?j:i,0));
@@ -93,6 +118,7 @@ function Trace({points,end,duration,gap,unit}:{points:ResourcePoint[];end:number
         <circle cx={x(p)} cy={y(p.mean)} r="5" fill="var(--warn)"/>
       </svg>
       <span>{fmt(ceil)}</span>
+      <span className="rs-tip" style={{left:Math.min(84,Math.max(16,x(p)/6))+"%"}}>{fmt(p.mean)}</span>
     </div>
     <div className="rs-time"><span>{stamp(start)}</span><span>{stamp(end)}</span></div>
     <output>{info}</output>

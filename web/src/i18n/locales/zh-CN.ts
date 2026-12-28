@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const zhCN: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "放大",
+  "history.shrink": "收起",
   "history.title": "资源历史",
   "history.load": "负载（1 分钟）",
   "history.used": "已用内存",

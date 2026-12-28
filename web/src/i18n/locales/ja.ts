@@ -2,6 +2,8 @@ import type { MessageKey } from "./en";
 
 export const ja: Record<MessageKey, string> = {
   /* shell */
+  "history.expand": "拡大",
+  "history.shrink": "折りたたむ",
   "history.title": "リソース履歴",
   "history.load": "負荷（1 分）",
   "history.used": "使用メモリ",

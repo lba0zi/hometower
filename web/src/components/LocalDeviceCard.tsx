@@ -1,3 +1,4 @@
+import ResourceChart from "./ResourceChart";
 import { RevokeDevice } from "./RevokeDevice";
 import { DeviceStatus, deviceStatus } from "./DeviceStatus";
 import { InspectionReadout } from "../beacon/InspectionReadout";
@@ -113,6 +114,8 @@ export default function LocalDeviceCard({ device, busy, probe, verifyNote, actio
           <InspectionReadout card={device.inspectionCard} stopped={stopped || device.paused} offline={device.reachability === "offline"} />
           {cardChecks && <QuickInspection id={device.id} name={device.alias || device.code}
             card={device.inspectionCard} checks={cardChecks} stopped={stopped || device.paused} />}
+          {!stopped && !device.paused && !device.inspectionCard.stopped &&
+            <ResourceChart key={device.id} id={device.id} view={device.inspectionCard} />}
         </div>
       )}
 

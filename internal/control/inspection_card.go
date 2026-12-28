@@ -11,8 +11,11 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
-	Trend [][2]float64 `json:"trend,omitempty"`
-	Mode  string       `json:"mode"`
+	SystemSeconds int          `json:"systemSeconds,omitempty"`
+	DiskSeconds   int          `json:"diskSeconds,omitempty"`
+	HistoryFailed bool         `json:"historyFailed,omitempty"`
+	Trend         [][2]float64 `json:"trend,omitempty"`
+	Mode          string       `json:"mode"`
 	// Only the local owner receives the version for an actionable scope.
 	Version      string            `json:"version,omitempty"`
 	NextAt       time.Time         `json:"nextAt,omitzero"`
@@ -101,6 +104,8 @@ func projectInspectionCard(v *InspectionView) InspectionCard {
 	if v.Stopped {
 		return out
 	}
+	out.SystemSeconds, out.DiskSeconds = v.Settings.SystemSeconds, v.Settings.DiskSeconds
+	out.HistoryFailed = v.HistoryFailed
 	out.ServiceCount = len(v.Settings.Services)
 	for _, o := range v.Observations {
 		if o.ResultCode != domain.ResultOK {
