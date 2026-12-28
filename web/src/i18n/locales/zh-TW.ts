@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const zhTW: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "遠端終端機",
+  "module.dns": "網域名稱解析",
+  "module.net": "網路管理",
+  "module.ctr": "容器引擎",
+  "module.web": "網頁服務",
+  "module.nas": "儲存共享",
+  "module.ntp": "時間同步",
+  "module.sys": "系統排程",
+  "module.other": "系統服務",
+  "module.prev": "上一頁",
+  "module.next": "下一頁",
   "svc.title": "系統服務",
   "svc.list": "讀取服務清單",
   "svc.scope": "僅可操作允許清單內的服務。讀取清單不會自動授權。",

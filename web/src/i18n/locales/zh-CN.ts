@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const zhCN: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "远程终端",
+  "module.dns": "域名解析",
+  "module.net": "网络管理",
+  "module.ctr": "容器引擎",
+  "module.web": "网页服务",
+  "module.nas": "存储共享",
+  "module.ntp": "时间同步",
+  "module.sys": "系统调度",
+  "module.other": "系统服务",
+  "module.prev": "上一页",
+  "module.next": "下一页",
   "svc.title": "系统服务",
   "svc.list": "读取服务列表",
   "svc.scope": "仅可操作白名单中的服务。读取列表不会自动授权。",

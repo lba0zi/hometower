@@ -253,7 +253,7 @@ export default function DeviceDetail({
 
       {detail.inspection && !detail.inspection.stopped && <ResourceChart key={device.id} id={device.id} view={detail.inspection} />}
       {detail.inspection && !detail.inspection.stopped && device.osFamily === "linux" && <Services key={device.id + ":" + detail.inspection.version}
-        device={device} names={policy?.allowedServices ?? []} version={detail.inspection.version} busy={busy || detail.inspection.running} act={onInspect} />}
+        device={device} names={policy?.allowedServices ?? []} observations={detail.inspection.observations} version={detail.inspection.version} busy={busy || detail.inspection.running} act={onInspect} />}
       {detail.inspection && <InspectionPanel key={device.id + detail.inspection.version} device={device}
         view={detail.inspection} policy={policy} busy={busy} act={onInspect} />}
 

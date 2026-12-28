@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const ja: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "リモート端末",
+  "module.dns": "名前解決",
+  "module.net": "ネットワーク",
+  "module.ctr": "コンテナエンジン",
+  "module.web": "Webサービス",
+  "module.nas": "ファイル共有",
+  "module.ntp": "時刻同期",
+  "module.sys": "スケジューラー",
+  "module.other": "システムサービス",
+  "module.prev": "前のページ",
+  "module.next": "次のページ",
   "svc.title": "システムサービス",
   "svc.list": "一覧を取得",
   "svc.scope": "許可リスト内のサービスのみ操作できます。一覧の取得で権限は変わりません。",

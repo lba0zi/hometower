@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const ptBR: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "Terminal remoto",
+  "module.dns": "Resolução DNS",
+  "module.net": "Rede",
+  "module.ctr": "Motor de contêineres",
+  "module.web": "Serviço web",
+  "module.nas": "Compartilhamento de arquivos",
+  "module.ntp": "Sincronização de hora",
+  "module.sys": "Agendador",
+  "module.other": "Serviço do sistema",
+  "module.prev": "Página anterior",
+  "module.next": "Próxima página",
   "svc.title": "Serviços do sistema",
   "svc.list": "Carregar lista",
   "svc.scope": "Só é possível controlar serviços permitidos. A lista não altera permissões.",

@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const ko: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "원격 터미널",
+  "module.dns": "이름 확인",
+  "module.net": "네트워크",
+  "module.ctr": "컨테이너 엔진",
+  "module.web": "웹 서비스",
+  "module.nas": "파일 공유",
+  "module.ntp": "시간 동기화",
+  "module.sys": "스케줄러",
+  "module.other": "시스템 서비스",
+  "module.prev": "이전 페이지",
+  "module.next": "다음 페이지",
   "svc.title": "시스템 서비스",
   "svc.list": "목록 불러오기",
   "svc.scope": "허용 목록의 서비스만 제어합니다. 조회 시 권한은 바뀌지 않습니다.",

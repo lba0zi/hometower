@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const de: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "Fernzugriff",
+  "module.dns": "Namensauflösung",
+  "module.net": "Netzwerk",
+  "module.ctr": "Container-Engine",
+  "module.web": "Webdienst",
+  "module.nas": "Dateifreigabe",
+  "module.ntp": "Zeitsynchronisation",
+  "module.sys": "Zeitplanung",
+  "module.other": "Systemdienst",
+  "module.prev": "Vorherige Seite",
+  "module.next": "Nächste Seite",
   "svc.title": "Systemdienste",
   "svc.list": "Liste laden",
   "svc.scope": "Nur freigegebene Dienste sind steuerbar. Die Liste ändert keine Rechte.",

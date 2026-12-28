@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const ru: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "Удалённый терминал",
+  "module.dns": "Служба DNS",
+  "module.net": "Сеть",
+  "module.ctr": "Контейнеры",
+  "module.web": "Веб-служба",
+  "module.nas": "Общий доступ",
+  "module.ntp": "Синхронизация времени",
+  "module.sys": "Планировщик",
+  "module.other": "Системная служба",
+  "module.prev": "Предыдущая страница",
+  "module.next": "Следующая страница",
   "svc.title": "Системные службы",
   "svc.list": "Загрузить список",
   "svc.scope": "Управление доступно только для разрешённых служб. Список не меняет права.",

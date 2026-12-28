@@ -3,6 +3,17 @@
 
 export const en = {
   /* shell */
+  "module.ssh": "Remote terminal",
+  "module.dns": "DNS",
+  "module.net": "Network",
+  "module.ctr": "Container engine",
+  "module.web": "Web service",
+  "module.nas": "File sharing",
+  "module.ntp": "Time sync",
+  "module.sys": "Scheduler",
+  "module.other": "System service",
+  "module.prev": "Previous page",
+  "module.next": "Next page",
   "svc.title": "System services",
   "svc.list": "Load service list",
   "svc.scope": "Only allowlisted services can be controlled here. Listing services does not grant access.",

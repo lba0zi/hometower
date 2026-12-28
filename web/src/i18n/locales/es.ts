@@ -2,6 +2,17 @@ import type { MessageKey } from "./en";
 
 export const es: Record<MessageKey, string> = {
   /* shell */
+  "module.ssh": "Terminal remota",
+  "module.dns": "Resolución DNS",
+  "module.net": "Red",
+  "module.ctr": "Motor de contenedores",
+  "module.web": "Servicio web",
+  "module.nas": "Archivos compartidos",
+  "module.ntp": "Sincronización horaria",
+  "module.sys": "Programador",
+  "module.other": "Servicio del sistema",
+  "module.prev": "Página anterior",
+  "module.next": "Página siguiente",
   "svc.title": "Servicios del sistema",
   "svc.list": "Cargar lista",
   "svc.scope": "Solo se controlan servicios permitidos. La lista no modifica permisos.",
