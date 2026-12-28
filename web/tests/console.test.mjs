@@ -1982,3 +1982,30 @@ test("the discovery sweep keeps turning between scans until paused", async () =>
     assert.equal(advanceSweep(speed, state, 0, true), 0);
   }
 });
+
+test("discovery notices separate confirmed transitions from unverified observations", async () => {
+  const { deviceChanges, visibleNotices } = await vite.ssrLoadModule("/src/components/DiscoveryWatch.tsx");
+  const node = { id: "device", alias: "NAS", address: "192.0.2.1", adoption: "managed", reachability: "online" };
+  const off = { ...node, reachability: "offline" };
+  assert.deepEqual(deviceChanges([], [node], 0), []);
+  assert.deepEqual(deviceChanges([node], [{ ...off, paused: true }], 1), []);
+  assert.deepEqual(deviceChanges([node], [{ ...off, reachability: "unknown" }], 2), []);
+  const events = [...deviceChanges([node], [off], 3), ...deviceChanges([off], [node], 4)];
+  assert.deepEqual(visibleNotices(events, [node], []).map(e => e.kind), ["online", "offline"]);
+  const move = { kind: "moved", lead: "new", previous: "old", id: 1, at: new Date(0).toISOString() };
+  const lead = { id: "new", address: "192.0.2.2", state: "pending" };
+  assert.equal(visibleNotices([move], [], [lead, { ...node, id: "old", state: "adopted" }])[0].from, node.address);
+  assert.deepEqual(visibleNotices([move], [], [{ ...lead, state: "ignored" }]), []);
+});
+
+test("a protocol or vendor alone does not identify a device and a real name wins over fallback labels", async () => {
+  const { leadLabel, needsName, isIdentifiedLead } = await vite.ssrLoadModule("/src/components/Discovery.tsx");
+  const lead = { state: "pending", deviceName: "局域网设备", vendor: "Example", protocolHint: "ssh", address: "192.0.2.1" };
+  assert.equal(isIdentifiedLead(lead), false);
+  assert.equal(needsName(lead), true);
+  assert.equal(needsName({ ...lead, state: "ignored" }), false);
+  assert.equal(leadLabel({ ...lead, hostname: lead.address }), "");
+  assert.equal(leadLabel({ ...lead, hostname: "studio.example" }), "studio.example");
+  assert.equal(leadLabel({ ...lead, alias: "Studio", hostname: "studio.example" }), "Studio");
+  assert.equal(isIdentifiedLead({ ...lead, alias: "Studio" }), true);
+});

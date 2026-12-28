@@ -1,3 +1,4 @@
+import type { Bulletin } from "./components/DiscoveryWatch";
 import type {
   Action,
   AccessSettings,
@@ -414,9 +415,17 @@ export async function installLocalKey(id: string, password: string, options?: Ke
   return normalizeVerifyResult(payload.result);
 }
 
-export async function fetchLocalLeads(): Promise<DiscoveryLead[]> {
-  const payload = await request<{ leads: DiscoveryLead[] | null }>("/api/local/leads");
-  return asArray(payload.leads).map(normalizeLead);
+export async function fetchLocalLeads() {
+  const payload = await request<{ leads: DiscoveryLead[] | null } & Bulletin>("/api/local/leads");
+  return {
+    leads: asArray(payload.leads).map(normalizeLead),
+    scope: Array.isArray(payload.scope?.networks) ? payload.scope : undefined,
+    changes: payload.changes ?? [],
+  };
+}
+
+export function selectDiscoveryNetwork(network: string) {
+  return post("/api/local/discovery/network", { network });
 }
 
 export async function fetchLocalAudit(): Promise<AuditEvent[]> {

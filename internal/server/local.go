@@ -73,6 +73,7 @@ func (s *Server) localRoutes() {
 
 	s.mux.HandleFunc("GET /api/local/discovery", s.localDiscoveryStatus)
 	s.mux.HandleFunc("POST /api/local/discovery", s.localDiscoverySet)
+	s.mux.HandleFunc("POST /api/local/discovery/network", s.localNetwork)
 	s.mux.HandleFunc("POST /api/local/discovery/scan", s.localScan)
 
 	s.mux.HandleFunc("GET /api/local/audit", s.localAudit)
@@ -720,7 +721,8 @@ func (s *Server) localLeads(w http.ResponseWriter, _ *http.Request) {
 		s.writeLocalError(w, err, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"leads": leads})
+	scope, changes := s.cfg.Onboarding.DiscoveryOverview()
+	writeJSON(w, http.StatusOK, map[string]any{"leads": leads, "scope": scope, "changes": changes})
 }
 
 func (s *Server) localScan(w http.ResponseWriter, r *http.Request) {
@@ -1059,4 +1061,19 @@ func (s *Server) localChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, c)
+}
+
+func (s *Server) localNetwork(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Network *string `json:"network"`
+	}
+	if err := decodeBody(w, r, &body); err != nil || body.Network == nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "a network selection is required")
+		return
+	}
+	if err := s.cfg.Onboarding.SelectNetwork(*body.Network); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": false})
 }

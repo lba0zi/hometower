@@ -442,3 +442,21 @@ func TestM1PauseBlocksAgentAndRemoveRequiresRevocation(t *testing.T) {
 		t.Fatalf("removed device entry must disappear: %v", devices)
 	}
 }
+
+func TestLocalNetworkSelectionDoesNotEnableDiscovery(t *testing.T) {
+	lan := &discovery.LAN{LocalNetworks: func() ([]*net.IPNet, []net.IP) {
+		return []*net.IPNet{{IP: net.IPv4(10, 2, 3, 8), Mask: net.CIDRMask(24, 32)}}, nil
+	}}
+	c := startLocalConsole(t, t.TempDir(), keyring.NewMemory(), lan)
+	defer c.stop()
+	const route = "/api/local/discovery/network"
+	selected := lan.Scope().Networks[0].ID
+	c.mustPost(route, map[string]any{"network": selected}, http.StatusOK)
+	s := c.mustGet("/api/local/leads", http.StatusOK)["scope"].(map[string]any)
+	if s["selected"] != selected || lan.Enabled() {
+		t.Fatal("selection not applied safely")
+	}
+	c.mustPost(route, map[string]any{"network": "0.0.0.0/0"}, http.StatusBadRequest)
+	c.mustPost("/api/local/discovery", map[string]any{"enabled": true}, http.StatusOK)
+	c.mustPost(route, map[string]any{"network": ""}, http.StatusConflict)
+}

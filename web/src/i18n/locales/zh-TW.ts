@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const zhTW: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "未命名",
+  "watch.name": "設定名稱",
+  "watch.scope": "探索範圍",
+  "watch.all": "預設網路",
+  "watch.lost": "網路已中斷",
+  "watch.help": "暫停探索後可切換，重新啟動後恢復預設。保留既有紀錄。",
+  "watch.title": "裝置動態",
+  "watch.hint": "最近 40 筆。連續三次未發現不代表離線。請先核對位址變更。",
+  "watch.read": "全部標為已讀",
+  "watch.new": "新發現",
+  "watch.missing": "三次未發現",
+  "watch.returned": "再次發現",
+  "watch.moved": "核對 IP 變更",
+  "watch.online": "已上線",
+  "watch.offline": "已離線",
   "app.title.demo": "HomeTower 示範控制台",
   "app.title.local": "HomeTower 本機控制台",
   "app.sub.demo": "目前為示範資料，不會連線任何真實裝置",

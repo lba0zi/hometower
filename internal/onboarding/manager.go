@@ -124,6 +124,7 @@ type Manager struct {
 	store        *store.Store
 	keyring      keyring.Store
 	discovery    *discovery.Service
+	watch        discoveryWatch
 	timeout      time.Duration
 	now          func() time.Time
 	newID        func() string

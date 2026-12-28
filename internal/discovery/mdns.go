@@ -156,7 +156,7 @@ func (m *MDNS) Scan(ctx context.Context) ([]Lead, error) {
 	// accepts datagrams whose source address is the multicast group, so the
 	// unicast answer of a real device, which comes from its own address,
 	// would be dropped by the kernel.
-	conn, err := net.ListenPacket("udp4", m.listenAddress())
+	conn, err := net.ListenPacket("udp4", localBind(ctx, m.listenAddress()))
 	if err != nil {
 		return nil, fmt.Errorf("discovery: open the mDNS socket: %w", err)
 	}
@@ -180,9 +180,12 @@ func (m *MDNS) Scan(ctx context.Context) ([]Lead, error) {
 	records := make([]record, 0, 16)
 	buf := make([]byte, 4096)
 	for {
-		n, _, err := conn.ReadFrom(buf)
+		n, addr, err := conn.ReadFrom(buf)
 		if err != nil {
 			break
+		}
+		if !allowedSource(ctx, responseIP(addr)) {
+			continue
 		}
 		parsed, err := parseMessage(buf[:n])
 		if err != nil {

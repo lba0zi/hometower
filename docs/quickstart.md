@@ -217,6 +217,21 @@ To start with discovery paused:
 
     bin/hometowerd --mode local --discovery=false
 
+While paused, choose a directly connected private IPv4 network in **Discovery network**.
+The selection narrows neighbor lookup and binds multicast sockets to the selected
+local address. The OS still controls routing. A missing selection fails the scan
+until that address returns or you choose another network. Existing records stay
+visible. The choice resets on controller restart. Start with discovery paused if
+you need to select a network before the first scan.
+
+**Device changes** shows up to 40 recent events. New discovery records, returns
+and three consecutive missed rounds are observations only. A possible address
+change requires matching hostname, service and hardware prefix. Check the host
+key yourself. No address or grant is transferred. Online and offline refer to
+managed status changes observed while the console is open. The discovery feed
+is in memory and clears on network change or restart. Read marks last for the
+current page. The feed does not trigger network checks.
+
 While enabled, HomeTower runs an immediate background scan on startup and a
 gentle refresh every 30 seconds. A scan combines expanded mDNS/DNS-SD answers,
 SSDP/UPnP M-SEARCH with a direct same-sender HTTP description GET (proxy-free,

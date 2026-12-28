@@ -1,3 +1,4 @@
+import { DiscoveryWatch, type WatchProps } from "./DiscoveryWatch";
 import { RouterGuide, routerHint, suggestedSSHPort } from "./RouterGuide";
 import { Hardware } from "./Hardware";
 import { useMemo, useState } from "react";
@@ -8,6 +9,7 @@ import { formatStamp } from "../format";
 import { DiscoveryScope } from "./DiscoveryScope";
 
 interface DiscoveryProps {
+  watch?: WatchProps;
   leads: DiscoveryLead[];
   discoveryEnabled: boolean;
   scanning?: boolean;
@@ -25,7 +27,7 @@ interface DiscoveryProps {
   ) => Promise<void>;
 }
 
-type LeadFilter = "all" | "identified" | "connectable";
+type LeadFilter = "unnamed" | "all" | "identified" | "connectable";
 
 const PAGE_SIZE = 12;
 
@@ -74,11 +76,16 @@ function isFallbackDeviceName(name: string | undefined): boolean {
   return trimmed.startsWith("局域网设备 (") || trimmed.endsWith(" 设备") || trimmed.includes(" 设备 (");
 }
 
-function hasRealName(lead: DiscoveryLead): boolean {
-  if ((lead.hostname ?? "").trim() !== "") {
-    return true;
+export function leadLabel(lead: DiscoveryLead): string {
+  for (const candidate of [lead.alias, lead.deviceName, lead.hostname]) {
+    const name = candidate?.trim();
+    if (name && name !== lead.address && !isFallbackDeviceName(name)) return name;
   }
-  return (lead.deviceName ?? "").trim() !== "" && !isFallbackDeviceName(lead.deviceName);
+  return "";
+}
+
+export function needsName(lead: DiscoveryLead): boolean {
+  return lead.state === "pending" && !leadLabel(lead);
 }
 
 function leadServices(lead: DiscoveryLead): string[] {
@@ -96,8 +103,9 @@ function isConnectableLead(lead: DiscoveryLead): boolean {
   return leadServices(lead).some((service) => /\b(ssh|adb)\b/i.test(service) || service.toUpperCase().includes("ADB"));
 }
 
-function isIdentifiedLead(lead: DiscoveryLead): boolean {
-  return isConnectableLead(lead) || hasRealName(lead) || (lead.vendor ?? "").trim() !== "";
+export function isIdentifiedLead(lead: DiscoveryLead): boolean {
+  const kind = lead.kindOverride || lead.deviceKind;
+  return !!leadLabel(lead) || (!!kind && kind !== "unknown") || !!lead.osOverride || !!lead.osHint;
 }
 
 function isRandomizedLead(lead: DiscoveryLead): boolean {
@@ -108,7 +116,7 @@ function leadTier(lead: DiscoveryLead): number {
   if ((lead.protocolHint ?? "") !== "") {
     return 0;
   }
-  if (hasRealName(lead)) {
+  if (leadLabel(lead)) {
     return 1;
   }
   if ((lead.vendor ?? "").trim() !== "") {
@@ -210,6 +218,7 @@ function sourceLabel(source: string, t: ReturnType<typeof useT>): string {
 }
 
 export default function Discovery({
+  watch,
   leads,
   discoveryEnabled,
   scanning = false,
@@ -259,6 +268,7 @@ export default function Discovery({
   };
 
   const sorted = useMemo(() => [...leads].sort(compareDiscoveryLeads), [leads]);
+  const unnamedCount = useMemo(() => sorted.filter(needsName).length, [sorted]);
   const identifiedCount = useMemo(() => sorted.filter(isIdentifiedLead).length, [sorted]);
   const connectableCount = useMemo(() => sorted.filter(isConnectableLead).length, [sorted]);
   const randomizedCount = useMemo(() => sorted.filter(isRandomizedLead).length, [sorted]);
@@ -266,6 +276,7 @@ export default function Discovery({
   const filtered = useMemo(
     () =>
       sorted.filter((lead) => {
+        if (filter === "unnamed" && !needsName(lead)) return false;
         if (filter === "identified" && !isIdentifiedLead(lead)) {
           return false;
         }
@@ -308,6 +319,7 @@ export default function Discovery({
         onScan={() => void guard(onScan)}
       />
 
+      {watch && <DiscoveryWatch watch={watch} locked={busy || scanning || discoveryEnabled} />}
       {leads.length > 0 && (
         <>
           <div className="discovery-toolbar">
@@ -344,6 +356,14 @@ export default function Discovery({
                 }}
               >
                 {t("disc.filter.connectable")} ({connectableCount})
+              </button>
+              <button type="button" className={filter === "unnamed" ? "filter-pill on" : "filter-pill"}
+                aria-pressed={filter === "unnamed"} onClick={() => {
+                  setFilter("unnamed");
+                  setHideRandomized(false);
+                  setExpanded(false);
+                }}>
+                {t("watch.unnamed")} ({unnamedCount})
               </button>
             </div>
             <div className="discovery-toolbar-tools">
@@ -398,8 +418,10 @@ export default function Discovery({
             <>
               <div className="discovery-grid">
                 {visible.map((lead) => {
-                  const observedName = (lead.deviceName ?? "").trim() || lead.hostname || lead.address;
-                  const displayName = (lead.alias ?? "").trim() || observedName;
+                  const observedName = lead.hostname && isFallbackDeviceName(lead.deviceName)
+                    ? lead.hostname
+                    : (lead.deviceName ?? "").trim() || lead.hostname || lead.address;
+                  const displayName = leadLabel(lead) || observedName;
                   const hostname = (lead.hostname ?? "").trim();
                   const services = leadServices(lead);
                   const sources = lead.sources !== undefined && lead.sources.length > 0 ? lead.sources : [lead.source];
@@ -632,7 +654,7 @@ export default function Discovery({
                             disabled={busy || scanning}
                             onClick={() => openEditor(lead)}
                           >
-                            {t("disc.correct")}
+                            {t(needsName(lead) ? "watch.name" : "disc.correct")}
                           </button>
                           <button
                             type="button"

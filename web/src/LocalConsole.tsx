@@ -1,3 +1,4 @@
+import { deviceChanges, visibleNotices, type Bulletin, type Notice } from "./components/DiscoveryWatch";
 import { Orbit, Projection } from "./beacon/Orbit";
 import { managementError } from "./components/MCPSetup";
 import { isConnected } from "./components/DeviceStatus";
@@ -57,6 +58,7 @@ import {
   scanLocalLeads,
   setLocalDevicePolicy,
   setLocalDiscovery,
+  selectDiscoveryNetwork,
   setLocalEmergencyStop,
   setLocalGrant,
   updateLocalAddress,
@@ -122,6 +124,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const trigger = useRef<HTMLElement | null>(null);
   const [status, setStatus] = useState<LocalStatus | null>(null);
   const [devices, setDevices] = useState<OnboardDevice[]>([]);
+  const lastDevices = useRef<OnboardDevice[]>([]);
+  const [bulletin, setBulletin] = useState<Bulletin>({ changes: [] });
+  const [connections, setConnections] = useState<Notice[]>([]);
+  const [read, setRead] = useState<Set<string>>(new Set());
   const [leads, setLeads] = useState<DiscoveryLead[]>([]);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [clients, setClients] = useState<AgentClient[]>([]);
@@ -256,7 +262,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         }
         setStatus(nextStatus);
         setDevices(nextDevices);
-        setLeads(nextLeads);
+        const updates = deviceChanges(lastDevices.current, nextDevices, Date.now());
+        lastDevices.current = nextDevices;
+        if (updates.length) setConnections(previous => [...previous, ...updates].slice(-40));
+        setLeads(nextLeads.leads);
+        setBulletin({ scope: nextLeads.scope, changes: nextLeads.changes });
         setEvents(nextEvents);
         setClients(nextClients);
         setGrants(nextGrants);
@@ -548,7 +558,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     view.openMap(id);
   };
   const awaitingDecision = approvals.filter(needsDecision).length;
-  const navigation = { tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
+  const notices = useMemo(() => visibleNotices([...connections, ...bulletin.changes], devices, leads), [connections, bulletin, devices, leads]);
+  const unread = notices.filter(n => !read.has(n.key)).length;
+  const navigation = { unread, tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
   useEffect(() => {
     if (actionError || stopError)
       document.querySelector(".shell > .notice[role=alert]")?.scrollIntoView({ block: "nearest" });
@@ -875,6 +887,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               </details>
 
               <Discovery
+                watch={{
+                  scope: bulletin.scope, notices, unread,
+                  markRead: () => setRead(new Set(notices.map(n => n.key))),
+                  selectNetwork: id => act(() => selectDiscoveryNetwork(id)),
+                }}
                 leads={leads}
                 discoveryEnabled={status?.discoveryEnabled === true}
                 scanning={scanning}

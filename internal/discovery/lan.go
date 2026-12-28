@@ -32,9 +32,10 @@ type LAN struct {
 	Ports         PortProber
 	LocalNetworks func() (networks []*net.IPNet, own []net.IP)
 
-	mu      sync.Mutex
-	enabled bool
-	cache   *enrichmentCache
+	mu       sync.Mutex
+	enabled  bool
+	selected string
+	cache    *enrichmentCache
 }
 
 // NewLAN returns a disabled multi-source LAN provider with real OS sources.
@@ -315,6 +316,10 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
+	ctx, err := l.scoped(ctx)
+	if err != nil {
+		return nil, err
+	}
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -355,6 +360,9 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	if l.LocalNetworks != nil {
 		networks, own = l.LocalNetworks()
 	}
+	if n := selectedNet(ctx); n != nil {
+		networks = []*net.IPNet{n}
+	}
 	neighbors = filterNeighbors(neighbors, networks, own)
 	if len(neighbors) > maxNeighborCandidates {
 		neighbors = neighbors[:maxNeighborCandidates]
@@ -366,7 +374,17 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	if len(mdnsLeads) == 0 && len(ssdpLeads) == 0 && len(neighborLeads) == 0 && mdnsErr != nil && neighErr != nil {
 		return nil, fmt.Errorf("discovery: LAN scan failed: mdns: %v; ssdp: %v; neighbors: %v", mdnsErr, ssdpErr, neighErr)
 	}
-	return mergeLeads(mdnsLeads, ssdpLeads, neighborLeads), nil
+	merged := mergeLeads(mdnsLeads, ssdpLeads, neighborLeads)
+	if selectedNet(ctx) != nil {
+		out := merged[:0]
+		for _, v := range merged {
+			if allowedSource(ctx, v.Address) {
+				out = append(out, v)
+			}
+		}
+		return out, nil
+	}
+	return merged, nil
 }
 
 // applySSDPCache stores fresh SSDP details and restores cached details for

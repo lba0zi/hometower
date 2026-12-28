@@ -123,7 +123,7 @@ func (s *SSDP) Scan(ctx context.Context) ([]Lead, error) {
 
 	// An unconnected socket is required so unicast responses from each
 	// device's own address are accepted.
-	conn, err := net.ListenPacket("udp4", s.listenAddress())
+	conn, err := net.ListenPacket("udp4", localBind(ctx, s.listenAddress()))
 	if err != nil {
 		return nil, fmt.Errorf("discovery: open the SSDP socket: %w", err)
 	}
@@ -156,7 +156,7 @@ func (s *SSDP) Scan(ctx context.Context) ([]Lead, error) {
 			continue
 		}
 		ip := responseIP(addr)
-		if ip == "" {
+		if ip == "" || !allowedSource(ctx, ip) {
 			continue
 		}
 		parsed.Address = ip

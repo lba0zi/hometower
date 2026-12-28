@@ -3,6 +3,21 @@
 
 export const en = {
   /* shell */
+  "watch.unnamed": "Unnamed",
+  "watch.name": "Set name",
+  "watch.scope": "Discovery network",
+  "watch.all": "Default networks",
+  "watch.lost": "Network disconnected",
+  "watch.help": "Pause discovery to switch. Resets on restart. Stored results stay visible.",
+  "watch.title": "Device changes",
+  "watch.hint": "Last 40 changes. Three missed scans do not prove a device is offline. Verify address changes before use.",
+  "watch.read": "Mark all as read",
+  "watch.new": "New device",
+  "watch.missing": "Not seen in 3 scans",
+  "watch.returned": "Seen again",
+  "watch.moved": "Check IP change",
+  "watch.online": "Online",
+  "watch.offline": "Offline",
   "app.title.demo": "HomeTower demo tower",
   "app.title.local": "HomeTower local tower",
   "app.sub.demo": "Synthetic devices only, no real host is touched",

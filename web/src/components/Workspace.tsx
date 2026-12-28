@@ -6,12 +6,13 @@ import { ClockIcon, KeyIcon, RadarIcon, ServerIcon, ShieldIcon, CheckIcon } from
 
 export type Tab = "devices" | "discovery" | "vault" | "approvals" | "audit" | "safety";
 interface Navigation {
+  unread?: number;
   tab: Tab;
   navigate: (tab: Tab) => void;
   local: boolean;
   pending: number;
 }
-export function Navigation({ tab, navigate, local, pending }: Navigation) {
+export function Navigation({ tab, navigate, local, pending, unread = 0 }: Navigation) {
   const t = useT();
   const [more, setMore] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -60,6 +61,7 @@ export function Navigation({ tab, navigate, local, pending }: Navigation) {
           >
             <Icon width={17} height={17} />
             {label}
+            {key === "discovery" && unread > 0 && <span className="tab-count" aria-live="polite">{unread}</span>}
             {key === "approvals" && pending > 0 && <span className="tab-count alert">{pending}</span>}
           </button>
         ),

@@ -77,13 +77,13 @@ func osHintFromTXT(txt map[string]string) domain.OSFamily {
 	switch {
 	case value == "":
 		return ""
-	case strings.Contains(value, "mac") || strings.Contains(value, "darwin") || strings.Contains(value, "ios"):
+	case strings.HasPrefix(value, "macos"), strings.HasPrefix(value, "mac os"), strings.HasPrefix(value, "darwin"):
 		return domain.OSFamilyMacOS
 	case strings.Contains(value, "android"):
 		return domain.OSFamilyAndroid
-	case strings.Contains(value, "windows") || strings.Contains(value, "win"):
+	case strings.HasPrefix(value, "windows"), value == "win32", value == "win64":
 		return domain.OSFamilyWindows
-	case strings.Contains(value, "linux") || strings.Contains(value, "unix"):
+	case strings.Contains(value, "linux"), strings.HasPrefix(value, "openwrt"), strings.HasPrefix(value, "istoreos"):
 		return domain.OSFamilyLinux
 	default:
 		return ""
@@ -313,6 +313,17 @@ func inferMetadata(lead Lead) (domain.OSFamily, string) {
 		}
 	}
 
+	// Specific model hints take precedence over a manufacturer's OUI.
+	model := strings.ToLower(strings.TrimSpace(lead.TXT["model"]))
+	os := strings.ToLower(strings.TrimSpace(lead.TXT["os"]))
+	switch {
+	case strings.HasPrefix(os, "openwrt"), strings.HasPrefix(os, "istoreos"):
+		return domain.OSFamilyLinux, DeviceKindNetwork
+	case strings.HasPrefix(model, "iphone"), strings.HasPrefix(model, "ipad"), strings.HasPrefix(os, "ios"), strings.HasPrefix(os, "ipados"):
+		return "", DeviceKindPhone
+	case strings.HasPrefix(model, "appletv"), strings.HasPrefix(os, "tvos"):
+		return "", DeviceKindTV
+	}
 	// 1. Linux based NAS and embedded hardware precedence.
 	if isLinuxNASVendor(vendorLower, lead) {
 		return domain.OSFamilyLinux, DeviceKindServer
@@ -351,7 +362,7 @@ func inferMetadata(lead Lead) (domain.OSFamily, string) {
 	for _, name := range []string{lead.Hostname, lead.DeviceName} {
 		base := strings.ToLower(shortHostname(name))
 		if base == "surface" || strings.HasPrefix(base, "surface-") || strings.HasPrefix(base, "surface ") {
-			if osHint == domain.OSFamilyWindows && osHintFromTXT(lead.TXT) == "" && osHintFromVendor(lead.Vendor) == "" {
+			if osHint == domain.OSFamilyWindows && osHintFromTXT(lead.TXT) == "" {
 				osHint = ""
 			}
 			return osHint, DeviceKindComputer

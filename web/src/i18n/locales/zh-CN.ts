@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const zhCN: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "待命名",
+  "watch.name": "设置名称",
+  "watch.scope": "探测范围",
+  "watch.all": "默认网络",
+  "watch.lost": "网络已断开",
+  "watch.help": "暂停探测后可切换，重启后恢复默认。已保存的记录仍会显示。",
+  "watch.title": "设备动态",
+  "watch.hint": "最近 40 条动态。连续三轮未发现不代表设备离线。地址变化请先核对，不会自动更改绑定。",
+  "watch.read": "全部标为已读",
+  "watch.new": "新发现",
+  "watch.missing": "三轮未发现",
+  "watch.returned": "再次发现",
+  "watch.moved": "核对 IP 变化",
+  "watch.online": "已上线",
+  "watch.offline": "已离线",
   "app.title.demo": "HomeTower 演示控制台",
   "app.title.local": "HomeTower 本地控制台",
   "app.sub.demo": "当前为演示数据，不会连接任何真实设备",

@@ -115,11 +115,11 @@ type Service struct {
 	provider Provider
 	enabled  bool
 
-	scanMu    sync.Mutex
-	scanning  bool
-	scanDone  chan struct{}
-	scanLeads []Lead
-	scanErr   error
+	scanMu     sync.Mutex
+	scanning   bool
+	round      *round
+	generation uint64
+	scanErr    error
 }
 
 // NewService wraps a provider. A nil provider leaves discovery unavailable.
@@ -163,8 +163,18 @@ func (s *Service) Provider() Provider {
 func (s *Service) SetEnabled(enabled bool) {
 	s.mu.Lock()
 	provider := s.provider
+	if s.enabled != enabled {
+		s.generation++
+		if !enabled {
+			s.scanMu.Lock()
+			if s.scanning {
+				s.round.cancel()
+			}
+			s.scanMu.Unlock()
+		}
+	}
 	s.enabled = enabled
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
 	if switchable, ok := provider.(toggleable); ok {
 		switchable.SetEnabled(enabled)
@@ -174,47 +184,67 @@ func (s *Service) SetEnabled(enabled bool) {
 // Scan runs the provider when discovery is enabled. A concurrent call shares
 // the scan that is already in flight.
 func (s *Service) Scan(ctx context.Context) ([]Lead, error) {
+	leads, _, err := s.ScanRound(ctx)
+	return leads, err
+}
+
+type round struct {
+	cancel context.CancelFunc
+	id     uint64
+	done   chan struct{}
+	leads  []Lead
+	err    error
+}
+
+// ScanRound gives all waiters the very same observation, even when the next
+// scan has already begun. Waiters cannot count as additional missed scans.
+func (s *Service) ScanRound(ctx context.Context) ([]Lead, uint64, error) {
 	s.mu.Lock()
-	enabled := s.enabled
-	provider := s.provider
-	s.mu.Unlock()
-
-	if !enabled {
-		return nil, ErrDisabled
+	if !s.enabled {
+		s.mu.Unlock()
+		return nil, 0, ErrDisabled
 	}
+	provider, gen := s.provider, s.generation
 	if provider == nil {
-		return nil, ErrNoProvider
+		s.mu.Unlock()
+		return nil, 0, ErrNoProvider
 	}
-
 	s.scanMu.Lock()
+	s.mu.Unlock()
+	r := s.round
 	if s.scanning {
-		done := s.scanDone
 		s.scanMu.Unlock()
 		select {
-		case <-done:
+		case <-r.done:
+			return append([]Lead(nil), r.leads...), r.id, r.err
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, 0, ctx.Err()
 		}
-		s.scanMu.Lock()
-		leads := append([]Lead(nil), s.scanLeads...)
-		err := s.scanErr
-		s.scanMu.Unlock()
-		return leads, err
 	}
+	var last uint64
+	if r != nil {
+		last = r.id
+	}
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	r = &round{id: last + 1, done: make(chan struct{}), cancel: cancel}
+	s.round = r
 	s.scanning = true
-	s.scanDone = make(chan struct{})
 	s.scanMu.Unlock()
 
-	leads, err := provider.Scan(ctx)
-
+	leads, err := provider.Scan(scanCtx)
+	s.mu.Lock()
+	if s.generation != gen {
+		leads, err = nil, ErrDisabled
+	}
 	s.scanMu.Lock()
-	s.scanLeads = append([]Lead(nil), leads...)
+	s.mu.Unlock()
+	r.leads, r.err = append([]Lead(nil), leads...), err
 	s.scanErr = err
 	s.scanning = false
-	close(s.scanDone)
+	close(r.done)
 	s.scanMu.Unlock()
-
-	return leads, err
+	return leads, r.id, err
 }
 
 // DefaultTimeout bounds one scan.

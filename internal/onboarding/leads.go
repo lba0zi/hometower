@@ -140,6 +140,12 @@ func (m *Manager) DiscoveryActivity() (scanning, failed bool) {
 // SetDiscovery switches optional local discovery on or off.
 func (m *Manager) SetDiscovery(enabled bool) {
 	if m.discovery != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if enabled != m.discovery.Enabled() {
+			m.watch.misses = nil
+			m.watch.epoch++
+		}
 		m.discovery.SetEnabled(enabled)
 	}
 }
@@ -206,7 +212,10 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 	if m.discovery == nil {
 		return nil, discovery.ErrNoProvider
 	}
-	raw, err := m.discovery.Scan(ctx)
+	m.mu.Lock()
+	epoch := m.watch.epoch
+	m.mu.Unlock()
+	raw, round, err := m.discovery.ScanRound(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +223,12 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if epoch != m.watch.epoch || !m.discovery.Enabled() {
+		return nil, discovery.ErrDisabled
+	}
+	if round <= m.watch.round {
+		return m.store.Leads()
+	}
 	devices, err := m.store.Devices()
 	if err != nil {
 		return nil, err
@@ -232,10 +247,13 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 	}
 
 	now := m.clock()
+	observed := map[string]domain.DiscoveryLead{}
+	seenAddresses := map[string]bool{}
 	for _, item := range raw {
 		if item.Address == "" {
 			continue
 		}
+		seenAddresses[item.Address] = true
 		id := leadID(item)
 		if known[strings.ToLower(item.Address)+":"+fmt.Sprint(item.Port)] {
 			continue
@@ -286,9 +304,18 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 		if len(lead.Evidence) == 0 {
 			lead.Evidence = []string{"source:" + strings.ToLower(strings.TrimSpace(item.Source))}
 		}
+		if lead.State == domain.LeadPending {
+			observed[id] = lead
+		}
 		if err := m.store.SaveLead(lead); err != nil {
 			return nil, err
 		}
+	}
+	m.watch.round = round
+	if ctx.Err() == nil {
+		// Existing adopted records can provide a comparison for a changed
+		// address, but never infer a device's connection status from a scan.
+		m.watch.observe(observed, previous, now, seenAddresses)
 	}
 	return m.store.Leads()
 }

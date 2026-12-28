@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const ja: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "名前なし",
+  "watch.name": "名前を設定",
+  "watch.scope": "探索範囲",
+  "watch.all": "既定のネットワーク",
+  "watch.lost": "ネットワーク切断",
+  "watch.help": "探索を一時停止して切り替えます。再起動で既定に戻り、記録は残ります。",
+  "watch.title": "端末の変化",
+  "watch.hint": "最新40件。3回未検出でもオフラインとは限りません。アドレスの変更を確認してください。",
+  "watch.read": "すべて既読にする",
+  "watch.new": "新規検出",
+  "watch.missing": "3回未検出",
+  "watch.returned": "再検出",
+  "watch.moved": "IP変更を確認",
+  "watch.online": "オンライン",
+  "watch.offline": "オフライン",
   "app.title.demo": "HomeTower デモコンソール",
   "app.title.local": "HomeTower ローカルコンソール",
   "app.sub.demo": "合成デバイスのみ · 実機には一切触れません",

@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const de: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "Ohne Namen",
+  "watch.name": "Benennen",
+  "watch.scope": "Suchbereich",
+  "watch.all": "Standardnetze",
+  "watch.lost": "Netz getrennt",
+  "watch.help": "Zum Wechseln Suche pausieren. Neustart setzt die Auswahl zurück. Einträge bleiben sichtbar.",
+  "watch.title": "Geräteaktivität",
+  "watch.hint": "Letzte 40 Änderungen. Drei erfolglose Suchen bedeuten nicht zwingend offline. Adressänderungen prüfen.",
+  "watch.read": "Alle als gelesen markieren",
+  "watch.new": "Neu entdeckt",
+  "watch.missing": "Dreimal nicht erkannt",
+  "watch.returned": "Wieder erkannt",
+  "watch.moved": "IP-Wechsel prüfen",
+  "watch.online": "Online",
+  "watch.offline": "Offline",
   "app.title.demo": "HomeTower Demo-Konsole",
   "app.title.local": "HomeTower lokale Konsole",
   "app.sub.demo": "Nur synthetische Geräte, kein echter Host wird berührt",

@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const ru: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "Без имени",
+  "watch.name": "Задать имя",
+  "watch.scope": "Сеть поиска",
+  "watch.all": "Сети по умолчанию",
+  "watch.lost": "Сеть отключена",
+  "watch.help": "Приостановите поиск для смены сети. При перезапуске выбор сбросится, записи сохранятся.",
+  "watch.title": "События устройств",
+  "watch.hint": "Последние 40 изменений. Три пропуска не означают отключение. Проверьте изменения адреса.",
+  "watch.read": "Прочитать все",
+  "watch.new": "Новое устройство",
+  "watch.missing": "Не найдено 3 раза",
+  "watch.returned": "Снова найдено",
+  "watch.moved": "Проверить смену IP",
+  "watch.online": "В сети",
+  "watch.offline": "Не в сети",
   "app.title.demo": "HomeTower демо-консоль",
   "app.title.local": "HomeTower локальная консоль",
   "app.sub.demo": "Только синтетические устройства, реальные хосты не затрагиваются",

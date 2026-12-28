@@ -2,6 +2,21 @@ import type { MessageKey } from "./en";
 
 export const es: Record<MessageKey, string> = {
   /* shell */
+  "watch.unnamed": "Sin nombre",
+  "watch.name": "Asignar nombre",
+  "watch.scope": "Red de detección",
+  "watch.all": "Redes predeterminadas",
+  "watch.lost": "Red desconectada",
+  "watch.help": "Pausa la detección para cambiar. Al reiniciar se restablece la selección y se conservan los registros.",
+  "watch.title": "Actividad de dispositivos",
+  "watch.hint": "Últimos 40 cambios. Tres ausencias no confirman una desconexión. Verifica los cambios de dirección.",
+  "watch.read": "Marcar todo como leído",
+  "watch.new": "Nuevo dispositivo",
+  "watch.missing": "Ausente 3 veces",
+  "watch.returned": "Detectado de nuevo",
+  "watch.moved": "Verificar cambio de IP",
+  "watch.online": "En línea",
+  "watch.offline": "Sin conexión",
   "app.title.demo": "HomeTower consola de demostración",
   "app.title.local": "HomeTower consola local",
   "app.sub.demo": "Solo dispositivos sintéticos, no se toca ningún host real",
