@@ -279,7 +279,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	c.grant(clientID, deviceID, "command_run")
 	base := "/api/local/devices/" + deviceID
 	version := c.mustGet(base, 200)["inspection"].(map[string]any)["version"]
-	target.server.SetOutput("uname -m", "test-arch password=redactme")
+	target.server.SetOutput("uname -m", "12:34:56 up 23 days, test-arch password=redactme")
 	c.mustPost(base+"/commands", map[string]any{"action": "add", "version": version, "id": "check-arch", "text": "uname -m"}, 200)
 	self := driver.callResult(driver.step(map[string]any{"tool": "connection_check", "arguments": map[string]any{}}))
 	raw, _ := json.Marshal(self)
@@ -299,7 +299,7 @@ func TestM2StandaloneClientDrivesTheLocalMode(t *testing.T) {
 	args["approval_request_id"] = rid
 	result = run()
 	raw, _ = json.Marshal(result)
-	if result["ok"] != true || !strings.Contains(string(raw), "test-arch") || strings.Contains(string(raw), "redactme") {
+	if result["ok"] != true || !strings.Contains(string(raw), "12:34:56 up 23 days, test-arch") || strings.Contains(string(raw), "redactme") {
 		t.Fatal(result)
 	}
 	if run()["ok"] == true || target.server.ExecCountFor("uname -m") != 1 {

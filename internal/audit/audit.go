@@ -38,7 +38,11 @@ var (
 	otherPathRe    = regexp.MustCompile(`/(?:srv|mnt|var|etc|data|opt|boot|usr|storage|sdcard|media|tmp|proc|private)/[^\s",;)\]]*(?:\s+[^\s/",;)\]][^\s",;)\]]*)*`)
 	winPathRe      = regexp.MustCompile(`(?i)(?:[a-z]:|\\\\[a-z0-9._-]+)[\\/][^\s",;)\]]+(?:\s+[^\s/",;)\]][^\s",;)\]]*)*`)
 	userAtHostRe   = regexp.MustCompile(`\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\b`)
-	macRe          = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}[:-]){2,5}[0-9a-f]{2}\b`)
+	// A numeric OUI is indistinguishable from a clock in isolation. Only
+	// preserve the leading clock in an uptime line, including on a second
+	// sanitization by the MCP adapter.
+	uptimeClockRe = regexp.MustCompile(`^[ \t]*(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][ \t]+up[ \t]+`)
+	macRe         = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{2}[:-]){2,5}[0-9a-f]{2}\b`)
 	// The address pattern deliberately carries no word boundary: an address
 	// glued to a preceding digit, as in a truncated remote label, must be
 	// redacted too. Over-redaction is the safe direction here.
@@ -124,7 +128,8 @@ func SanitizeText(s string) string {
 	out = homePathRe.ReplaceAllString(out, "[redacted-home]")
 	out = otherPathRe.ReplaceAllString(out, "[redacted-path]")
 	out = userAtHostRe.ReplaceAllString(out, "[redacted-user]")
-	out = macRe.ReplaceAllString(out, "[redacted-mac]")
+	clock := uptimeClockRe.FindString(out)
+	out = clock + macRe.ReplaceAllString(out[len(clock):], "[redacted-mac]")
 	out = ipv4Re.ReplaceAllString(out, "[redacted-ip]")
 	out = ipv6Re.ReplaceAllStringFunc(out, redactIPv6Candidate)
 	out = strings.TrimSpace(out)

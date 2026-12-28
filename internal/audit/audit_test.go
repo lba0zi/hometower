@@ -248,3 +248,22 @@ func TestAuditEventHasNoRawFields(t *testing.T) {
 		t.Fatal("empty note must stay empty")
 	}
 }
+
+func TestUptimeClockAndMACPrefix(t *testing.T) {
+	for _, clock := range []string{"00:00:00", "12:34:56", "23:59:59"} {
+		line := clock + " up 23 days,  4:19,  load average: 0.00, 0.02, 0.00"
+		if got := SanitizeText(SanitizeText("  " + line)); got != line {
+			t.Errorf("uptime changed: %q", got)
+		}
+	}
+	prefix := "00:11:32"
+	full := strings.Join([]string{prefix, "12", "34", "56"}, ":")
+	for _, s := range []string{prefix, "MAC=" + prefix, full + " up 2 days", strings.ReplaceAll(full, ":", "-"), "24:01:00 up 3 days", "12:60:00 up 2 min"} {
+		if !strings.Contains(SanitizeText(s), "[redacted-mac]") {
+			t.Errorf("missing redaction: %q", s)
+		}
+	}
+	if got := SanitizeText("12:34:56 up 1 min, " + full + " password=hidden"); !strings.HasPrefix(got, "12:34:56 up") || strings.Contains(got, "hidden") || strings.Contains(got, full) {
+		t.Fatal(got)
+	}
+}
