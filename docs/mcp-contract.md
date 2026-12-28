@@ -305,30 +305,32 @@ names and client display names never enter error text or audit text.
 
 ## Sensitive field exclusion
 
-Never returned by any tool, and never written to the audit log:
+The adapter projects structured results onto tool-specific fields. It excludes
+raw device addresses, MACs, SSH host keys, login details, local paths and
+credentials from device metadata. Registered command IDs stand in for command
+lines. Audit records store operation metadata and a summary, without fields
+for raw command input, stdout or terminal transcripts.
 
-- network addresses of devices (IPv4 and compressed/full IPv6)
-- MAC addresses (colon- or hyphen-delimited) and MAC OUI prefixes
-- host keys or fingerprints (`SHA256:...` and similar)
-- user names, home directories, POSIX paths and Windows or UNC paths
-- free-form service descriptions and raw filesystem columns
-- raw command lines and raw command output
-- credentials, tokens, keys or environment variables
-- arbitrary rejected argument names or tool names and client display names
-
-The audit record has no field that could hold them. See
-[docs/architecture-and-threat-model.md](architecture-and-threat-model.md).
+Content needs a separate review. Authorized file reads and downloads can
+return the file contents. A [registered command](controlled-commands.md) can
+return a filtered stdout excerpt. Treat remote content as untrusted. Filtering
+cannot guarantee removal of every secret. Only register non-sensitive files
+and commands whose outputs are suitable for the client. Never put credentials
+in arguments, names or command output. See the
+[trust model](architecture-and-threat-model.md).
 
 ## No management method on this channel
 
-The adapter has no management method. There is no way for an MCP client to
-approve or deny a request, to open one, to revoke a grant, to engage or release
-the emergency stop, or to read the queue, the audit trail or the console state.
-Every such method is refused with `-32601`.
+A client can submit an onboarding request when enabled, request an additional
+permission on a visible device with `request_access`, and check its own request
+with `access_status`. A client with a matching grant can also propose changes
+and request permission to execute a registered command. Opening a request
+does not approve it. Approving a permission does not execute the operation.
 
-Those actions belong to the loopback console, which requires the local session
-token. This is the M0 architecture rule: the web console owns approval, policy
-and revocation, and the MCP interface can only ask.
+Only the local operator can decide requests, grant or revoke permissions,
+control the emergency stop and inspect the management queue and audit trail.
+The adapter exposes no management methods. Unknown JSON-RPC methods return
+`-32601`. The local console requires its session token for mutations.
 
 ## Local inspection mode (M2)
 

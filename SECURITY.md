@@ -5,7 +5,7 @@
 HomeTower is a local-first controller for devices on your own LAN. It has two
 strictly separated modes: a synthetic demo mode that never touches a ledger,
 keyring, network or SSH key, and a local mode that performs real device
-takeover and read-only inspection. The security controls are described in
+onboarding, inspection and authorized changes. The security controls are described in
 [docs/architecture-and-threat-model.md](docs/architecture-and-threat-model.md).
 
 ## Supported versions
@@ -16,10 +16,10 @@ takeover and read-only inspection. The security controls are described in
 
 ## Trust boundary: single-user trusted workstations
 
-HomeTower v0.1.0 binds its HTTP console and agent channel to TCP loopback
+HomeTower binds its HTTP console and agent channel to TCP loopback
 (`127.0.0.1` / `::1`). **TCP loopback carries no per-user operating system
 authentication:** any local process running as the same OS user can reach the
-console. HomeTower v0.1.0 is therefore intended for **single-user trusted
+console. HomeTower is therefore intended for **single-user trusted
 workstations** only.
 
 The strong separation between the MCP tool channel and the operator management
@@ -28,6 +28,24 @@ a client credential) is a protocol and method-isolation boundary; it is **not**
 a multi-user OS account isolation feature. Do not expose the console through a
 tunnel or reverse proxy, and do not run untrusted code under the same account
 as the controller.
+
+## v0.2.0 candidate controls
+
+- The [Web SSH terminal](docs/quickstart.md#web-ssh-terminal) runs with the
+  remote login account's full privileges. It is available only in the local
+  console. Shell commands do not inherit file-manager directory limits,
+  backups or per-command approval. Audit records cover sessions, not typed
+  commands or output. Disconnecting cannot undo changes or guarantee a
+  detached process stopped.
+- The local owner can manage services, processes, power and files. Limit
+  [SFTP directories](docs/authorized-directories.md) to trusted locations.
+  Protect local snapshots and remote backups separately. Coordinate changes
+  with other writers and verify the result before relying on a restore.
+- An agent can [request access](docs/mcp-contract.md#requesting-access)
+  but cannot grant it. A device's command grant exposes all its registered
+  IDs, including later additions. Each [command](docs/controlled-commands.md)
+  requires its own execution approval. Review the command and account before
+  approving. Never register programs that could expose sensitive output.
 
 ## Reporting a vulnerability privately
 
@@ -69,14 +87,14 @@ Security Advisories once a fix is available.
   the single OS account as the trust boundary and do not run untrusted code on
   the same workstation.
 - MCP method isolation keeps agent clients away from management endpoints, but
-  it does not replace OS account separation; multi-user accounts are not
-  implemented in v0.1.0.
+  it does not isolate OS accounts. Use a trusted single-user workstation.
 - The ledger stores only client token hashes. A manual token is shown once.
   The default connection stores its token in the OS keyring for the same
   local account. Use a separate identity for each additional agent. Copying
   the same configuration shares the same grants. The command can include a
-  local installation path. MCP tool answers are projected through strict agent-safe shapes
-  and redacted free text before they leave the adapter.
+  local installation path. Review both structured fields and the
+  contents of files and command output before granting access. Free-text
+  filtering cannot guarantee that every secret has been removed.
 - Device private keys never leave the local operating system keyring. The
   local installer sends passwords only over pinned SSH and clears temporary
   buffers on a best-effort basis. Passwords default to single use. Only an
