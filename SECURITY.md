@@ -12,6 +12,7 @@ onboarding, inspection and authorized changes. The security controls are describ
 
 | Version | Status | Notes |
 | --- | --- | --- |
+| 0.2.x | Supported | Local console, device operations and MCP adapter |
 | 0.1.x | Supported | Public preview: demo and local modes, loopback console and MCP adapter |
 
 ## Trust boundary: single-user trusted workstations
@@ -29,7 +30,7 @@ a multi-user OS account isolation feature. Do not expose the console through a
 tunnel or reverse proxy, and do not run untrusted code under the same account
 as the controller.
 
-## v0.2.0 candidate controls
+## v0.2.0 controls
 
 - The [Web SSH terminal](docs/quickstart.md#web-ssh-terminal) runs with the
   remote login account's full privileges. It is available only in the local

@@ -12,7 +12,9 @@
 
 **Stop installing bloated AI agent clients on every device at home — HomeTower manages and configures your entire LAN over SSH.**
 
-## v0.2.0 candidate · unpublished
+## v0.2.0
+
+[Download HomeTower v0.2.0](https://github.com/lba0zi/hometower/releases/tag/v0.2.0)
 
 Select a device to inspect 30 days of resource history or enable [alerts](docs/monitoring.md). On managed Linux SSH devices the local owner can open a terminal, manage services, inspect logs and processes, and edit and restore files in [authorized directories](docs/authorized-directories.md). The terminal runs with the remote login account's privileges.
 
@@ -38,7 +40,7 @@ HomeTower takes a different route. Run one zero-dependency binary on a single co
 
 5. **Offline Aurora Bento console in 10 languages**: Dark and light themes, zero external links and zero external fonts, ten built-in interface languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `ru`) with automatic browser locale detection plus a top-bar switcher and `?lang=<code>`, and two strictly separated modes — Demo and Local.
 
-**v0.2.0 release candidate.** Correct a discovery hint, pin the host key, verify access and review each client's permissions. On Linux SSH, the console can preview edits or uploads to opted-in files. An agent with a separate grant can propose changes and check its own requests. Each write and restore needs a fresh local confirmation. The pilot requires Python 3, a private directory and cooperative locking. Leave it disabled if other writers cannot cooperate. [Release notes](docs/releases/v0.2.0.md) · [Synthetic preview](docs/screenshots/v0.2.0/change-en.png)
+**v0.2.0.** Correct a discovery hint, pin the host key, verify access and review each client's permissions. On Linux SSH, the console can preview edits or uploads to opted-in files. An agent with a separate grant can propose changes and check its own requests. Each write and restore needs a fresh local confirmation. The pilot requires Python 3, a private directory and cooperative locking. Leave it disabled if other writers cannot cooperate. [Release notes](docs/releases/v0.2.0.md) · [Synthetic preview](docs/screenshots/v0.2.0/change-en.png)
 
 > See [docs/compatibility.md](docs/compatibility.md) for what is verified and what still awaits real-hardware testing (macOS, Windows, Android devices, and more).
 
@@ -89,7 +91,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mo
 
 Demo mode uses only synthetic `.example` devices, reads no real credentials and makes no outbound connections; local mode uses the system credential store and a SQLite database outside the repository, with LAN discovery on by default. From a release archive, run `./hometowerd --mode demo --addr 127.0.0.1:8080` directly. See [docs/quickstart.md](docs/quickstart.md) for the full device takeover and MCP walkthrough.
 
-> **Trust boundary:** TCP loopback (`127.0.0.1`) has no per-user OS authentication. HomeTower v0.1.0 is intended for single-user trusted workstations; the MCP method isolation boundary is not multi-user OS account isolation.
+> **Trust boundary:** TCP loopback (`127.0.0.1`) has no per-user OS authentication. HomeTower v0.2.0 is intended for single-user trusted workstations; the MCP method isolation boundary is not multi-user OS account isolation.
 
 ## Docs and license
 
@@ -98,7 +100,7 @@ Demo mode uses only synthetic `.example` devices, reads no real credentials and 
 - [docs/mcp-contract.md](docs/mcp-contract.md) — MCP tool contract
 - [docs/compatibility.md](docs/compatibility.md) — compatibility and verification matrix
 - [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — troubleshooting and full uninstall
-- [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md) — v0.1.0 release notes
+- [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md) — v0.2.0 release notes
 - [CHANGELOG.md](CHANGELOG.md) — changelog
 - [SECURITY.md](SECURITY.md) — vulnerability reporting
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contributing

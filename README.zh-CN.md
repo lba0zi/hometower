@@ -12,7 +12,9 @@
 
 **别给你家所有的设备都安装上臃肿的 Agent 客户端了，HomeTower 通过 SSH 帮你管理配置局域网中所有设备。**
 
-## v0.2.0 候选版 · 尚未发布
+## v0.2.0
+
+[下载正式版 v0.2.0](https://github.com/lba0zi/hometower/releases/tag/v0.2.0)
 
 从设备连接图选择设备，查看最近 30 天的资源趋势，按需开启[异常提醒](docs/monitoring.md)。在受管 Linux SSH 设备上，本机所有者可以使用终端、管理服务、查看日志和进程、在[授权目录](docs/authorized-directories.md)内编辑和恢复文件。终端按远端登录账户的权限运行。
 
@@ -38,7 +40,7 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 5. **10 语种离线 Aurora Bento 控制台**：深浅双主题、零外链、零外部字体，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`ru` 十种界面语言，自动检测浏览器语言并支持顶栏切换或 `?lang=<code>`；提供「演示模式（Demo）」与「本地模式（Local）」两种严格隔离的运行模式。
 
-**v0.2.0 本地候选版**。从修正设备识别、核对指纹到验证接入和查看客户端权限，都可以在控制台完成。Linux SSH 文件变更试点默认关闭。启用后，所有者可以上传或编辑并预览，另行授权的 Agent 可以提议修改、查询自己的请求。写入和恢复均须在本机逐次确认。远端须具备 Python 3 和私有专用目录，无法保证所有写入方遵守目录锁时请保持只读。[发布说明](docs/releases/v0.2.0.md) · [操作与限制](docs/v0.2.0-m3.md) · [合成预览](docs/screenshots/v0.2.0/change-zh-CN.png)
+**v0.2.0**。从修正设备识别、核对指纹到验证接入和查看客户端权限，都可以在控制台完成。Linux SSH 文件变更试点默认关闭。启用后，所有者可以上传或编辑并预览，另行授权的 Agent 可以提议修改、查询自己的请求。写入和恢复均须在本机逐次确认。远端须具备 Python 3 和私有专用目录，无法保证所有写入方遵守目录锁时请保持只读。[发布说明](docs/releases/v0.2.0.md) · [操作与限制](docs/v0.2.0-m3.md) · [合成预览](docs/screenshots/v0.2.0/change-zh-CN.png)
 
 > 已验证与仍待真机验证的范围（macOS、Windows、Android 真机等）见 [docs/compatibility.md](docs/compatibility.md)。
 
@@ -95,7 +97,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mo
 
 演示模式只使用合成的 `.example` 设备，不读取真实凭据，也不发起任何外联；本地模式使用系统凭据库与仓库之外的 SQLite 数据库，并默认开启局域网探测。发行包解压后直接运行 `./hometowerd --mode demo --addr 127.0.0.1:8080` 即可。完整的设备接管与 MCP 接入步骤见 [docs/quickstart.md](docs/quickstart.md)。
 
-> **信任边界**：TCP 回环地址（`127.0.0.1`）没有按操作系统用户区分的认证，任何以同一用户运行的本机进程都能访问控制台。HomeTower v0.1.0 面向**单用户可信工作站**；MCP 方法隔离边界不等于多用户操作系统账号隔离。
+> **信任边界**：TCP 回环地址（`127.0.0.1`）没有按操作系统用户区分的认证，任何以同一用户运行的本机进程都能访问控制台。HomeTower v0.2.0 面向**单用户可信工作站**；MCP 方法隔离边界不等于多用户操作系统账号隔离。
 
 ## 文档导航与开源协议
 
@@ -104,7 +106,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mo
 - [docs/mcp-contract.md](docs/mcp-contract.md) — MCP 工具契约
 - [docs/compatibility.md](docs/compatibility.md) — 兼容性与验证矩阵
 - [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — 故障排查与完整卸载
-- [docs/releases/v0.1.0.md](docs/releases/v0.1.0.md) — v0.1.0 发布说明
+- [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md) — v0.2.0 发布说明
 - [CHANGELOG.md](CHANGELOG.md) — 变更日志
 - [SECURITY.md](SECURITY.md) — 漏洞报告流程
 - [CONTRIBUTING.md](CONTRIBUTING.md) — 参与贡献
