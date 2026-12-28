@@ -919,6 +919,21 @@ test("the connection map matches IDs, filters grants, and never treats old readi
   await act(() => agents[0].click());
   assert.deepEqual(units.map(u => u.dataset.dim), ["false", "false", "true", "true", "true", "true", "true", "true"]);
   await act(() => units[0].click());
+  const historyURL = "/api/local/devices/d0/resources?range=1h";
+  const history = calls.filter(c => c.url === historyURL);
+  assert.equal(history.length, 1);
+  const point = { at: 10000, last: 8, mean: 8, min: 8, max: 8, count: 1 };
+  await act(() => history[0].resolve(Response.json({
+    end: 11000, step: 60000, series: { cpu: [point], memory: [{ ...point, last: 42 }] },
+  })));
+  const scope = main.querySelector(".b-quick + .resource-scope");
+  assert.equal(scope.querySelector(".rs-stats strong").textContent, "8 %");
+  await act(() => scope.querySelector(".rs-metrics button:last-child").click());
+  assert.equal(scope.querySelector(".rs-stats strong").textContent, "42 %");
+  await act(() => scope.querySelector(".rs-zoom").click());
+  assert.equal(scope.dataset.expanded, "true");
+  await act(() => scope.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  assert.equal(scope.dataset.expanded, "false");
   assert.equal(main.querySelectorAll(".cm-event").length, 1);
   assert.equal(main.querySelectorAll(".cm-grant").length, 2); // retained paused grant, no revoked one
   assert.ok(!main.textContent.includes("private-note"));
@@ -936,19 +951,20 @@ test("the connection map matches IDs, filters grants, and never treats old readi
   assert.equal(dots(), 0);
   assert.ok(units.every(n => n.dataset.tone === "paused"));
   assert.equal(main.querySelector(".cm-detail .b-quick").disabled, true);
+  assert.equal(main.querySelector(".resource-scope"), null);
   await render({ grants: [] });
   assert.ok(units.every(n => n.dataset.dim === "true"));
   assert.equal(main.querySelector(".cm-grant"), null);
   await act(() => main.querySelector(".cm-detail").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   assert.equal(main.querySelector(".cm-detail"), null);
   assert.equal(document.activeElement, units[0]);
-  const last = calls.at(-1);
+  const last = calls.filter(c => c.url === "/api/local/activity").at(-1);
   Object.defineProperty(document, "hidden", { value: true });
   await act(() => document.dispatchEvent(new window.Event("visibilitychange")));
   assert.ok(last.signal.aborted);
   await act(() => last.resolve(Response.json({ operations: [{ deviceId: "d0", action: "system_health" }] })));
   assert.equal(dots(), 0);
-  assert.ok(calls.every(c => c.url === "/api/local/activity" && c.method === "GET"));
+  assert.ok(calls.every(c => ["/api/local/activity", historyURL].includes(c.url) && c.method === "GET"));
 });
 
 test("a demo connection map uses only its own grants and does not invent SSH links", async () => {

@@ -18,7 +18,7 @@ export default function ResourceChart({ id, view }: { id: string; view: Inspecti
   const root = useRef<HTMLElement>(null);
   function resize(next: boolean) {
     expand(next);
-    requestAnimationFrame(() => root.current?.scrollIntoView({block:"nearest"}));
+    window.requestAnimationFrame(() => root.current?.scrollIntoView?.({block:"nearest"}));
   }
   const [selected,select] = useState("cpu");
   const [result,save] = useState<{span: Span; data?:ResourceHistory}>();
