@@ -1423,7 +1423,7 @@ test("home, map and management panel distinguish setup from a successful network
     ["pairable", "online", false, "pending", "未接入", "待验证连接"],
     ["managed", "online", false, "online", "已接入", "在线"],
     ["managed", "offline", false, "offline", "已接入", "离线"],
-    ["managed", "unknown", false, "unknown", "已接入", "未知"],
+    ["managed", "unknown", false, "unknown", "已接入", "待确认"],
     ["managed", "online", true, "paused", "已接入", "访问已暂停"],
     ["revoked", "online", false, "revoked", "已撤销", ""],
     ["unsupported", "online", false, "unsupported", "暂不支持", ""],
