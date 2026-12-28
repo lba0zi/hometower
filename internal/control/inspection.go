@@ -15,6 +15,8 @@ import (
 // pool are protected by Manager.mu. Network and keyring I/O never hold it.
 type inspectionLane struct {
 	files                 fileTicket
+	terminal              *terminalSession
+	terminalTicket        terminalTicket
 	contact               contactEvidence
 	preview               servicePreview
 	processes             map[string]executor.Process

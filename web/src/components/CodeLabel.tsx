@@ -4,6 +4,7 @@ import type { MessageKey, Translate } from "../i18n";
 // A new wire value must never inherit an unrelated label (e.g. a result called "approved").
 const labels = {
   action: {
+    ssh_terminal: "pty.title",
     sftp_edit:"sftp.edit", sftp_open:"sftp.openText", sftp_delete:"sftp.delete", sftp_overwrite:"sftp.overwrite", sftp_versions:"sftp.versions", sftp_restore:"sftp.restore",
     sftp_list: "sftp.open", sftp_download: "code.file_download", sftp_upload: "sftp.upload", sftp_mkdir: "sftp.mkdir", sftp_rename: "sftp.rename", sftp_preview: "sftp.review",
     service_logs: "mon.logs", service_processes: "mon.proc", service_terminate: "mon.end", service_process_preview: "mon.review",

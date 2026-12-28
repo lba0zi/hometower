@@ -1,0 +1,33 @@
+.ht-pty {
+  min-width: 0;
+  border-left: 3px solid var(--brand);
+  overflow-wrap: anywhere;
+}
+.ht-pty .svc-head bdi,
+.ht-pty .svc-actions bdi {
+  font: bold 14px monospace;
+  color: var(--brand);
+}
+.ht-pty [role="status"],
+.ht-pty .svc-confirm strong {
+  color: var(--signal);
+}
+.ht-glass {
+  height: clamp(245px, 48vh, 620px);
+  min-width: 0;
+  padding: 10px;
+  margin: 12px 0;
+  background: #020906;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px #235437;
+}
+.ht-glass .xterm {
+  height: 100%;
+  overflow-wrap: normal;
+  line-height: normal;
+  letter-spacing: normal;
+  text-align: left;
+}
+.ht-glass:focus-within {
+  box-shadow: inset 0 0 0 1px #68fa99;
+}

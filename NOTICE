@@ -41,6 +41,8 @@ packages emitted by the frontend build.
 The web console bundles the following runtime packages, pinned by
 web/pnpm-lock.yaml. Vite contributes browser-side helpers generated at build time.
 
+    npm @xterm/addon-fit 0.11.0 | MIT
+    npm @xterm/xterm 6.0.0 | MIT
     npm react 19.3.1 | MIT
     npm react-dom 19.3.1 | MIT
     npm scheduler 0.28.0 | MIT

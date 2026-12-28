@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -292,6 +294,13 @@ func (s *Server) staticHandler() http.Handler {
 			} else {
 				name = "index.html"
 			}
+		}
+		if name == "index.html" && s.isLocal() {
+			// Allow only xterm's generated style elements without enabling arbitrary inline CSS.
+			nonce := rand.Text()
+			content = bytes.Replace(content, []byte("<head>"), []byte(`<head><meta name="ht-style" content="`+nonce+`">`), 1)
+			const csp = "Content-Security-Policy"
+			w.Header().Set(csp, strings.Replace(w.Header().Get(csp), "style-src 'self'", "style-src 'self' 'nonce-"+nonce+"'", 1))
 		}
 		w.Header().Set("Content-Type", contentTypeFor(name))
 		w.Header().Set("Cache-Control", "no-store")

@@ -928,3 +928,17 @@ export function transfer(id: string, version: string, q: Transfer) {
     token?: string;
   }>(`/api/local/devices/${encodeURIComponent(id)}/sftp`, { version, ...q });
 }
+
+// Interactive keystrokes are never replayed, including across service restarts.
+export async function terminalRequest(id: string, body: object, signal?: AbortSignal) {
+  const res = await fetch(`/api/local/devices/${encodeURIComponent(id)}/terminal`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", [CSRF_HEADER]: csrfToken },
+    body: JSON.stringify(body),
+    signal,
+    cache: "no-store",
+    redirect: "error",
+  });
+  if (!res.ok) throw new Error("Terminal request rejected");
+  return res;
+}

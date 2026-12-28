@@ -436,3 +436,29 @@ the destination before retrying any uncertain result. Use trusted, private
 directories only. SFTP v3 path checks cannot prevent another writer from
 replacing a directory during the operation. Audit records exclude names,
 paths, contents and confirmation tokens.
+
+### Web SSH terminal
+
+In Device settings on a managed Linux SSH device, choose Web SSH terminal.
+Check the account and address before confirming within 60 seconds. Only the
+local owner console can open a session. No terminal route is available to MCP.
+The session uses a separate connection with the stored device key and pinned
+host identity. It never installs keys, changes SSH settings or tries a password.
+
+**Commands immediately have the full privileges of the remote login account.**
+This includes root privileges for a root login. File manager restrictions,
+automatic backups and per-operation approvals do not apply to shell commands.
+Disconnecting or using emergency stop cannot undo changes or guarantee that a
+detached remote process has exited.
+
+HomeTower's standard device key disallows PTY allocation. Where the SSH server
+permits a shell without a PTY, type one command per line and press Enter.
+The working directory persists. Avoid password prompts, interactive editors and
+full-screen tools in this mode. When PTY is permitted, the interactive screen
+supports resizing and mobile control keys. Devices that deny shell requests
+cannot open a terminal.
+
+One active terminal per device. Closing the panel, reloading the page, emergency
+stop, five minutes without input or the 30-minute session limit disconnects it.
+The local audit records the session, not its input or output. The remote machine
+may keep its own shell history and logs. Use only trusted devices.

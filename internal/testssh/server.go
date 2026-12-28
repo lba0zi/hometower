@@ -179,6 +179,7 @@ type Options struct {
 
 // Server is an isolated loopback SSH server.
 type Server struct {
+	denyPTY      bool
 	files        *sftp.Handlers
 	fileRoot     string
 	writeHandler func(ssh.Channel) int
@@ -771,10 +772,24 @@ func (s *Server) EnableSFTP() {
 	s.files = &h
 }
 
+func (s *Server) DenyPTY() { s.mu.Lock(); defer s.mu.Unlock(); s.denyPTY = true }
+
 func (s *Server) handleSession(channel ssh.Channel, requests <-chan *ssh.Request) {
 	defer channel.Close()
 	for request := range requests {
 		switch request.Type {
+		case "shell":
+			_ = request.Reply(true, nil)
+			go func() {
+				for req := range requests {
+					if req.WantReply {
+						_ = req.Reply(req.Type == "window-change", nil)
+					}
+				}
+			}()
+			_, _ = channel.Write([]byte("HT-TEST> "))
+			_, _ = io.Copy(channel, channel)
+			return
 		case "subsystem":
 			s.mu.Lock()
 			h := s.files
@@ -796,7 +811,12 @@ func (s *Server) handleSession(channel ssh.Channel, requests <-chan *ssh.Request
 			status := s.run(channel, command)
 			_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
 			return
-		case "env", "pty-req", "window-change":
+		case "pty-req":
+			s.mu.Lock()
+			deny := s.denyPTY
+			s.mu.Unlock()
+			_ = request.Reply(!deny, nil)
+		case "env", "window-change":
 			if request.WantReply {
 				_ = request.Reply(true, nil)
 			}
