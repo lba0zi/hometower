@@ -16,6 +16,7 @@ type Change struct {
 	At       time.Time `json:"at"`
 }
 type discoveryWatch struct {
+	last              *discovery.Summary
 	round, seq, epoch uint64
 	misses            map[string]int
 	changes           []Change
@@ -23,6 +24,7 @@ type discoveryWatch struct {
 
 func (w *discoveryWatch) reset() {
 	w.epoch++
+	w.last = nil
 	w.misses = nil
 	w.changes = nil
 }
@@ -100,12 +102,16 @@ func (w *discoveryWatch) observe(seen, prior map[string]domain.DiscoveryLead, no
 func (m *Manager) DiscoveryOverview() (discovery.Scope, []Change) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.overview()
+}
+func (m *Manager) overview() (discovery.Scope, []Change) {
 	var s discovery.Scope
 	if m.discovery != nil {
 		if l, ok := m.discovery.Provider().(*discovery.LAN); ok {
 			s = l.Scope()
 		}
 	}
+	s.Last = m.watch.last
 	return s, append([]Change(nil), m.watch.changes...)
 }
 

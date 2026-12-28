@@ -273,6 +273,21 @@ func (s systemNeighborSource) Neighbors(ctx context.Context) ([]Neighbor, error)
 	}
 }
 
+// Exclude known container bridges and host-only adapters. A physical LAN
+// may use any private prefix, so do not blacklist address ranges.
+func virtualAdapter(name string) bool {
+	name = strings.ToLower(name)
+	if strings.HasPrefix(name, "br-") && len(name) == 15 && strings.Trim(name[3:], "abcdef0123456789") == "" {
+		return true
+	}
+	for _, prefix := range []string{"docker", "veth", "virbr", "vmnet", "vboxnet", "podman", "cni", "vethernet (default switch", "vethernet (wsl", "vethernet (docker", "virtualbox host-only", "vmware network adapter"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // localInterfaceNetworks returns the host's active non-loopback networks and
 // its own addresses.
 func localInterfaceNetworks() ([]*net.IPNet, []net.IP) {
@@ -283,7 +298,7 @@ func localInterfaceNetworks() ([]*net.IPNet, []net.IP) {
 	networks := make([]*net.IPNet, 0, 4)
 	own := make([]net.IP, 0, 8)
 	for _, iface := range interfaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || virtualAdapter(iface.Name) {
 			continue
 		}
 		addrs, err := iface.Addrs()

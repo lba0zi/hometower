@@ -1860,6 +1860,10 @@ test("the discovery scope follows real scan activity and never starts a scan by 
     onToggle: toggle, onScan: scan, onSweepEnd: settled, ...props,
   })));
   const state = () => main.querySelector(".scope-head").dataset.state;
+  await render({ last: { total: 0, identified: 0, named: 0, managedMatches: 0 } });
+  assert.equal(main.querySelector("dd").textContent, "—");
+  await render({ count: 12, last: { total: 3, identified: 2, named: 1, managedMatches: 2 } });
+  assert.deepEqual([...main.querySelectorAll("dd")].map(d => d.textContent), ["67%", "1/3", "2"]);
   await render({});
   assert.equal(state(), "paused");
   const [enable, start] = main.querySelectorAll("button");

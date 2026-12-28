@@ -48,6 +48,20 @@ func serviceTag(service string) string {
 		return "Device Info"
 	case AirPlayService:
 		return "AirPlay"
+	case "_ipp._tcp.local.":
+		return "IPP"
+	case "_ipps._tcp.local.":
+		return "IPPS"
+	case "_raop._tcp.local.":
+		return "AirTunes"
+	case "_hap._tcp.local.":
+		return "HomeKit"
+	case "_companion-link._tcp.local.":
+		return "Companion Link"
+	case "_googlezone._tcp.local.":
+		return "Cast Group"
+	case "_matter._tcp.local.":
+		return "Matter"
 	case GoogleCastService:
 		return "Google Cast"
 	default:

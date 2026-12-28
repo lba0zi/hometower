@@ -393,3 +393,6 @@
 .ht-watch strong {color:var(--brand)}
 .ht-watch strong:is([data-kind="missing"],[data-kind="moved"],[data-kind="offline"]) {color:var(--signal)}
 @media(max-width:850px){.ht-watch li{grid-template-columns:1fr 1fr}.ht-watch code,.ht-watch time{font-size:12px}}
+.watch-history {display:flex;align-items:center;gap:10px;padding:14px 0;cursor:pointer;font-size:14px}
+.watch-history input {accent-color:var(--brand);width:16px;height:16px}
+.scope-console dd {overflow-wrap:anywhere}

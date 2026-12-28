@@ -716,12 +716,12 @@ func (s *Server) localProposalReject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) localLeads(w http.ResponseWriter, _ *http.Request) {
-	leads, err := s.cfg.Onboarding.Leads()
+	leads, scope, changes, err := s.cfg.Onboarding.DiscoverySnapshot()
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return
 	}
-	scope, changes := s.cfg.Onboarding.DiscoveryOverview()
+
 	writeJSON(w, http.StatusOK, map[string]any{"leads": leads, "scope": scope, "changes": changes})
 }
 

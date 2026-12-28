@@ -57,6 +57,13 @@ func DefaultQueries() []string {
 		DeviceInfoService,
 		AirPlayService,
 		GoogleCastService,
+		"_ipp._tcp.local.",
+		"_ipps._tcp.local.",
+		"_raop._tcp.local.",
+		"_hap._tcp.local.",
+		"_companion-link._tcp.local.",
+		"_googlezone._tcp.local.",
+		"_matter._tcp.local.",
 	}
 }
 

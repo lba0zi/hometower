@@ -9,7 +9,8 @@ export type Notice = {
   kind: "new" | "missing" | "returned" | "moved" | "online" | "offline";
   previous?: string;
 };
-export type NetworkScope = { selected: string; networks: { id: string; label: string }[] };
+export type ScanSummary = { at: string; total: number; named: number; identified: number; managedMatches: number };
+export type NetworkScope = { last?: ScanSummary; history?: string[]; selected: string; networks: { id: string; label: string }[] };
 export type Bulletin = { changes: Notice[]; scope?: NetworkScope };
 
 // Managed reachability is independent of multicast visibility. Use only

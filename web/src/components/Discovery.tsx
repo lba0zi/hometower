@@ -219,7 +219,7 @@ function sourceLabel(source: string, t: ReturnType<typeof useT>): string {
 
 export default function Discovery({
   watch,
-  leads,
+  leads: records,
   discoveryEnabled,
   scanning = false,
   scanFailed = false,
@@ -248,6 +248,10 @@ export default function Discovery({
   const [editKind, setEditKind] = useState<string>("");
   const [editOS, setEditOS] = useState<string>("");
 
+  const [history, setHistory] = useState(false);
+  const hidden = useMemo(() => new Set(watch?.scope?.history), [watch?.scope?.history]);
+  const leads = useMemo(() => history ? records.filter(l => hidden.has(l.id)) : records.filter(l => !hidden.has(l.id)), [history, records, hidden]);
+  const last = watch?.scope?.last;
   const groups = useMemo(() => {
     const seen: string[] = [];
     for (const lead of leads) {
@@ -312,14 +316,21 @@ export default function Discovery({
     <article className="card discovery">
       <DiscoveryScope
         enabled={discoveryEnabled} manual={scanning} failed={scanFailed} busy={busy}
-        count={leads.length} identified={identifiedCount} connectable={connectableCount}
-        lastSeen={lastSeen && formatStamp(lastSeen, lang)}
+        last={last} count={leads.length} identified={identifiedCount} connectable={connectableCount}
+        lastSeen={last ? formatStamp(last.at, lang) : lastSeen && formatStamp(lastSeen, lang)}
         onSweepEnd={onSweepEnd}
         onToggle={() => void guard(() => onToggle(!discoveryEnabled))}
         onScan={() => void guard(onScan)}
       />
 
       {watch && <DiscoveryWatch watch={watch} locked={busy || scanning || discoveryEnabled} />}
+      {(hidden.size > 0 || history) && <label className="watch-history">
+        <input type="checkbox" checked={history} onChange={e => {
+          setHistory(e.currentTarget.checked);
+          setGroupFilter(""); setFilter("all"); setExpanded(false); setQuery(""); setEditingId(""); setHideRandomized(false);
+        }} />
+        {t("watch.history")} ({hidden.size})
+      </label>}
       {leads.length > 0 && (
         <>
           <div className="discovery-toolbar">

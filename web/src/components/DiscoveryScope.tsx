@@ -9,6 +9,7 @@ type ScopeProps = {
   manual: boolean;
   failed: boolean;
   busy: boolean;
+  last?: import("./DiscoveryWatch").ScanSummary;
   count: number;
   identified: number;
   connectable: number;
@@ -165,6 +166,8 @@ const ScopeArt = memo(function ScopeArt({ count }: { count: number }) {
 
 export function DiscoveryScope(props: ScopeProps) {
   const t = useT();
+  const last = props.last;
+  const rate = last && last.total ? Math.round(100 * last.identified / last.total) + "%" : "—";
   const { enabled, busy, manual, failed, onSweepEnd, count, identified, connectable, lastSeen } = props;
   const state = useSignal(enabled, manual, failed, onSweepEnd);
   const scanning = state === "scanning";
@@ -175,18 +178,23 @@ export function DiscoveryScope(props: ScopeProps) {
   return <>
     <header className="scope-head" data-state={state} data-count={count}>
       <div className="scope-display">
-        <ScopeArt count={count} />
+        <ScopeArt count={last?.total ?? count} />
         <span className="scope-plate" aria-hidden="true"><i /><i /></span>
       </div>
       <div className="scope-console">
         <div className="scope-state" role="status"><i aria-hidden="true"/>{status}</div>
         <h3>{t("disc.title")}</h3>
         <p>{t("disc.sub")}</p>
-        <dl>
+        {last ? <dl aria-live="polite">
+          <div><dt>{t("watch.rate")}</dt><dd>{rate}</dd></div>
+          <div><dt>{t("watch.named")}</dt><dd>{last.named}/{last.total}</dd></div>
+          <div><dt>{t("watch.matched")}</dt><dd>{last.managedMatches}</dd></div>
+        </dl> : <dl>
           <div><dt>{t("disc.stored")}</dt><dd>{String(count).padStart(2, "0")}</dd></div>
           <div><dt>{t("disc.filter.identified")}</dt><dd>{String(identified).padStart(2, "0")}</dd></div>
           <div><dt>{t("disc.filter.connectable")}</dt><dd>{String(connectable).padStart(2, "0")}</dd></div>
-        </dl>
+        </dl>}
+        {last && <small>{last.identified}/{last.total} · {t("watch.basis")}</small>}
         <div className="scope-actions">
           <button type="button" className={enabled ? "btn" : "btn btn-primary"}
             disabled={busy || manual} onClick={props.onToggle}>{enabled ? t("disc.on") : t("disc.off")}</button>
@@ -198,7 +206,7 @@ export function DiscoveryScope(props: ScopeProps) {
         {lastSeen && <small>{t("disc.lastDiscovered")} · {lastSeen}</small>}
       </div>
     </header>
-    {count === 0 && (state === "idle" || state === "paused") &&
+    {(last?.total ?? count) === 0 && (state === "idle" || state === "paused") &&
       <p className="empty">{state === "idle" ? t("disc.empty") : t("disc.emptyPaused")}</p>}
   </>;
 }

@@ -73,3 +73,40 @@ func TestMissHysteresisAndAmbiguousMoves(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundHistory(t *testing.T) {
+	now := time.Now()
+	s := discovery.Scope{Networks: []discovery.Network{{ID: "192.0.2.7/24"}}}
+	leads := []domain.DiscoveryLead{
+		{ID: "old", Address: "192.0.2.8", State: domain.LeadPending},
+		{ID: "elsewhere", Address: "198.51.100.8", State: domain.LeadPending},
+		{ID: "other", Address: "192.0.2.9", State: domain.LeadPending},
+	}
+	managed := map[string]bool{"192.0.2.8": true}
+	if got := historyIDs(leads, s, managed); len(got) != 2 || got[0] != "old" || got[1] != "elsewhere" {
+		t.Fatal(got)
+	}
+	s.Last = &discovery.Summary{At: now}
+	leads = append(leads, domain.DiscoveryLead{ID: "different", Address: "192.0.2.8", State: domain.LeadPending, LastDiscoveredAt: now})
+	if got := historyIDs(leads, s, managed); len(got) != 3 || got[2] != "other" {
+		t.Fatal(got)
+	}
+}
+
+func TestScanCountsKnownEndpointWithoutDuplicatingIt(t *testing.T) {
+	m, _, ledger := newTestManager(t)
+	if err := ledger.SaveDevice(domain.OnboardDevice{ID: "sample", Code: "managed", Address: "192.0.2.8", Port: 22, Adoption: domain.AdoptionManaged}); err != nil {
+		t.Fatal(err)
+	}
+	mock := discovery.NewStatic(discovery.Lead{Address: "192.0.2.8", Hostname: "known.example", Port: 22, Source: "mdns"}, discovery.Lead{Address: "192.0.2.9", Port: 22, Source: "arp"})
+	m.discovery = discovery.NewService(mock)
+	m.SetDiscovery(true)
+	if _, err := m.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m.SetDiscovery(false)
+	rows, s, _, err := m.DiscoverySnapshot()
+	if err != nil || len(rows) != 1 || len(s.History) != 0 || s.Last == nil || s.Last.Total != 2 || s.Last.ManagedMatches != 1 || s.Last.Named != 1 {
+		t.Fatalf("snapshot=%+v rows=%v err=%v", s, rows, err)
+	}
+}

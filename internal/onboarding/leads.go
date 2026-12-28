@@ -315,6 +315,7 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 	if ctx.Err() == nil {
 		// Existing adopted records can provide a comparison for a changed
 		// address, but never infer a device's connection status from a scan.
+		m.watch.last = discovery.Summarize(raw, managedAddresses(devices), now)
 		m.watch.observe(observed, previous, now, seenAddresses)
 	}
 	return m.store.Leads()

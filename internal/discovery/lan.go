@@ -23,6 +23,7 @@ type Scanner interface {
 // a gentle TCP check for SSH and ADB. Every network source is an interface so
 // tests can inject deterministic fakes and never touch a real network.
 type LAN struct {
+	systemScope   bool
 	Timeout       time.Duration
 	MDNS          Scanner
 	SSDP          SSDPScanner
@@ -48,7 +49,7 @@ func NewLAN(timeout time.Duration) *LAN {
 		sideTimeout = 2 * time.Second
 	}
 	return &LAN{
-		Timeout:       timeout,
+		systemScope: true, Timeout: timeout,
 		MDNS:          NewMDNS(sideTimeout),
 		SSDP:          NewSSDP(sideTimeout),
 		Neighbors:     newSystemNeighborSource(),
@@ -323,6 +324,9 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	scanCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	if l.systemScope && len(l.networks()) == 0 {
+		return nil, fmt.Errorf("discovery: no eligible LAN")
+	}
 	var (
 		mdnsLeads []Lead
 		ssdpLeads []Lead
@@ -346,6 +350,10 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 			ssdpLeads, ssdpErr = l.SSDP.Scan(scanCtx)
 		}()
 	}
+	// Read the OS table after multicast replies have populated it.
+	if l.systemScope {
+		wg.Wait()
+	}
 	if l.Neighbors != nil {
 		wg.Add(1)
 		go func() {
@@ -363,6 +371,9 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	if n := selectedNet(ctx); n != nil {
 		networks = []*net.IPNet{n}
 	}
+	if l.systemScope && len(networks) == 0 {
+		return nil, fmt.Errorf("discovery: LAN disconnected")
+	}
 	neighbors = filterNeighbors(neighbors, networks, own)
 	if len(neighbors) > maxNeighborCandidates {
 		neighbors = neighbors[:maxNeighborCandidates]
@@ -375,10 +386,11 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 		return nil, fmt.Errorf("discovery: LAN scan failed: mdns: %v; ssdp: %v; neighbors: %v", mdnsErr, ssdpErr, neighErr)
 	}
 	merged := mergeLeads(mdnsLeads, ssdpLeads, neighborLeads)
-	if selectedNet(ctx) != nil {
+	if l.systemScope || selectedNet(ctx) != nil {
 		out := merged[:0]
 		for _, v := range merged {
-			if allowedSource(ctx, v.Address) {
+			ip := net.ParseIP(v.Address)
+			if allowedSource(ctx, v.Address) && (!l.systemScope || (isAllowedNeighborIP(ip) && !isOwnIP(ip, own) && inAnyNetwork(ip, networks))) {
 				out = append(out, v)
 			}
 		}

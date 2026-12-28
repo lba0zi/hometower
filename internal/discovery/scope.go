@@ -14,6 +14,8 @@ type Network struct {
 	Label string `json:"label"`
 }
 type Scope struct {
+	Last     *Summary  `json:"last,omitempty"`
+	History  []string  `json:"history,omitempty"`
 	Selected string    `json:"selected"`
 	Networks []Network `json:"networks"`
 }
