@@ -17,7 +17,7 @@ func TestOfflineBackupPlanRestore(t *testing.T) {
 	m, db, srv, d := inspectionTargetWithID(t, false, "dev-fixture")
 	now := time.Now().UTC()
 	m.now = func() time.Time { return now }
-	root := t.TempDir()
+	root := planFixtureRoot(t)
 	srv.SetFileRoot(root)
 	content := []byte("synthetic private configuration\n")
 	if e := os.WriteFile(filepath.Join(root, "example.txt"), content, 0600); e != nil {
@@ -36,7 +36,7 @@ func TestOfflineBackupPlanRestore(t *testing.T) {
 	tickPlan(m)
 	before := nextPlan(t, m)
 	if before.Latest == "" || srv.ExecCount() != 1 {
-		t.Fatal("missing initial snapshot")
+		t.Fatal("missing initial snapshot", m.tasks.history)
 	}
 	src, base := filepath.Dir(db.Path()), t.TempDir()
 	if e = db.Close(); e != nil {

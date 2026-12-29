@@ -11,6 +11,17 @@ import (
 	"github.com/lba0zi/hometower/internal/domain"
 )
 
+// The simulated Linux server rejects links in any path component. Resolve
+// only the host's temporary root, never paths supplied by the client.
+func planFixtureRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 func nextPlan(t *testing.T, m *Manager) TaskPlan {
 	t.Helper()
 	rows, e := m.TaskPlans()
@@ -231,7 +242,7 @@ func TestPlanRegisteredFileLocalSnapshot(t *testing.T) {
 	m, db, srv, d := inspectionFixture(t)
 	now := time.Now().UTC()
 	m.now = func() time.Time { return now }
-	root := t.TempDir()
+	root := planFixtureRoot(t)
 	srv.SetFileRoot(root)
 	content := "private fixture data\n"
 	if e := os.WriteFile(filepath.Join(root, "example.txt"), []byte(content), 0600); e != nil {
