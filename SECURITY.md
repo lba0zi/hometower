@@ -12,6 +12,7 @@ onboarding, inspection and authorized changes. The security controls are describ
 
 | Version | Status | Notes |
 | --- | --- | --- |
+| 0.3.x | Supported | Local console, device operations, MCP adapter and offline maintenance |
 | 0.2.x | Supported | Local console, device operations and MCP adapter |
 | 0.1.x | Supported | Public preview: demo and local modes, loopback console and MCP adapter |
 
