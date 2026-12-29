@@ -12,12 +12,9 @@
 
 **Stop installing bloated AI agent clients on every device at home — HomeTower manages and configures your entire LAN over SSH.**
 
-<p align="center">
-  <a href="https://www.bilibili.com/video/BV1rJ2gzAEZz/">
-    <img src="docs/assets/hometower-demo.jpg" width="520" alt="HomeTower demo showing an AI assistant tuning game graphics"><br>
-    <strong>▶ Watch the HomeTower demo on Bilibili</strong>
-  </a> · Chinese · 1:40
-</p>
+**HomeTower demo** · Chinese · 1:40 · [Watch in HD on Bilibili](https://www.bilibili.com/video/BV1rJ2gzAEZz/)
+
+https://github.com/user-attachments/assets/a7db765b-ab71-4a47-aed0-71b4fa6fd283
 
 ## v0.3.0
 
