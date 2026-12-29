@@ -3,7 +3,16 @@
 This page states what has actually been tested. Anything not listed as
 verified is not verified.
 
-## v0.2.0 candidate
+## v0.3.0
+
+The controller passed CI on Linux, Windows and macOS. We built and checked amd64 and arm64 archives for all three platforms. We tested installation, upgrade and rollback on Linux amd64.
+
+- **Managed devices.** We tested read-only system, disk and service checks on a Linux ARM64 device. Android pairing and Windows and macOS file and service operations were tested against isolated endpoints. Native managed devices for those three platforms remain unverified.
+- **MCP clients.** Orca, Codex CLI, Claude Code and VS Code passed isolated read, denial and revocation checks. Claude Code used local scripted model responses. Cursor CLI and desktop listed the tools. Authenticated Cursor calls remain unverified.
+
+See the [release notes](releases/v0.3.0.md) and [desktop and Android limits](platform-reads.md).
+
+## v0.2.0
 
 Linux amd64 hosted the isolated SSH and ADB tests. macOS and Windows managed devices use their existing inspection paths. Android uses the TLS and legacy TCP fixtures. Only Linux SSH can register files. The optional [change pilot](quickstart.md#file-change-pilot) requires a restricted account, Python 3 and cooperative locking. See [migration and release notes](releases/v0.2.0.md). Earlier milestone entries below describe the capabilities at that time.
 

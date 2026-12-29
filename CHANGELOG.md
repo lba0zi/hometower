@@ -7,19 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - Android wireless pairing with a per-device identity and a separate pinned verification step.
 - Owner-reviewed desktop SFTP changes and selected Windows and macOS service operations.
 - Structured MCP tool results for supported clients, optional access request purposes and clearer recovery guidance.
-
 - SSH registration preview, one-time key import, key rotation, discovery filters and ignored candidates.
 - Asset and alert controls, resource comparison, inspection tasks and filtered audit export.
 - Scoped file operations, encrypted SFTP snapshots and offline controller backup and recovery.
-- Nineteen additional local MCP tools including separately authorized diagnostics, directory listing and asynchronous inspection receipts. See the [development notes](docs/v0.3.0-development.md).
-
+- Nineteen additional local MCP tools including separately authorized diagnostics, directory listing and asynchronous inspection receipts. See the [release notes](docs/releases/v0.3.0.md).
 - Reviewed service, process and file proposals, counted reads, optional owner codes and audit retention.
 - Scheduled checks, encrypted snapshots, per-device batch review, pinned SSH gateways and managed offline updates.
+
+### Changed
+
+- Source builds require Go 1.27 or later. The ledger remains at schema 15. Back up the data directory before upgrading the controller and MCP adapter together.
+- One-time owner codes now use an exclusive claim across processes. Stop older processes before upgrading and generate fresh codes in a new directory after a rollback.
 
 ## [0.2.0] - 2026-12-28
 
