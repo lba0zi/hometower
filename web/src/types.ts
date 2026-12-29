@@ -18,6 +18,8 @@ export type Action =
   | "devices_list"
   | "device_profile"
   | "system_health"
+  | "directory_list" | "device_hardware" | "processes_list" | "system_logs"
+  | "resource_history" | "network_status" | "alerts_list" | "services_list"
   | "disk_usage"
   | "service_health"
   | "file_read"
@@ -207,6 +209,7 @@ export interface OnboardDevice {
 export type KeyInstallOptions = { expectedFingerprint: string } & (
   | { passwordMode: "remember" | "saved"; localProfile?: never }
   | { localProfile: string; passwordMode?: never }
+  | { identity: string; passphrase: string; localProfile?: never; passwordMode?: never }
 );
 
 export interface Wizard {
@@ -276,6 +279,8 @@ export interface CardSample {
 }
 
 export interface InspectionCard {
+  taskOptions?: string[];
+  asset?:string; tags?:string;
   alerts?: Alerts;
   systemSeconds?: number;
   diskSeconds?: number;
@@ -494,6 +499,7 @@ export interface OnboardingProposal {
 }
 
 export interface AccessRule {
+  rootId?: string;
   action: Action;
   service?: string;
   mode: "deny" | "ask" | "timed" | "permanent";
@@ -568,6 +574,7 @@ export interface DiscoveryLead {
 }
 
 export interface LocalStatus {
+  buildVersion?:string;
   mode: string;
   demoOnly: boolean;
   policyVersion: string;
@@ -584,6 +591,6 @@ export interface LocalStatus {
   externalModelCall: boolean;
 }
 
-export interface AlertRules {cpu:number; memory:number; temp:number; battery:number; disk:number; link:boolean; services:boolean}
-export interface AlertEvent {id:string; at:number; key:string; value:number; limit:number; raised:boolean}
-export interface Alerts {revision:string;rules:AlertRules;events:AlertEvent[];active:Record<string,boolean>;unread:number;error?:boolean}
+export interface AlertRules {days?:number;delay?:number;asset?:string;tags?:string;memo?:string;maintenance?:boolean;webhook?:boolean;cpu:number; memory:number; temp:number; battery:number; disk:number; link:boolean; services:boolean}
+export interface AlertEvent {level?:"warning"|"critical"|"recovered"; muted?:boolean;id:string; at:number; key:string; value:number; limit:number; raised:boolean}
+export interface Alerts {muteUntil?:number; hookAvailable?:boolean;revision:string;rules:AlertRules;events:AlertEvent[];active:Record<string,boolean>;unread:number;error?:boolean}

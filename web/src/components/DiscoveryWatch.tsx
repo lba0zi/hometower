@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useLang, useT } from "../i18n";
 import { formatStamp } from "../format";
 import type { DiscoveryLead, OnboardDevice } from "../types";
@@ -10,7 +11,7 @@ export type Notice = {
   previous?: string;
 };
 export type ScanSummary = { at: string; total: number; named: number; identified: number; managedMatches: number };
-export type NetworkScope = { last?: ScanSummary; history?: string[]; selected: string; networks: { id: string; label: string }[] };
+export type NetworkScope = { intervalSeconds?: number; subnet?: string; last?: ScanSummary; history?: string[]; selected: string; networks: { id: string; label: string }[] };
 export type Bulletin = { changes: Notice[]; scope?: NetworkScope };
 
 // Managed reachability is independent of multicast visibility. Use only
@@ -54,8 +55,25 @@ export type WatchProps = {
   notices: ReturnType<typeof visibleNotices>;
   unread: number;
   markRead: () => void;
-  selectNetwork: (id: string) => Promise<void>;
+  selectNetwork: (id: string, subnet?: string, intervalSeconds?: number) => Promise<void>;
 };
+
+function ScopeSettings({ scope, save, locked }: { scope: NetworkScope; save: WatchProps["selectNetwork"]; locked: boolean }) {
+  const t = useT();
+  const [subnet, setSubnet] = useState(scope.subnet ?? "");
+  const [seconds, setSeconds] = useState(String(scope.intervalSeconds ?? 30));
+  return <>
+    {scope.selected && <label>IPv4 CIDR
+      <input className="input" size={17} disabled={locked} value={subnet} onChange={e => setSubnet(e.target.value)} />
+    </label>}
+    <label>{t("m1.interval")}
+      <input className="input" type="number" min="30" max="86400" disabled={locked} value={seconds} onChange={e => setSeconds(e.target.value)} />
+    </label>
+    <button type="button" className="btn btn-sm" disabled={locked || !/^\d{2,5}$/.test(seconds) || +seconds < 30 || +seconds > 86400 ||
+      (+seconds === scope.intervalSeconds && subnet.trim() === (scope.subnet ?? ""))}
+      onClick={() => void save(scope.selected, subnet.trim(), +seconds).catch(() => {})}>{t("inspect.save")}</button>
+  </>;
+}
 
 export function DiscoveryWatch({ watch, locked }: { watch: WatchProps; locked: boolean }) {
   const t = useT(), lang = useLang();
@@ -70,7 +88,9 @@ export function DiscoveryWatch({ watch, locked }: { watch: WatchProps; locked: b
           {scope.networks.map(n => <option key={n.id} value={n.id}>{n.label}</option>)}
         </select>
       </label>
-      <small>{t("watch.help")}</small>
+      <ScopeSettings key={JSON.stringify([scope.selected, scope.subnet, scope.intervalSeconds])} scope={scope}
+        save={watch.selectNetwork} locked={locked || !!unavailable} />
+      <small>{t("watch.help")} {t("inspect.bounds")}</small>
     </div>}
     <details>
       <summary>{t("watch.title")} · {notices.length} {unread > 0 && <b aria-live="polite">+{unread}</b>}</summary>

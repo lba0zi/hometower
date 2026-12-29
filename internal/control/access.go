@@ -27,6 +27,9 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 		return nil, err
 	}
 	if settings == nil {
+		if grant.Allows(domain.ActionDirectory) {
+			return nil, ErrInvalidInput
+		}
 		if len(prior.AccessRules) > 0 && !prior.Revoked {
 			return nil, fmt.Errorf("%w: reload the grant before editing its access rules", ErrInvalidInput)
 		}
@@ -60,6 +63,17 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 	var out []domain.AccessRule
 	for _, input := range settings.Rules {
 		r := input.AccessRule
+		if r.Action == domain.ActionDirectory {
+			d, e := m.store.Device(grant.DeviceID)
+			if e != nil || r.RootID == "" || !serviceAllowed(d) {
+				return nil, invalid
+			}
+			if _, ok := m.fileRoot(d, r.RootID); !ok {
+				return nil, invalid
+			}
+		} else if r.RootID != "" {
+			return nil, invalid
+		}
 		k := key{r.Action, r.Service}
 		if !required[k] {
 			return nil, invalid

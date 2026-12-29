@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path"
 	"slices"
@@ -24,6 +23,8 @@ const MaxFile = 8 << 20
 const MaxEntries = 1000
 
 type Request struct {
+	Keep    int    `json:"keep,omitempty"`
+	Days    int    `json:"days,omitempty"`
 	RootID  string `json:"rootId,omitempty"`
 	Base    string `json:"base"`
 	Backup  string `json:"backup"`
@@ -39,6 +40,7 @@ type Entry struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	Size     int64  `json:"size"`
+	Mode     string `json:"mode"`
 	Modified int64  `json:"modified"`
 }
 type Result struct {
@@ -67,30 +69,34 @@ func validName(n string) bool {
 	return true
 }
 func (q Request) Valid() bool {
-	if len(q.RootID) > 64 || len(q.Dir) > 2048 || strings.Count(q.Dir, "/") >= 32 || len(q.Data) > MaxFile {
+	if len(q.RootID) > 64 || !validDir(q.Dir) || len(q.Data) > MaxFile {
 		return false
 	}
-	if q.Dir != "" {
-		for _, n := range strings.Split(q.Dir, "/") {
-			if !validName(n) {
-				return false
-			}
-		}
-	}
-	if (q.Action == "edit") != (q.Base != "") || (q.Action == "restore") != (q.Backup != "") {
+	if (q.Action == "edit") != (q.Base != "") || (q.Action == "restore" || q.Action == "snapshot") != (q.Backup != "") {
 		return false
 	}
 	if q.Action != "upload" && q.Action != "overwrite" && q.Action != "edit" && q.Data != nil {
 		return false
 	}
-	if q.Action != "rename" && q.Dest != "" {
+	if q.Action != "rename" && !q.relocate() && q.Dest != "" {
+		return false
+	}
+	if q.Action != "prune" && (q.Keep != 0 || q.Days != 0) {
 		return false
 	}
 	switch q.Action {
+	case "prune":
+		return q.Name == "" && q.Keep >= 1 && q.Keep <= 1000 && q.Days >= 1 && q.Days <= 3650
 	case "edit":
 		return validName(q.Name) && len(q.Base) == 64 && q.Data != nil && textOK(q.Data)
 	case "delete":
 		return validName(q.Name)
+	case "copy", "move":
+		return validName(q.Name) && validDir(q.Dest) && q.Dest != "" && q.Dest != path.Join(q.Dir, q.Name)
+	case "archive":
+		return validName(q.Name) && q.Confirm == ""
+	case "snapshot":
+		return q.Confirm == "" && validBackup(q.Backup, q.Name)
 	case "restore":
 		return validName(q.Name) && validBackup(q.Backup, q.Name)
 	case "versions", "list":
@@ -107,7 +113,7 @@ func (q Request) Valid() bool {
 	return false
 }
 func (q Request) Write() bool {
-	return q.replace() || q.Action == "mkdir" || q.Action == "rename" || q.Action == "upload"
+	return q.Action == "prune" || q.replace() || q.relocate() || q.Action == "mkdir" || q.Action == "rename" || q.Action == "upload"
 }
 
 // Stamp binds a preview to the canonical home, destination and exact bytes.
@@ -121,11 +127,14 @@ type Stamp struct {
 }
 
 func read(c *sftp.Client, p string) ([]byte, string) {
+	return readBounded(c, p, MaxFile)
+}
+func readBounded(c *sftp.Client, p string, limit int) ([]byte, string) {
 	info, err := c.Lstat(p)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, "blocked"
 	}
-	if info.Size() < 0 || info.Size() > MaxFile {
+	if info.Size() < 0 || info.Size() > int64(limit) {
 		return nil, "large"
 	}
 	f, err := c.Open(p)
@@ -137,7 +146,7 @@ func read(c *sftp.Client, p string) ([]byte, string) {
 	if err != nil || !opened.Mode().IsRegular() || opened.Size() != info.Size() {
 		return nil, "changed"
 	}
-	b, err := io.ReadAll(io.LimitReader(f, MaxFile+1))
+	b, err := io.ReadAll(io.LimitReader(f, int64(limit+1)))
 	if err != nil || int64(len(b)) != info.Size() {
 		return nil, "changed"
 	}
@@ -164,7 +173,7 @@ func list(ctx context.Context, c *sftp.Client, dir string, registered []string) 
 		} else if f.Mode().IsRegular() && !protected(path.Join(dir, n), registered) {
 			kind = "file"
 		}
-		entries = append(entries, Entry{n, kind, f.Size(), f.ModTime().Unix()})
+		entries = append(entries, Entry{n, kind, f.Size(), f.Mode().String(), f.ModTime().Unix()})
 	}
 	slices.SortFunc(entries, func(a, b Entry) int {
 		if (a.Kind == "folder") != (b.Kind == "folder") {
@@ -181,10 +190,10 @@ func list(ctx context.Context, c *sftp.Client, dir string, registered []string) 
 // Run never constructs a shell command. New files use non-replacing rename.
 // Explicit replacements require the POSIX rename extension. The SSH server is trusted to honor SFTP v3 semantics.
 func Run(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool) Result {
-	return RunAt(ctx, c, q, registered, approve, Root{})
+	return RunAt(ctx, c, q, registered, approve, Root{}, nil)
 }
 
-func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool, scope Root) Result {
+func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, approve func(Stamp) bool, scope Root, backupKey BackupKey) Result {
 	fail := func(code string) Result { return Result{Outcome: code} }
 	if !q.Valid() || q.RootID != scope.ID || (q.RootID == "" && scope.Path != "") || (q.RootID != "" && q.Write() && !scope.Writable) {
 		return fail("blocked")
@@ -199,26 +208,22 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 		}
 		home = scope.Path
 	}
-	dir := home
 	root, err := c.Lstat(home)
 	if err != nil || !root.IsDir() || root.Mode().Perm()&0002 != 0 {
 		return fail("blocked")
 	}
-	if q.Dir != "" {
-		for _, part := range strings.Split(q.Dir, "/") {
-			dir = path.Join(dir, part)
-			st, e := c.Lstat(dir)
-			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 || (scope.ID != "" && st.Mode().Perm()&0020 != 0) {
-				return fail("blocked")
-			}
-		}
-	}
-	real, err := c.RealPath(dir)
-	if err != nil || real != dir {
+	dir, ok := directory(c, home, q.Dir, scope)
+	if !ok {
 		return fail("blocked")
+	}
+	if q.Action == "archive" {
+		return archive(ctx, c, home, path.Join(q.Dir, q.Name), registered, scope)
 	}
 	if q.Action == "list" {
 		return list(ctx, c, dir, registered)
+	}
+	if q.Action == "prune" {
+		return prune(ctx, c, q, home, dir, registered, approve, backupKey)
 	}
 	if q.Action == "versions" {
 		return versions(ctx, c, dir, registered)
@@ -228,10 +233,16 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 		return fail("blocked")
 	}
 	if q.replace() {
-		return replace(ctx, c, q, home, dir, src, approve)
+		return replace(ctx, c, q, home, dir, src, approve, backupKey)
 	}
-	if q.Action == "open" {
-		b, code := read(c, src)
+	if q.Action == "open" || q.Action == "snapshot" {
+		var b []byte
+		var code string
+		if q.Action == "snapshot" {
+			b, code = readBackup(c, backupKey, dir, q.Name, q.Backup)
+		} else {
+			b, code = read(c, src)
+		}
 		if code != "ok" {
 			return fail(code)
 		}
@@ -241,7 +252,7 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 		return Result{Outcome: "ok", Data: b, Base: digest(b)}
 	}
 	var b []byte
-	if q.Action == "download" || q.Action == "rename" {
+	if q.Action == "download" || q.Action == "rename" || q.relocate() {
 		var code string
 		b, code = read(c, src)
 		if code != "ok" {
@@ -257,12 +268,21 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 	if q.Action == "rename" {
 		dst = path.Join(dir, q.Dest)
 	}
+	if q.relocate() {
+		relative, _ := path.Split(q.Dest)
+		newDir, ok := directory(c, home, strings.TrimSuffix(relative, "/"), scope)
+		if !ok {
+			return fail("blocked")
+		}
+		dir = newDir
+		dst = path.Join(dir, path.Base(q.Dest))
+	}
 	if protected(dst, registered) {
 		return fail("blocked")
 	}
 	if _, e := c.Lstat(dst); e == nil {
 		return fail("exists")
-	} else if !errors.Is(e, fs.ErrNotExist) {
+	} else if !errors.Is(e, os.ErrNotExist) {
 		return fail("failed")
 	}
 	stamp := Stamp{Home: home, Action: q.Action, Dir: q.Dir, Name: q.Name, Dest: q.Dest, Digest: sha256.Sum256(b)}
@@ -282,11 +302,11 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 			return fail("unknown")
 		}
 		return fail("ok")
-	case "rename":
+	case "rename", "move":
 		if c.Rename(src, dst) != nil {
 			return fail("unknown")
 		}
-	case "upload":
+	case "upload", "copy":
 		tmp := path.Join(dir, ".hometower-"+rand.Text()+".part")
 		f, e := c.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 		if e != nil {

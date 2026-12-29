@@ -215,6 +215,9 @@ func (m *Manager) ConfirmHostKey(ctx context.Context, id, algorithm, fingerprint
 		return Wizard{}, err
 	}
 	defer lease.finish()
+	if m.rotationPending(device) {
+		return Wizard{}, ErrInvalidState
+	}
 	if device.ObservedFingerprint == "" {
 		return Wizard{}, ErrNotObserved
 	}
@@ -647,14 +650,22 @@ func (m *Manager) adbIdentity(ctx context.Context, device domain.OnboardDevice) 
 }
 
 func (m *Manager) signer(ctx context.Context, device domain.OnboardDevice) (ssh.Signer, error) {
-	if device.KeyRef == "" {
+	if !deviceKeyRef(device.ID, device.KeyRef) || device.PublicKey == "" {
 		return nil, ErrNoCredential
 	}
 	secret, err := m.keyring.Get(ctx, device.KeyRef)
 	if err != nil {
 		return nil, err
 	}
-	return sshkey.ParsePrivate(secret)
+	defer zeroBytes(secret)
+	signer, err := sshkey.ParsePrivate(secret)
+	if err != nil {
+		return nil, err
+	}
+	if sshkey.PublicKeyLine(signer.PublicKey()) != device.PublicKey {
+		return nil, ErrNoCredential
+	}
+	return signer, nil
 }
 
 // RevokeResult is the outcome of a revocation.
@@ -678,6 +689,26 @@ type RevokeResult struct {
 func (m *Manager) deleteCredential(ctx context.Context, device domain.OnboardDevice) error {
 	if device.KeyRef == "" {
 		return nil
+	}
+	if deviceProtocol(device) == domain.ProtocolSSH {
+		if !deviceKeyRef(device.ID, device.KeyRef) {
+			return ErrCredentialDeleteFailed
+		}
+		r, err := m.rotationState(ctx, device)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrCredentialDeleteFailed, err)
+		}
+		if r != nil {
+			other := r.To
+			if device.KeyRef == r.To {
+				other = r.From
+			}
+			for _, ref := range []string{other, rotationRef(device.ID)} {
+				if err = m.keyring.Delete(ctx, ref); err != nil && !errors.Is(err, keyring.ErrSecretNotFound) {
+					return fmt.Errorf("%w: %w", ErrCredentialDeleteFailed, err)
+				}
+			}
+		}
 	}
 	if err := m.keyring.Delete(ctx, device.KeyRef); err != nil && !errors.Is(err, keyring.ErrSecretNotFound) {
 		return fmt.Errorf("%w: %w", ErrCredentialDeleteFailed, err)
@@ -1038,6 +1069,16 @@ func (m *Manager) tryRemoteCleanup(ctx context.Context, device domain.OnboardDev
 	}
 	if err := m.requireKeyring(); err != nil {
 		return err.Error(), false
+	}
+	r, err := m.rotationState(ctx, device)
+	if err != nil {
+		return "cannot verify the pending rotation state", false
+	}
+	if r != nil {
+		if m.removeRotatingKeys(ctx, device, r) {
+			return "", true
+		}
+		return "rotation interrupted; confirm removal of both device keys", false
 	}
 	signer, err := m.signer(ctx, device)
 	if err != nil {

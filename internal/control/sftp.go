@@ -189,5 +189,5 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 		sent = true
 		return true
 	}
-	return transfer.RunAt(p.ctx, client, q, paths, allow, scope), nil
+	return transfer.RunAt(p.ctx, client, q, paths, allow, scope, func(create bool) ([]byte, error) { return m.backupKey(p.ctx, id, create) }), nil
 }

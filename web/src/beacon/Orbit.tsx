@@ -198,7 +198,7 @@ function controller(canvas: HTMLCanvasElement) {
     });
   }
   function measure(now: number) {
-    const scene = options.tab === "devices" && options.map ? "map" : options.tab;
+    const scene = options.tab === "devices" && options.map ? "map" : options.tab === "settings" ? "safety" : options.tab === "tasks" ? "audit" : options.tab;
     const next = shell.querySelector<HTMLElement>(
       ".orbit-dock,.cm-sphere,.scope-display,.orbit-mini,.beacon[data-grid=false] .b-transmission,.first-use .ht-station",
     );
@@ -278,8 +278,9 @@ function controller(canvas: HTMLCanvasElement) {
     sweep = advanceSweep(sweep, signal, dt, fixed);
     const offset = Number(anchor?.closest<HTMLElement>(".beacon")?.dataset.angle || 0);
     if (!fixed) {
-      angle += dt * (0.217 + pulse * 0.78);
-      theta += dt * (active === "discovery" ? 2.1 * sweep : 0.625 + pulse * 0.44);
+      const rate=shell.parentElement?.dataset.motion==="calm"?0.36:1;
+      angle += rate * dt * (0.217 + pulse * 0.78);
+      theta += rate * dt * (active === "discovery" ? 2.1 * sweep : 0.625 + pulse * 0.44);
     }
     const size = Math.min(
       1400,
@@ -296,7 +297,7 @@ function controller(canvas: HTMLCanvasElement) {
       spin: angle + offset,
       weights,
       day: options.day,
-      pulse,
+      pulse:shell.parentElement?.dataset.motion==="calm"?0:pulse,
       stopped: options.stopped,
       sweep,
       count: Number(scope?.dataset.count || 0),

@@ -381,7 +381,7 @@ export default function TakeoverWizard({
               {profileAvailable && (
                 <button type="button" className={mode === "profile" ? "btn btn-sm btn-primary" : "btn btn-sm"}
                   aria-pressed={mode === "profile"} disabled={busy || wizard.paused} onClick={() => setMode("profile")}>
-                  {t("ssh.profile")}
+                  {t("ssh.profile")} / {t("m1.identity")}
                 </button>
               )}
             </div>

@@ -36,6 +36,7 @@ type LAN struct {
 	mu       sync.Mutex
 	enabled  bool
 	selected string
+	subset   string
 	cache    *enrichmentCache
 }
 

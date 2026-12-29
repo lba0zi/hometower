@@ -295,6 +295,8 @@ func (m *Manager) ownerSample(ctx context.Context, s domain.InspectionSchedule, 
 		p.cacheLimit = time.Duration(live.Settings.DiskSeconds) * time.Second
 	}
 	res := domain.CallResult{Action: key.action, ResultCode: domain.ResultError, Decision: domain.AuditDecisionFailed}
+	task, _ := ctx.Value(taskContextKey{}).(inspectionTaskContext)
+	res.RequestID = task.id
 	res = m.dispatchLocked(res, d.Code, p, time.Now(), m.clock())
 	return res, nil
 }
@@ -358,6 +360,12 @@ func (m *Manager) RefreshInspection(ctx context.Context, id, version string) err
 }
 
 func (m *Manager) inspectionRound(parent context.Context, id, version string, manual bool) error {
+	return m.inspectionResult(parent, id, version, manual, nil)
+}
+func (m *Manager) inspectionResult(parent context.Context, id, version string, manual bool, out *domain.ResultCode) error {
+	if err := parent.Err(); err != nil {
+		return err
+	}
 	s, l, err := m.beginRound(id, version, manual)
 	if err != nil {
 		return err
@@ -371,6 +379,14 @@ func (m *Manager) inspectionRound(parent context.Context, id, version string, ma
 	system := l.endpoint.os == domain.OSFamilyLinux && (due(s.NextSystem) || s.OnBattery)
 	disk := cfg.Disk && due(s.NextDisk)
 	services := len(cfg.Services) > 0 && due(s.NextService)
+	if task, ok := ctx.Value(taskContextKey{}).(inspectionTaskContext); ok && task.operation != "" {
+		system = system && task.operation == string(domain.ActionSystemHealth)
+		disk = disk && task.operation == string(domain.ActionDiskUsage)
+		services = services && task.operation == string(domain.ActionServiceHealth)
+		if !system && !disk && !services {
+			return ErrPolicyChanged
+		}
+	}
 	keys := []readingKey{}
 	if system {
 		keys = append(keys, readingKey{action: domain.ActionSystemHealth})
@@ -419,6 +435,9 @@ func (m *Manager) inspectionRound(parent context.Context, id, version string, ma
 	if m.inspections[id] != l || m.stop {
 		return ErrPolicyChanged
 	}
+	if out != nil {
+		*out = failed
+	}
 	l.lastError = failed
 	if s.Revision == "" {
 		l.onBattery, l.lowBattery = s.OnBattery, s.LowBattery
@@ -463,6 +482,7 @@ func (m *Manager) RunInspections(ctx context.Context) {
 	defer ticker.Stop()
 	var workers sync.WaitGroup
 	defer func() {
+		m.shutdownTasks()
 		workers.Wait()
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -474,8 +494,11 @@ func (m *Manager) RunInspections(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-expiry.C:
-			_ = m.store.PruneResources(m.clock())
+			m.pruneHistory()
 		case <-ticker.C:
+			m.mu.Lock()
+			m.pruneReceiptsLocked()
+			m.mu.Unlock()
 			if m.EmergencyStopActive() {
 				continue
 			}

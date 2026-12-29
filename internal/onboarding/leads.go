@@ -332,6 +332,9 @@ func (m *Manager) setLeadState(id string, state domain.LeadState, note string) (
 		}
 		return domain.DiscoveryLead{}, err
 	}
+	if lead.State == domain.LeadAdopted || state == domain.LeadPending && lead.State != domain.LeadIgnored {
+		return domain.DiscoveryLead{}, ErrInvalidState
+	}
 	lead.State = state
 	if note != "" {
 		lead.Note = note
@@ -340,6 +343,11 @@ func (m *Manager) setLeadState(id string, state domain.LeadState, note string) (
 		return domain.DiscoveryLead{}, err
 	}
 	return lead, nil
+}
+
+// RestoreLead returns an ignored lead to review without trusting it.
+func (m *Manager) RestoreLead(id string) (domain.DiscoveryLead, error) {
+	return m.setLeadState(id, domain.LeadPending, "")
 }
 
 // IgnoreLead hides a lead.

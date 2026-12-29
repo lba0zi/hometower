@@ -577,7 +577,9 @@ test("the overview exposes only real mode destinations and reports the queue", a
   for (const local of [true,false]) {
     const props = {tab:"devices",navigate:assert.fail,pending:3,local};
     const nav = JSDOM.fragment(renderToStaticMarkup(createElement(Navigation, props)));
-    assert.equal(nav.querySelectorAll("button").length, local ? 7 : 5);
+    assert.equal(nav.querySelectorAll("button").length, local ? 9 : 5);
+    assert.equal(Boolean(nav.querySelector('[data-tab="settings"]')),local);
+    assert.equal(Boolean(nav.querySelector('[data-tab="tasks"]')),local);
     assert.equal(nav.querySelectorAll("[aria-current=page]").length, 1);
     assert.equal(nav.querySelector(".tab-count").textContent,"3");
     const stats = JSDOM.fragment(renderToStaticMarkup(createElement(Overview,{...props,total:7,online:4})));
@@ -1646,6 +1648,23 @@ test("SSH setup requires explicit profile selection and sends only the alias and
   await act(() => install.click());
   assert.deepEqual(calls, [["/api/local/devices/fixture/install-key", "POST",
     { localProfile: "studio", expectedFingerprint: "verified" }]]);
+  calls.length = 0;
+  const target = (deviceId) => act(() => root.render(createElement(ProfileInstall, {
+    guide: { ...guide, deviceId }, install: installLocalKey,
+  })));
+  await target("first");
+  let resolve;
+  const pendingRead = new Promise(done => { resolve = done; });
+  const file = main.querySelector('input[type="file"]');
+  Object.defineProperty(file, "files", { value: [{ size: 24, text: () => pendingRead }] });
+  const phrase = main.querySelector('input[type="password"]');
+  phrase.value = "fixture";
+  await act(() => main.querySelector("details button").click());
+  assert.equal(phrase.value, "");
+  await target("next");
+  assert.notEqual(main.querySelector('input[type="file"]'), file);
+  await act(async () => { resolve("one-time fixture"); await pendingRead; });
+  assert.deepEqual(calls, [], "a pending file read must be discarded after switching devices");
 });
 
 test("read access scopes services, preserves deadlines and discards stale edits", async (t) => {
@@ -2269,4 +2288,155 @@ test("SFTP only opens on demand and limits blocked entries to display", async t 
   await click(".transfer > .svc-actions button:last-child");
   assert.equal(main.querySelector(".ft-screen"),null);
   assert.equal(calls.length,3);
+});
+
+test("M1 validates SSH import before registration, rejecting duplicates and credentials", async () => {
+  const {parseRegistrations} = await vite.ssrLoadModule("/src/components/Intake.tsx");
+  const devices = [{address: "existing.local", port:22, protocol:"ssh"}];
+  const result = parseRegistrations("A,lab.local,user\nB,pc.local,user,2222,windows,Fleet\nC,LAB.local.,other\nD,Existing.local,user\nE,user:pass@local,user\nF,pc.local,user,0", devices);
+  assert.deepEqual(result.invalid, [3,4,5,6]);
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.rows[0].port, 22);
+  assert.equal(result.rows[1].group, "Fleet");
+  assert.deepEqual(parseRegistrations(Array.from({ length: 51 }, (_, i) => "Lab,lab" + i + ".local,user").join("\n"), []).invalid, [51]);
+});
+
+test("monitoring center filters transitions and compares two histories without SSH", async t => {
+  const { AlertStrip } = await vite.ssrLoadModule("/src/components/Watch.tsx");
+  const { default: Chart } = await vite.ssrLoadModule("/src/components/ResourceChart.tsx");
+  const dom = new JSDOM("<main></main>", {url:"http://console.example"});
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true});
+  const {createRoot}=await import("react-dom/client");
+  const main=document.querySelector("main");
+  const root=createRoot(main);
+  t.after(async()=>{
+    await act(()=>root.unmount());
+    dom.window.close();
+    for(const key of ["window","document","IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const devices=[{id:"one",alias:"Desk",inspectionCard:{}},{id:"two",alias:"Laptop",inspectionCard:{}}];
+  const calls=[];
+  const now=Date.now();
+  t.mock.method(globalThis,"fetch", async(url, init)=>{
+    calls.push([url,init.method]);
+    if(url==="/api/local/alerts") return Response.json([
+      {device:"one",id:"a",key:"link",at:now,level:"critical",raised:true},
+      {device:"two",id:"b",key:"link",at:now,level:"recovered",raised:false},
+    ]);
+    if(url==="/api/local/devices") return Response.json({devices,inspections:{one:{},two:{}}});
+    const v=url.includes("/two/")?50:20;
+    return Response.json({end:now,step:60000,series:{read:[{at:now,min:v,max:v,last:v,mean:v,count:1}]}});
+  });
+  await act(()=>root.render(createElement(AlertStrip,{devices})));
+  assert.equal(calls.length,0);
+  await act(async()=>main.querySelector(".ht-center button").click());
+  assert.equal(main.querySelectorAll(".ht-feed > div").length,2);
+  const select=async(selector,value)=>act(async()=>{
+    const el=main.querySelector(selector);
+    el.value=value;
+    el.dispatchEvent(new dom.window.Event("change",{bubbles:true}));
+  });
+  await select(".ht-center select","one");
+  assert.equal(main.querySelectorAll(".ht-feed > div").length,1);
+  assert.match(main.querySelector(".ht-feed").textContent,/Critical.*Desk/);
+  await act(()=>root.render(createElement(Chart,{id:"one",view:{settings:{systemSeconds:60}}})));
+  await select(".rs-window select","two");
+  assert.equal(main.querySelectorAll(".rs-screen").length,2);
+  assert.match(main.textContent,/20 KiB\/s.*50 KiB\/s/);
+  assert.ok(calls.every(([,method])=>!method||method==="GET"));
+});
+
+test("SFTP editor validates JSON and renders untrusted highlights as text", async () => {
+  const {validConfig,highlight}=await vite.ssrLoadModule("/src/components/ConfigEditor.tsx");
+  assert.equal(validConfig("a.JSON", "{"),false);
+  assert.equal(validConfig("a.json",'\uFEFF{"yes":true}'),true);
+  assert.equal(validConfig("a.ini","[app]\nkey=value"),true);
+  const result=renderToStaticMarkup(createElement("pre",{},highlight("data=<script>alert(1)</script>")));
+  assert.ok(!result.includes("<script>"));
+  assert.match(result,/&lt;script&gt;/);
+});
+
+test("settings keep actions local and hide keyring details, global shortcut respects editors",async t=>{
+ const {default:Settings,GlobalTools}=await vite.ssrLoadModule("/src/components/Settings.tsx");
+ const {Preferences}=await vite.ssrLoadModule("/src/components/preferences.ts");
+ const dom=new JSDOM("<main></main><textarea></textarea>",{url:"http://console.example"});
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true});
+ const {createRoot}=await import("react-dom/client");
+ const main=document.querySelector("main");
+ const root=createRoot(main);
+ t.after(async()=>{
+  await act(()=>root.unmount());
+  dom.window.close();
+  for(const key of ["window","document","IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+ });
+ const actions=[];
+ const props={devices:[{id:"one",alias:"Studio",code:"node-abc",inspectionCard:{tags:"specimen"}}],openDevice:d=>actions.push(d.id),navigate:x=>actions.push(x)};
+ const calls=[];
+ t.mock.method(globalThis,"fetch",async(url,init)=>{
+  calls.push([url,init.method]);
+  return Response.json({buildVersion:"0.3.0-dev",keyring:{available:true,reason:"private-reason"},policyVersion:"private-policy"});
+ });
+ await act(()=>root.render(createElement(GlobalTools,props)));
+ const shortcut=async()=>act(async()=>document.dispatchEvent(new dom.window.KeyboardEvent("keydown",{key:"k",ctrlKey:true,bubbles:true})));
+ document.querySelector("textarea").focus();
+ await shortcut();
+ assert.equal(main.querySelector(".ht-palette"),null);
+ document.activeElement.blur();
+ await shortcut();
+ assert.equal(main.querySelector("input"),document.activeElement);
+ await act(async()=>main.querySelector(".ht-find-results button").click());
+ assert.deepEqual(actions,["one"]);
+ assert.equal(calls.length,0);
+ const prefs={theme:"dark",motion:"on",language:"en",setMotion:m=>actions.push(m)};
+ await act(()=>root.render(createElement(Preferences.Provider,{value:prefs},createElement(Settings,props))));
+ await act(async()=>main.querySelector("fieldset:last-child button:nth-of-type(2)").click());
+ assert.deepEqual(actions,["one","calm"]);
+ assert.equal(main.querySelectorAll("select option").length,10);
+ assert.match(main.textContent,/0.3.0-dev/);
+ assert.doesNotMatch(main.textContent,/private-/);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0][0],"/api/status");
+ assert.ok(!calls[0][1]||calls[0][1]==="GET");
+});
+
+test("M1 rotating an SSH key requires explicit confirmation bound to the current key", async t => {
+  const { Intake } = await vite.ssrLoadModule("/src/components/Intake.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const calls = [];
+  const oldFetch = globalThis.fetch;
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (path, init) => {
+      calls.push([path, init.method, JSON.parse(init.body)]);
+      return { ok: true, json: async () => ({verified:true}) };
+    },
+  });
+  const {createRoot} = await import("react-dom/client");
+  const main = dom.window.document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    globalThis.fetch = oldFetch;
+    for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[name];
+  });
+  const render = (publicKey) => act(() => root.render(createElement(Intake, {
+    devices:[{id:"fixture",alias:"Lab",code:"node-123",protocol:"ssh",credentialStatus:"stored",adoption:"managed",
+      address:"lab.local",port:22,username:"user",hostKeyFingerprint:"verified",publicKey}],
+    busy:false,act:fn=>fn(),
+  })));
+  await render("first");
+  const section = main.querySelectorAll("details")[1];
+  const rotate = () => act(() => section.querySelector(".field button").click());
+  await rotate();
+  assert.ok(section.querySelector(".btn-primary"));
+  await render("changed");
+  assert.equal(section.querySelector(".btn-primary"), null);
+  await rotate();
+  assert.deepEqual(calls, []);
+  await act(async () => section.querySelector(".btn-primary").click());
+  assert.deepEqual(calls, [["/api/local/devices/fixture/rotate-key","POST",
+    {confirm:true,fingerprint:"verified",publicKey:"changed"}]]);
 });

@@ -1,3 +1,4 @@
+import { Preferences, type Motion } from "./components/preferences";
 import { StationID } from "./components/BrandMark";
 import { Suspense, lazy, useEffect, useState } from "react";
 import { loadSession } from "./api";
@@ -32,7 +33,11 @@ export default function App() {
   const [lang, setLang] = useState<Lang>(() => resolveInitialLang());
   const [theme, setTheme] = useState<Theme>(() => (readStored(THEME_KEY) === "light" ? "light" : "dark"));
   const [attempt, setAttempt] = useState(0);
-  const [motion, setMotion] = useState(() => readStored("hometower.motion") !== "off");
+  const [motionMode, setMotion] = useState<Motion>(() => {
+    const saved=readStored("hometower.motion");
+    return saved==="off" || saved==="calm" ? saved : "on";
+  });
+  const motion=motionMode!=="off";
   const [hidden, setHidden] = useState(document.hidden);
   const [flip, setFlip] = useState(false);
   const [, setCatalogVersion] = useState(0);
@@ -79,17 +84,18 @@ export default function App() {
     };
   }, [attempt]);
 
-  const onMotion = () => {
-    writeStored("hometower.motion", motion ? "off" : "on");
+  const chooseMotion = (next:Motion) => {
+    writeStored("hometower.motion",next);
     setFlip(false);
-    setMotion(!motion);
+    setMotion(next);
   };
+  const onMotion = () => chooseMotion(motion ? "off" : "on");
 
   const onTheme = (next: Theme) => {
     document.documentElement.toggleAttribute("data-day", next === "light");
     document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", next);
     setFlip(
-      motion &&
+      motionMode==="on" &&
         !hidden &&
         navigator.hardwareConcurrency > 2 &&
         !window.matchMedia("(prefers-reduced-motion: reduce), (update: slow)").matches,
@@ -136,6 +142,7 @@ export default function App() {
     <LangContext.Provider value={lang}>
       <div
         className={`app theme-${theme}`}
+        data-motion={motionMode}
         data-still={!motion || hidden || navigator.hardwareConcurrency <= 2}
       >
         {flip && (
@@ -151,7 +158,9 @@ export default function App() {
             <i />
           </div>
         )}
-        <Suspense fallback={entry}>{mode ? <Console {...props} /> : entry}</Suspense>
+        <Preferences.Provider value={{theme,setTheme:onTheme,language:lang,setLanguage:setLang,motion:motionMode,setMotion:chooseMotion}}>
+          <Suspense fallback={entry}>{mode ? <Console {...props} /> : entry}</Suspense>
+        </Preferences.Provider>
       </div>
     </LangContext.Provider>
   );

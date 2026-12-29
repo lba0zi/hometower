@@ -12,10 +12,11 @@ import (
 // periodic refresh, paused state and shutdown) can be unit tested without
 // touching a real network.
 type AutoScanner struct {
-	Interval time.Duration
-	Timeout  time.Duration
-	Enabled  func() bool
-	Scan     func(ctx context.Context) error
+	Interval        time.Duration
+	IntervalUpdates <-chan time.Duration
+	Timeout         time.Duration
+	Enabled         func() bool
+	Scan            func(ctx context.Context) error
 }
 
 // DefaultInterval is the periodic background refresh interval.
@@ -48,10 +49,17 @@ func (a *AutoScanner) Run(ctx context.Context) {
 	scan()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	updates := a.IntervalUpdates
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case delay, ok := <-updates:
+			if !ok {
+				updates = nil
+			} else if delay > 0 {
+				ticker.Reset(delay)
+			}
 		case <-ticker.C:
 			scan()
 		}

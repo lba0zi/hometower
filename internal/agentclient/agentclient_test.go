@@ -156,3 +156,76 @@ func TestTransportIgnoresProxyAndRejectsNonLoopbackCandidates(t *testing.T) {
 		t.Fatalf("a resolved non-loopback candidate must be refused, got %v", err)
 	}
 }
+
+func TestTaskMutationsLostReceiptNotRetryable(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"disconnected", 0, ""},
+		{"unavailable", 503, "{}"},
+		{"truncated", 200, `{"ok":true`},
+		{"missing receipt", 200, `{"ok":true,"resultCode":"ok"}`},
+		{"older server", 200, `{"resultCode":"status_unknown","failure":{"retryable":true,"nextStep":"retry"}}`},
+		{"unknown without failure", 200, `{"resultCode":"error","outcome":"status_unknown"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				count.Add(1)
+				if tc.status == 0 {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			client, err := New(server.URL, "token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for action, hint := range map[domain.Action]string{
+				domain.ActionTaskCreate: "task center",
+				domain.ActionTaskCancel: "task_status",
+			} {
+				got := client.Call("cli-1", action, nil)
+				if got.OK || got.Outcome != domain.OutcomeStatusUnknown || got.Failure == nil ||
+					got.Failure.Retryable || got.Failure.Outcome != got.Outcome || !strings.Contains(got.Failure.NextStep, hint) {
+					t.Fatalf("%s: %+v %+v", action, got, got.Failure)
+				}
+			}
+			if count.Load() != 2 {
+				t.Fatalf("submissions: %d", count.Load())
+			}
+		})
+	}
+}
+
+func TestTaskReceiptAndDenialAreDefinitive(t *testing.T) {
+	for _, tc := range []struct {
+		action    domain.Action
+		status    int
+		body      string
+		outcome   domain.OperationOutcome
+		retryable bool
+	}{
+		{domain.ActionTaskCreate, 200, `{"ok":true,"resultCode":"ok","outcome":"ok","data":{"taskId":"task-1"}}`, domain.OutcomeOK, false},
+		{domain.ActionTaskCancel, 403, `{}`, domain.OutcomeDenied, false},
+		{domain.ActionTaskStatus, 503, `{}`, domain.OutcomeFailed, true},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		t.Cleanup(server.Close)
+		client, err := New(server.URL, "token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := client.Call("cli-1", tc.action, nil)
+		if got.Outcome != tc.outcome || (got.Failure != nil && got.Failure.Retryable) != tc.retryable {
+			t.Fatalf("%s: %+v %+v", tc.action, got, got.Failure)
+		}
+	}
+}

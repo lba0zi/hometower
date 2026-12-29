@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { useT, useLang } from "../i18n";
 import { formatStamp } from "../format";
 import type { AccessRule, AccessSettings, Action, AgentGrant, DevicePolicy, OnboardDevice } from "../types";
+import { fetchLocalDeviceDetail, fileRoots, type FileRoot } from "../api";
 import { CodeLabel, labelFor } from "./CodeLabel";
 
 const operations: Action[] = [
   "device_profile", "system_health", "disk_usage", "service_health",
+  "directory_list","device_hardware","system_logs","processes_list","resource_history", "network_status", "alerts_list", "services_list",
   "file_read", "file_download", "config_update", "command_run",
 ];
 
@@ -19,7 +21,7 @@ function initialRule(grant: AccessScope | undefined, action: Action, service?: s
   const saved = grant?.accessRules?.find((r) => sameTarget(r, action, service));
   if (saved) return saved;
   // New service names never inherit direct access from earlier grants.
-  const ask = action === "service_health" ? grant?.actions.includes(action)
+  const ask = ["directory_list","device_hardware","system_logs","processes_list","resource_history","network_status","alerts_list","services_list"].includes(action) ? true : action === "service_health" ? grant?.actions.includes(action)
     : (action === "file_read" || action === "file_download") && !grant?.actions.includes(action);
   return { action, service, mode: ask ? "ask" : "permanent" };
 }
@@ -105,9 +107,9 @@ function ModeSelect({ rule, disabled, onChange }: {
       value={value} onChange={(ev) => {
         const selected = ev.target.value;
         if (selected === "3600" || selected === "86400") {
-          onChange({ action, service, mode: "timed", durationSeconds: selected === "3600" ? 3600 : 86400 });
+          onChange({ action, service, rootId: rule.rootId, mode: "timed", durationSeconds: selected === "3600" ? 3600 : 86400 });
         } else if (selected === "deny" || selected === "ask" || selected === "permanent") {
-          onChange({ action, service, mode: selected });
+          onChange({ action, service, rootId: rule.rootId, mode: selected });
         }
       }}>
       {service && <option value="deny">{t("access.deny")}</option>}
@@ -116,6 +118,29 @@ function ModeSelect({ rule, disabled, onChange }: {
       <option value="3600">{t("access.hour")}</option>
       <option value="86400">{t("access.day")}</option>
       <option value="permanent">{t("access.permanent")}</option>
+    </select>
+  </label>;
+}
+
+function DirectoryScope({ deviceId, rule, disabled, onChange }: {
+  deviceId: string; rule: AccessRule; disabled: boolean; onChange: (rule: AccessRule) => void;
+}) {
+  const t = useT();
+  const [roots, setRoots] = useState<FileRoot[]>([]);
+  useEffect(() => {
+    let active = true;
+    void fetchLocalDeviceDetail(deviceId).then(async ({ inspection }) => {
+      if (!active || !inspection?.version) return;
+      const result = await fileRoots(deviceId, inspection.version, "list");
+      if (active) setRoots(result.directories ?? []);
+    }).catch(() => { if (active) setRoots([]); });
+    return () => { active = false; };
+  }, [deviceId]);
+  return <label className="read-choice">
+    <select className="select" disabled={disabled || !roots.length} aria-label={t("m3.scope")}
+      value={rule.rootId ?? ""} onChange={(ev) => onChange({ ...rule, rootId: ev.target.value })}>
+      <option value="" disabled>{t("m3.scope")}</option>
+      {roots.map((root) => <option key={root.id} value={root.id}>{root.path}</option>)}
     </select>
   </label>;
 }
@@ -158,7 +183,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
     <div className="read-grid">
       {operations.map((a) => {
         const checked = current.actions.includes(a);
-        const unavailable = (a === "system_health" || a === "command_run") && !canHealth;
+        const unavailable = (["system_health","command_run","directory_list","device_hardware","system_logs","processes_list"].includes(a)) && !canHealth;
         return <div className={checked ? "read-row is-on" : "read-row"} key={a}>
           <label className="check">
             <input type="checkbox" value={a} disabled={locked || (unavailable && !checked)} checked={checked}
@@ -171,6 +196,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
             : (a === "config_update" || a === "command_run") ? <span className="hint">{t(a === "command_run" ? "cmd.share" : "access.write")}</span>
             : a === "service_health" && !services.length ? <a href="#wl">{t("access.noServices")}</a>
             : <div className="read-choices">
+              {a === "directory_list" && <DirectoryScope key={scope} deviceId={deviceId} rule={lookup(a)} disabled={locked} onChange={change} />}
               {rulesFor(a).map((rule) => <ModeSelect key={rule.service ?? a} rule={rule} disabled={locked} onChange={change} />)}
               {a === "service_health" && <span className="hint">{t("access.exact")}</span>}
             </div>}
@@ -180,7 +206,7 @@ export function AccessEditor({ clientId, deviceId, grant, device, policy, disabl
     {current.actions.includes("system_health") && <span className="hint">{t("grant.health")}</span>}
     <div className="read-footer">
       <span className="hint">{t(current.actions.length ? "access.hint" : "grant.actions.required")}</span>
-      <button type="button" className="btn btn-primary" disabled={locked || !current.actions.length || !draft}
+      <button type="button" className="btn btn-primary" disabled={locked || !current.actions.length || !draft || (current.actions.includes("directory_list") && !lookup("directory_list").rootId)}
         onClick={() => save(current.actions, {
           expectedVersion: grant?.policyVersion ?? "",
           rules: current.actions.flatMap(rulesFor),

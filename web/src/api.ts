@@ -410,7 +410,7 @@ export async function correctPlatform(guide: Wizard, osFamily: Wizard["osFamily"
 export async function installLocalKey(id: string, password: string, options?: KeyInstallOptions): Promise<VerifyResult> {
   const payload = await post<{ result: VerifyResult }>(
     `/api/local/devices/${encodeURIComponent(id)}/install-key`,
-    options?.localProfile || options?.passwordMode === "saved" ? options : { password, ...options },
+    (options && "identity" in options) || options?.localProfile || options?.passwordMode === "saved" ? options : { password, ...options },
   );
   return normalizeVerifyResult(payload.result);
 }
@@ -424,13 +424,22 @@ export async function fetchLocalLeads() {
   };
 }
 
-export function selectDiscoveryNetwork(network: string) {
-  return post("/api/local/discovery/network", { network });
+export function selectDiscoveryNetwork(network: string, subnet?: string, intervalSeconds?: number) {
+  return post("/api/local/discovery/network", { network, subnet, intervalSeconds });
 }
 
 export async function fetchLocalAudit(): Promise<AuditEvent[]> {
   const payload = await request<{ events: AuditEvent[] | null }>("/api/local/audit");
   return asArray(payload.events);
+}
+
+export function rotateSSHKey(device: OnboardDevice) {
+  return post<{verified: boolean}>(`/api/local/devices/${encodeURIComponent(device.id)}/rotate-key`,
+    {confirm: true, fingerprint: device.hostKeyFingerprint, publicKey: device.publicKey});
+}
+
+export function importSSH(rows: {alias:string; address:string; user:string; port:number; os:OSFamily; group:string}[]) {
+  return post<{count:number}>("/api/local/devices/import", {rows});
 }
 
 export async function addLocalDevice(
@@ -644,6 +653,10 @@ export async function setLocalDiscovery(enabled: boolean): Promise<boolean> {
 export async function scanLocalLeads(): Promise<DiscoveryLead[]> {
   const payload = await post<{ leads: DiscoveryLead[] | null }>("/api/local/discovery/scan", {});
   return asArray(payload.leads).map(normalizeLead);
+}
+
+export function restoreLead(id: string) {
+  return post(`/api/local/leads/${encodeURIComponent(id)}/restore`, {});
 }
 
 export async function ignoreLead(id: string): Promise<DiscoveryLead> {
@@ -899,12 +912,13 @@ export function manageService(id: string, version: string, action: ServiceAction
 }
 export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:string;ref?:string}
 
-export interface RemoteVersion { id:string; name:string; size:number; time:number }
+export interface RemoteVersion { source?:"overwrite"|"delete"|"edit"|"restore"; id:string; name:string; size:number; time:number }
 export interface Transfer {
   rootId?:string;
   base?:string;
   backup?:string;
-  action: "open" | "edit" | "delete" | "overwrite" | "versions" | "restore" | "list" | "download" | "upload" | "mkdir" | "rename";
+  keep?:number; days?:number;
+  action: "prune" | "archive" | "snapshot" | "copy" | "move" | "open" | "edit" | "delete" | "overwrite" | "versions" | "restore" | "list" | "download" | "upload" | "mkdir" | "rename";
   dir: string;
   name?: string;
   dest?: string;
@@ -912,6 +926,7 @@ export interface Transfer {
   confirm?: string;
 }
 export interface RemoteEntry {
+  mode?: string;
   name: string;
   kind: "folder" | "file" | "blocked";
   size: number;
@@ -954,6 +969,10 @@ export function fileRoots(id:string, version:string, action:"list"|"add"|"remove
   return post<{directories:FileRoot[]}>(`/api/local/devices/${encodeURIComponent(id)}/directories`,{version,action,...input});
 }
 
+export function alertHistory(){
+  return request<Array<import("./types").AlertEvent & {device:string}>>("/api/local/alerts");
+}
+
 export function updateAlerts(id:string,body:unknown){
   return post<import("./types").Alerts>(`/api/local/devices/${encodeURIComponent(id)}/alerts`,body);
 }
@@ -965,3 +984,16 @@ export interface TeamData {
 }
 export function fetchTeam(){return request<TeamData>("/api/local/team")}
 export function applyTeam(input:unknown){return post<{changed:number}>("/api/local/team",input)}
+
+export type TaskState = "running" | "queued" | "failed" | "canceled" | "success" | "skipped" | "interrupted";
+export interface InspectionTask {
+  caller?:string; operation?:string;
+  id: string;
+  started: string;
+  state: TaskState;
+  parallel: number;
+  stopOnFailure: boolean;
+  targets: {code: string; state: TaskState; result?: string}[];
+}
+export function fetchTasks() {return request<{tasks: InspectionTask[]}>("/api/local/tasks")}
+export function updateTasks(input:unknown) {return post<{id:string}>("/api/local/tasks",input)}

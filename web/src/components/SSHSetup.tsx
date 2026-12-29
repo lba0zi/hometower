@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { listSSHProfiles } from "../api";
 import { osFamilyLabel, useT } from "../i18n";
 import type { Wizard, OSFamily, KeyInstallOptions, VerifyResult } from "../types";
@@ -39,17 +39,52 @@ export function PlatformPicker({ guide, busy, onChange }: {
   );
 }
 
-export function ProfileInstall({ guide, busy, install }: {
+type ProfileProps = {
   guide: Wizard;
   busy: boolean;
   install: (id: string, password: string, options?: KeyInstallOptions) => Promise<VerifyResult>;
-}) {
+};
+
+// Discard local file, passphrase and profile selection on any binding change.
+export function ProfileInstall(props: ProfileProps) {
+  const g = props.guide;
+  const binding = [g.deviceId, g.username, g.address, g.port, g.hostKeyFingerprint, g.paused, g.authorizedKeyLine];
+  return <BoundProfileInstall key={JSON.stringify(binding)} {...props} />;
+}
+
+function BoundProfileInstall({ guide, busy, install }: ProfileProps) {
   const t = useT();
+  const file = useRef<HTMLInputElement>(null);
+  const pass = useRef<HTMLInputElement>(null);
+  const [keyError, setKeyError] = useState(false);
   const [profiles, setProfiles] = useState<string[]>([]);
   const [name, select] = useState("");
   const [state, setState] = useState<"idle" | "loading" | "ready" | "saving" | "ok" | "error">("idle");
   const disabled = busy || guide.paused || state === "loading" || state === "saving" || state === "ok";
+  const useIdentity = async () => {
+    const chosen = file.current?.files?.[0];
+    if (disabled || !chosen || !file.current || !pass.current) return;
+    const passphrase = pass.current.value;
+    file.current.value = "";
+    pass.current.value = "";
+    setKeyError(true);
+    if (!chosen.size || chosen.size > 32768) {
+      setState("error");
+      return;
+    }
+    setState("saving");
+    try {
+      const identity = await chosen.text();
+      if (!file.current) return;
+      if (!identity.trim()) throw new Error();
+      const result = await install(guide.deviceId, "", { identity, passphrase, expectedFingerprint: guide.hostKeyFingerprint });
+      setState(result.online ? "ok" : "error");
+    } catch {
+      setState("error");
+    }
+  };
   const load = async () => {
+    setKeyError(false);
     setState("loading");
     select("");
     setProfiles([]);
@@ -62,6 +97,7 @@ export function ProfileInstall({ guide, busy, install }: {
   };
   const connect = async () => {
     if (disabled || !name || !profiles.includes(name)) return;
+    setKeyError(false);
     setState("saving");
     try {
       const result = await install(guide.deviceId, "", { localProfile: name, expectedFingerprint: guide.hostKeyFingerprint });
@@ -92,8 +128,28 @@ export function ProfileInstall({ guide, busy, install }: {
           </button>
         </div>
       )}
+      <details onToggle={e => {
+        if (!e.currentTarget.open && file.current && pass.current) {
+          file.current.value = "";
+          pass.current.value = "";
+        }
+      }}>
+        <summary>{t("m1.identity")}</summary>
+        <p className="mono">{guide.hostKeyFingerprint}</p>
+        <div className="form-grid">
+          <label className="field">{t("m1.identity")} · ≤ 32 KiB
+            <input type="file" className="input" disabled={disabled} ref={file} />
+          </label>
+          <label className="field">{t("m1.passphrase")}
+            <input type="password" className="input" disabled={disabled} autoComplete="off" ref={pass} maxLength={1024} />
+          </label>
+          <button type="button" className="btn btn-sm btn-primary" disabled={disabled} onClick={() => void useIdentity()}>
+            {t("ssh.connect")}
+          </button>
+        </div>
+      </details>
       {state === "ok" && <p role="status">{t("wiz.verified")}</p>}
-      {state === "error" && <p role="alert">{t("ssh.error")}</p>}
+      {state === "error" && <p role="alert">{t(keyError ? "m1.keyError" : "ssh.error")}</p>}
     </section>
   );
 }

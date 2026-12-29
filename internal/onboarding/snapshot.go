@@ -25,7 +25,11 @@ func historyIDs(leads []domain.DiscoveryLead, scope discovery.Scope, managed map
 		if scope.Selected != "" && scope.Selected != n.ID {
 			continue
 		}
-		if _, subnet, err := net.ParseCIDR(n.ID); err == nil {
+		id := n.ID
+		if scope.Subnet != "" {
+			id = scope.Subnet
+		}
+		if _, subnet, err := net.ParseCIDR(id); err == nil {
 			networks = append(networks, subnet)
 		}
 	}

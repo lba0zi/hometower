@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/lba0zi/hometower/internal/buildinfo"
 	"github.com/lba0zi/hometower/internal/control"
 	"github.com/lba0zi/hometower/internal/discovery"
 	"github.com/lba0zi/hometower/internal/domain"
@@ -26,6 +27,7 @@ func (s *Server) wireControlCoordination() {
 func (s *Server) localRoutes() {
 	s.mux.HandleFunc("GET /api/local/devices", s.localDevices)
 	s.mux.HandleFunc("POST /api/local/devices", s.localAddDevice)
+	s.mux.HandleFunc("POST /api/local/devices/import", s.localImportSSH)
 	s.mux.HandleFunc("POST /api/local/device-groups", s.localMoveGroup)
 	s.mux.HandleFunc("GET /api/local/devices/{id}/resources", func(w http.ResponseWriter, r *http.Request) {
 		if s.cfg.Control == nil {
@@ -57,6 +59,7 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/revoke", s.localRevoke)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/retry", s.localCleanupRetry)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/rotate-key", s.localRotateKey)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/ssh-profiles", s.localSSHProfiles)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/platform", s.localPlatform)
@@ -81,6 +84,7 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/leads/scan", s.localScan)
 	s.mux.HandleFunc("PATCH /api/local/leads/{id}", s.localLeadCorrect)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/correct", s.localLeadCorrect)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/restore", s.localLeadRestore)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/ignore", s.localLeadIgnore)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/unsupported", s.localLeadUnsupported)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/adopt", s.localLeadAdopt)
@@ -250,6 +254,7 @@ func (s *Server) localStatusPayload(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode":              ModeLocal,
 		"demoOnly":          false,
+		"buildVersion":      buildinfo.Version,
 		"emergencyStop":     emergencyStop,
 		"auditWritable":     auditWritable,
 		"policyVersion":     policyVersion,
@@ -390,6 +395,21 @@ func (s *Server) localRemoveDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"device": device, "removed": true})
+}
+
+func (s *Server) localImportSSH(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Rows []onboarding.Registration `json:"rows"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "expected SSH registrations")
+		return
+	}
+	if err := s.cfg.Onboarding.ImportSSH(body.Rows); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]int{"count": len(body.Rows)})
 }
 
 type addDeviceRequest struct {
@@ -619,7 +639,35 @@ func (s *Server) localPlatform(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"device": device})
 }
 
+func (s *Server) localRotateKey(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Confirm     bool   `json:"confirm"`
+		Fingerprint string `json:"fingerprint"`
+		Public      string `json:"publicKey"`
+	}
+	if err := decodeBody(w, r, &body); err != nil || !body.Confirm || body.Fingerprint == "" || body.Public == "" {
+		writeError(w, http.StatusBadRequest, "invalid_body", "confirm the current SSH key and host")
+		return
+	}
+	s.wireControlCoordination()
+	id := r.PathValue("id")
+	err := s.cfg.Onboarding.RotateKey(r.Context(), id, body.Fingerprint, body.Public)
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	if s.cfg.Control != nil {
+		if _, err = s.cfg.Control.NoteDeviceChange(id); err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"verified": true})
+}
+
 type installKeyRequest struct {
+	Identity            string `json:"identity"`
+	Passphrase          string `json:"passphrase"`
 	LocalProfile        string `json:"localProfile"`
 	PasswordMode        string `json:"passwordMode"`
 	ExpectedFingerprint string `json:"expectedFingerprint"`
@@ -645,7 +693,15 @@ func (s *Server) localInstallKey(w http.ResponseWriter, r *http.Request) {
 	s.wireControlCoordination()
 	var result onboarding.VerifyResult
 	var err error
-	if body.LocalProfile != "" {
+	if body.Identity != "" || body.Passphrase != "" {
+		if body.LocalProfile != "" || body.Password != "" || body.PasswordMode != "" {
+			writeError(w, http.StatusBadRequest, "invalid_body", "choose one credential source")
+			return
+		}
+		key, pass := []byte(body.Identity), []byte(body.Passphrase)
+		body.Identity, body.Passphrase = "", ""
+		result, err = s.cfg.Onboarding.InstallWithIdentity(r.Context(), r.PathValue("id"), body.ExpectedFingerprint, key, pass)
+	} else if body.LocalProfile != "" {
 		if body.Password != "" || body.PasswordMode != "" {
 			writeError(w, http.StatusBadRequest, "invalid_body", "choose one credential source")
 			return
@@ -772,6 +828,15 @@ func (s *Server) localLeadCorrect(w http.ResponseWriter, r *http.Request) {
 	lead, err := s.cfg.Onboarding.CorrectLead(r.PathValue("id"), onboarding.LeadCorrection{
 		Alias: body.Alias, Group: body.Group, Kind: body.Kind, OS: body.OSFamily,
 	})
+	if err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lead": lead})
+}
+
+func (s *Server) localLeadRestore(w http.ResponseWriter, r *http.Request) {
+	lead, err := s.cfg.Onboarding.RestoreLead(r.PathValue("id"))
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return
@@ -1090,13 +1155,15 @@ func (s *Server) localChanges(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) localNetwork(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Network *string `json:"network"`
+		Network         *string `json:"network"`
+		Subnet          string  `json:"subnet"`
+		IntervalSeconds *int    `json:"intervalSeconds"`
 	}
 	if err := decodeBody(w, r, &body); err != nil || body.Network == nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "a network selection is required")
 		return
 	}
-	if err := s.cfg.Onboarding.SelectNetwork(*body.Network); err != nil {
+	if err := s.cfg.Onboarding.SetDiscoveryScope(*body.Network, body.Subnet, body.IntervalSeconds); err != nil {
 		s.writeLocalError(w, err, nil)
 		return
 	}

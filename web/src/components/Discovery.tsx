@@ -18,6 +18,7 @@ interface DiscoveryProps {
   busy: boolean;
   onToggle: (enabled: boolean) => Promise<void>;
   onScan: () => Promise<void>;
+  onRestore?: (id: string) => Promise<void>;
   onIgnore: (id: string) => Promise<void>;
   onUnsupported: (id: string, reason: string) => Promise<void>;
   onAdopt: (id: string, username: string, alias: string, profile?: "openwrt", port?: number) => Promise<void>;
@@ -227,6 +228,7 @@ export default function Discovery({
   busy,
   onToggle,
   onScan,
+  onRestore,
   onIgnore,
   onUnsupported,
   onAdopt,
@@ -324,6 +326,14 @@ export default function Discovery({
       />
 
       {watch && <DiscoveryWatch watch={watch} locked={busy || scanning || discoveryEnabled} />}
+      {onRestore && records.some(l => l.state === "ignored") && <details>
+        <summary>{t("disc.state.ignored")} · {records.filter(l => l.state === "ignored").length}</summary>
+        {records.filter(l => l.state === "ignored").map(l => <div className="watch-tools" key={l.id}>
+          <bdi>{leadLabel(l)}</bdi><code>{l.address}</code>
+          <button type="button" className="btn btn-sm" disabled={busy || scanning}
+            onClick={() => void guard(() => onRestore(l.id))}>{t("m1.restore")}</button>
+        </div>)}
+      </details>}
       {(hidden.size > 0 || history) && <label className="watch-history">
         <input type="checkbox" checked={history} onChange={e => {
           setHistory(e.currentTarget.checked);

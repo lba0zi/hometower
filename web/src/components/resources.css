@@ -81,3 +81,13 @@
 }
 @keyframes rs-beam {from{mask-position:84% 0}to{mask-position:-16% 0}}
 @keyframes rs-lock {from{clip-path:inset(48% 4%);filter:brightness(1.5)}to{clip-path:inset(0);filter:brightness(1)}}
+
+.rs-window {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr));
+  gap: 10px;
+  align-items: end;
+}
+.rs-window label { display:grid; gap:5px; min-width:0; font-size:.84rem; }
+.rs-window .input,.rs-window select { width:100%; min-width:0; }
+.rs-window [role=alert] { color:var(--warn); }

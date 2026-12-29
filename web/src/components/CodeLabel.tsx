@@ -4,11 +4,16 @@ import type { MessageKey, Translate } from "../i18n";
 // A new wire value must never inherit an unrelated label (e.g. a result called "approved").
 const labels = {
   action: {
+    resource_history:"ins.history", network_status:"ins.net",alerts_list:"ins.alerts",services_list:"ins.services",
+    directory_list:"m3.directory",device_hardware:"hw.title",processes_list:"mon.proc",system_logs:"mon.logs",
+    task_create:"jobs.run",task_status:"jobs.history",
+    task_finish:"jobs.history",task_submit:"jobs.run", task_cancel:"batch.stop", approval_status:"team.status", device_capabilities:"ld.verify", command_list:"code.command_run",
     grant_batch:"team.batch", request_access:"team.requests", access_status:"team.status", access_approve:"appr.approve",access_deny:"appr.deny",
     ssh_terminal: "pty.title",
+    sftp_prune:"sftp.prune", sftp_copy:"common.copy", sftp_move:"sftp.move", sftp_archive:"m3.archiveZip", sftp_snapshot:"vault.preview",
     sftp_edit:"sftp.edit", sftp_open:"sftp.openText", sftp_delete:"sftp.delete", sftp_overwrite:"sftp.overwrite", sftp_versions:"sftp.versions", sftp_restore:"sftp.restore",
     sftp_list: "sftp.open", sftp_download: "code.file_download", sftp_upload: "sftp.upload", sftp_mkdir: "sftp.mkdir", sftp_rename: "sftp.rename", sftp_preview: "sftp.review",
-    service_inventory:"hw.title", alerts_save:"alarm.rules", alerts_ack:"alarm.ack", alerts_clear:"alarm.clear", alerts_transition:"alarm.title",
+    service_inventory:"hw.title", alerts_save:"alarm.rules", alerts_ack:"alarm.ack", alerts_clear:"alarm.clear", alerts_mute:"m2.mute", alerts_unmute:"m2.unmute", alerts_transition:"alarm.title",
     service_logs: "mon.logs", service_processes: "mon.proc", service_terminate: "mon.end", service_process_preview: "mon.review",
     service_list: "svc.list", service_status: "svc.status", service_preview: "svc.preview",
     service_start: "svc.start", service_stop: "svc.stop", service_restart: "svc.restart",
@@ -39,6 +44,8 @@ const labels = {
     device_address_change: "ld.editAddress",
     device_cleanup_manual: "ld.declareRemoval",
     device_key_install: "ld.stage.install",
+    device_key_rotation: "m1.rotate",
+    ssh_identity_use: "m1.identity",
     root_credential_use: "root.reuse",
     root_credential_save: "root.remember",
     root_credential_forget: "root.forget",

@@ -122,6 +122,8 @@ func (s *Server) routes() {
 		if s.cfg.Control != nil {
 			s.agentRoutes()
 			s.agentManagementRoutes()
+			s.mux.HandleFunc("GET /api/local/tasks", s.localTasks)
+			s.mux.HandleFunc("POST /api/local/tasks", s.localTasks)
 			s.mux.HandleFunc("GET /api/local/team", s.localTeam)
 			s.mux.HandleFunc("POST /api/local/team", s.localTeam)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection", s.localSetInspection)
@@ -131,6 +133,7 @@ func (s *Server) routes() {
 			s.mux.HandleFunc("POST /api/local/devices/{id}/sftp", s.localSFTP)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/commands", s.localCommands)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/alerts", s.localAlerts)
+			s.mux.HandleFunc("GET /api/local/alerts", s.localAlertHistory)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/terminal", s.localTerminal)
 		}
 	} else {

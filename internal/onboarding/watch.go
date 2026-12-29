@@ -16,6 +16,8 @@ type Change struct {
 	At       time.Time `json:"at"`
 }
 type discoveryWatch struct {
+	interval          time.Duration
+	updates           chan time.Duration
 	last              *discovery.Summary
 	round, seq, epoch uint64
 	misses            map[string]int
@@ -112,10 +114,25 @@ func (m *Manager) overview() (discovery.Scope, []Change) {
 		}
 	}
 	s.Last = m.watch.last
+	s.IntervalSeconds = int(m.watch.interval / time.Second)
+	if s.IntervalSeconds == 0 {
+		s.IntervalSeconds = int(discovery.DefaultInterval / time.Second)
+	}
 	return s, append([]Change(nil), m.watch.changes...)
 }
 
-func (m *Manager) SelectNetwork(id string) error {
+func (m *Manager) SelectNetwork(id string) error { return m.SetDiscoveryScope(id, "", nil) }
+
+func (m *Manager) DiscoveryIntervals() <-chan time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.watch.updates == nil {
+		m.watch.updates = make(chan time.Duration, 1)
+	}
+	return m.watch.updates
+}
+
+func (m *Manager) SetDiscoveryScope(id, subset string, seconds *int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.discovery == nil || m.discovery.Enabled() {
@@ -125,9 +142,29 @@ func (m *Manager) SelectNetwork(id string) error {
 		return ErrInvalidState
 	}
 	l, ok := m.discovery.Provider().(*discovery.LAN)
-	if !ok || l.SelectNetwork(id) != nil {
+	if seconds != nil && (*seconds < 30 || *seconds > 86400) {
 		return ErrInvalidInput
 	}
-	m.watch.reset()
+	if !ok {
+		return ErrInvalidInput
+	}
+	previous := l.Scope()
+	if l.SelectSubnet(id, subset) != nil {
+		return ErrInvalidInput
+	}
+	if seconds != nil {
+		m.watch.interval = time.Duration(*seconds) * time.Second
+		if m.watch.updates == nil {
+			m.watch.updates = make(chan time.Duration, 1)
+		}
+		select {
+		case <-m.watch.updates:
+		default:
+		}
+		m.watch.updates <- m.watch.interval
+	}
+	if previous.Selected != id || previous.Subnet != subset {
+		m.watch.reset()
+	}
 	return nil
 }

@@ -134,8 +134,8 @@ func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 16 {
-		t.Fatalf("local mode must expose 16 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 30 {
+		t.Fatalf("local mode must expose 30 tools, got %d", len(srv.Tools()))
 	}
 	argsByTool := map[string]map[string]any{"request_access": {"device_id": "dev-1", "operation": "disk_usage"}, "access_status": {"request_id": "access-xyz"}, "command_run": {"device_id": "dev-1", "command_id": "status"}, "config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
 		string(domain.ActionDevicesList):       {},
@@ -148,6 +148,18 @@ func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 		string(domain.ActionRequestOnboarding): {
 			"lead_ref": "ref-0123456789abcdef01234567", "suggested_username": "hometower",
 		},
+		"resource_history": {"device_id": "dev-1"},
+		"network_status":   {"device_id": "dev-1"},
+		"alerts_list":      {"device_id": "dev-1"},
+		"services_list":    {"device_id": "dev-1"},
+		"directory_list":   {"device_id": "dev-1"},
+		"device_hardware":  {"device_id": "dev-1"},
+		"system_logs":      {"device_id": "dev-1"},
+		"processes_list":   {"device_id": "dev-1"},
+		"task_create":      {"device_id": "dev-1", "operation": "system_health"}, "task_cancel": {"task_id": "task-1"}, "task_status": {"task_id": "task-1"},
+		string(domain.ActionCapabilities):    {"device_id": "dev-1"},
+		string(domain.ActionApprovalStatus):  {"request_id": "req-1"},
+		string(domain.ActionCommandList):     {"device_id": "dev-1"},
 		string(domain.ActionConnectionCheck): {},
 		string(domain.ActionFileRead):        {"device_id": "dev-1", "file_ref": "file-0123456789ab"},
 		string(domain.ActionFileDownload):    {"device_id": "dev-1", "file_ref": "file-0123456789ab"},
@@ -235,5 +247,17 @@ func TestFileAndChangeProjectionsExcludePrivateFields(t *testing.T) {
 		if err != nil || strings.Contains(string(encoded), "private-marker") || !strings.Contains(string(encoded), tc.want) {
 			t.Fatalf("%s: %s", tc.action, encoded)
 		}
+	}
+}
+
+func TestDirectoryProjectionDropsPathsAndMetadata(t *testing.T) {
+	rows := []map[string]any{{"name": "demo.ini", "kind": "file", "content": "private", "mode": "600"}, {"name": "目录", "kind": "folder", "path": "/private"}, {"name": "bad", "kind": "link"}}
+	for _, name := range append(privacyMarkers(), ".hidden", "secret.ini", "passwords.txt", "a/b", "a\nb", "bad\u202ename", "credential.db", "id_ed25519") {
+		rows = append(rows, map[string]any{"name": name, "kind": "file"})
+	}
+	data := projectData(domain.ActionDirectory, map[string]any{"entries": rows, "path": "/config", "limited": true})
+	encoded, e := json.Marshal(data)
+	if e != nil || string(encoded) != `{"entries":[{"kind":"file","name":"demo.ini"},{"kind":"folder","name":"目录"}],"limited":true}` {
+		t.Fatal(string(encoded), e)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/lba0zi/hometower/internal/keyring"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -107,4 +109,40 @@ func TestSFTPOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(list, "denied")
+}
+
+func TestSFTPBackupKeyFailureDoesNotReplaceKey(t *testing.T) {
+	m, db, _, d := inspectionFixture(t)
+	ctx := context.Background()
+	ring := m.keyring.(*keyring.Memory)
+	if _, err := m.backupKey(ctx, d.ID, false); err == nil {
+		t.Fatal("read created key")
+	}
+	key, err := m.backupKey(ctx, d.ID, true)
+	if err != nil || len(key) != 32 {
+		t.Fatal("new key", err)
+	}
+	pointer := db.Path() + ".sftp-key-" + d.ID
+	data, err := os.ReadFile(pointer)
+	if err != nil || len(data) != 32 || bytes.Equal(data, key) {
+		t.Fatal("invalid key reference", err)
+	}
+	restarted := &Manager{store: db, keyring: ring}
+	if next, err := restarted.backupKey(ctx, d.ID, false); err != nil || !bytes.Equal(key, next) {
+		t.Fatal("cannot reopen key", err)
+	}
+	ring.SetLocked(true)
+	if _, err := m.backupKey(ctx, d.ID, true); err == nil {
+		t.Fatal("locked key accepted")
+	}
+	ring.SetLocked(false)
+	if err := ring.Delete(ctx, "hometower:sftp:"+d.ID+":"+string(data)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.backupKey(ctx, d.ID, true); err == nil {
+		t.Fatal("missing key regenerated")
+	}
+	if after, err := os.ReadFile(pointer); err != nil || !bytes.Equal(data, after) {
+		t.Fatal("reference replaced")
+	}
 }

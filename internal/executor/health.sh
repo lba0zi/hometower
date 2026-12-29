@@ -7,6 +7,14 @@ sample() {
         $1 ~ /^cpu[0-9]+$/ { n++ }
         END { if (t==1) print "cores", n+0 }
     ' /proc/stat
+    # Only whole, hardware-backed block devices. Exclude partitions,
+    # loopback, RAID and device mapper to avoid counting sectors twice.
+    for disk in /sys/block/*; do
+        [ -d "$disk/device" ] && [ -r "$disk/stat" ] && [ -r "$disk/dev" ] || continue
+        read -r id < "$disk/dev" || continue
+        read -r a b rd c d e wr rest < "$disk/stat" || continue
+        printf 'io%s %s %s %s\n' "$1" "$id" "$rd" "$wr"
+    done | head -n 64
     for dev in /sys/class/net/*; do
         [ "$dev" != /sys/class/net/lo ] || continue
         read -r id < "$dev/ifindex" &&

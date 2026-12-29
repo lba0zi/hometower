@@ -32,6 +32,16 @@ func (s *Store) PruneResources(now time.Time) error {
 	return err
 }
 
+func (s *Store) PruneDeviceResources(id string, now time.Time, days int) error {
+	if days < 1 || days >= 30 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.db.Exec("DELETE FROM resource_history WHERE device_id=? AND minute < ?", id, now.Unix()/60-int64(days*1440))
+	return err
+}
+
 type ResourcePoint struct {
 	At    int64   `json:"at"`
 	Last  float64 `json:"last"`

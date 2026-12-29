@@ -37,6 +37,7 @@ import {
   correctPlatform,
   fetchWizard,
   ignoreLead,
+  restoreLead,
   forgetRootPassword,
   installLocalKey,
   localFileDownloadURL,
@@ -69,9 +70,12 @@ import {
   verifyLocalDevice,
 } from "./api";
 import ApprovalCards, { needsDecision } from "./components/ApprovalCards";
+import Settings, {GlobalTools} from "./components/Settings";
+import Tasks from "./components/Tasks";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceDetail from "./components/DeviceDetail";
 import { sshActionError } from "./components/RouterGuide";
+import { Intake } from "./components/Intake";
 import Discovery from "./components/Discovery";
 import { AuditCard, Receipts, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
@@ -160,7 +164,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [stopError, setStopError] = useState("");
   const [stopping, setStopping] = useState(false);
   const [lastSync, setLastSync] = useState<string>("");
-  const view = useDeviceView();
+  const view = useDeviceView("ht.localPins");
   const [working, setWorking] = useState("");
   const [tab, setTab] = useState<Tab>("devices");
   const [grantTarget, setGrantTarget] = useState<{ deviceId: string; clientId: string }>();
@@ -545,6 +549,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     window.scrollTo(0, 0);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".tab.on")?.focus({ preventScroll: true }));
   };
+  const openSelected = (d: OnboardDevice) => {
+    closeDetail();
+    setWizard(null);
+    navigate("devices");
+    view.openMap(d.id);
+  };
   const openGrants = (deviceId: string, clientId = "") => {
     navigate("vault");
     setGrantTarget({ deviceId, clientId });
@@ -721,7 +731,11 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         )
       ) : (
         <>
-          <AlertStrip devices={devices} />
+          <div className="ht-shortcuts">
+            <GlobalTools devices={devices} openDevice={openSelected} navigate={navigate} />
+            <AlertStrip devices={devices} />
+          </div>
+          {tab === "settings" && <Projection scene="settings"><Settings devices={devices} openDevice={openSelected}/></Projection>}
           {tab === "safety" && (
             <Projection scene="safety">
               <section className="bento security">
@@ -900,11 +914,13 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 </div>
               </details>
 
+              <Intake devices={devices} busy={busy || stop || stopping || auditBroken || !!syncError}
+                act={act} open={showRegistered} />
               <Discovery
                 watch={{
                   scope: bulletin.scope, notices, unread,
                   markRead: () => setRead(new Set(notices.map(n => n.key))),
-                  selectNetwork: id => act(() => selectDiscoveryNetwork(id)),
+                  selectNetwork: (id, subnet, seconds) => act(() => selectDiscoveryNetwork(id, subnet, seconds)),
                 }}
                 leads={leads}
                 discoveryEnabled={status?.discoveryEnabled === true}
@@ -922,6 +938,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   })
                 }
                 onScan={() => act(scan)}
+                onRestore={id => act(() => restoreLead(id))}
                 onIgnore={(id) =>
                   act(async () => {
                     await ignoreLead(id);
@@ -1238,6 +1255,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               </div>
             </Projection>
           )}
+          {tab === "tasks" && <Projection scene="tasks"><Tasks devices={devices} disabled={busy || stop || stopping || keyringBlocked || auditBroken || !!syncError}/></Projection>}
           {tab === "audit" && (
             <Projection scene="audit">
               <div className="stack">

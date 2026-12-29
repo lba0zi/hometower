@@ -28,11 +28,14 @@ var escapeSeq = regexp.MustCompile("\x1b\\[[0-?]*[ -/]*[@-~]")
 var badReply = errors.New("invalid diagnostics response")
 
 func (e *Executor) SystemLogs(ctx context.Context, t Target) ([]LogLine, error) {
+	return e.ReadLogs(ctx, t, Hooks{})
+}
+func (e *Executor) ReadLogs(ctx context.Context, t Target, h Hooks) ([]LogLine, error) {
 	cmd := JournalCommand
 	if t.SSHProfile == domain.SSHProfileOpenWrt {
 		cmd = RouterLogCommand
 	}
-	raw, err := e.run(ctx, t, cmd, Hooks{})
+	raw, err := e.run(ctx, t, cmd, h)
 	if err != nil {
 		return nil, badReply
 	}
@@ -124,7 +127,10 @@ func (p Process) Mutable() bool {
 	return p.boot != "" && p.PID > 1 && p.UID >= 1000 && p.UID < 65534 && ordinary.MatchString(p.Name) && !protectedProcess.MatchString(p.Name) && strings.Contains("RSDT", p.State)
 }
 func (e *Executor) Processes(ctx context.Context, t Target) ([]Process, error) {
-	raw, err := e.run(ctx, t, ProcessListCommand, Hooks{})
+	return e.ReadProcesses(ctx, t, Hooks{})
+}
+func (e *Executor) ReadProcesses(ctx context.Context, t Target, h Hooks) ([]Process, error) {
+	raw, err := e.run(ctx, t, ProcessListCommand, h)
 	if err != nil {
 		return nil, badReply
 	}

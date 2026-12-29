@@ -2,7 +2,9 @@ package acceptance
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/lba0zi/hometower/internal/keyring"
@@ -120,4 +122,92 @@ func TestOwnerDirectories(t *testing.T) {
 	if request("sftp", "restore", restore, 200)["outcome"] != "ok" || request("sftp", "open", open, 200)["data"] != "YWJj" {
 		t.Fatal("restore failed")
 	}
+}
+
+func TestAgentDirectoryGrant(t *testing.T) {
+	target, _ := newIsolatedSSH(t)
+	target.server.EnableSFTP()
+	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
+	defer c.stop()
+	id := managedDevice(t, c, target)
+	cid, token := c.newClient("reader")
+	other, observer := c.newClient("observer")
+	c.grant(other, id, "device_profile")
+	const action = "directory_list"
+	base := "/api/local/devices/" + id
+	request := func(api, operation string, args map[string]any) map[string]any {
+		t.Helper()
+		args["action"] = operation
+		args["version"] = c.mustGet(base, 200)["inspection"].(map[string]any)["version"]
+		return c.mustPost(base+"/"+api, args, 200)
+	}
+	add := func() any {
+		return request("directories", "add", map[string]any{"path": "/config", "writable": true})["directories"].([]any)[0].(map[string]any)["id"]
+	}
+	root := add()
+	for _, name := range []string{"example.conf", "secret.txt"} {
+		args := map[string]any{"name": name, "rootId": root, "data": "YWJj"}
+		args["confirm"] = request("sftp", "upload", args)["token"]
+		if request("sftp", "upload", args)["outcome"] != "ok" {
+			t.Fatal("upload failed")
+		}
+	}
+	share := func(scope any, mode string, version any, status int) map[string]any {
+		t.Helper()
+		return c.mustPost("/api/local/grants", map[string]any{
+			"deviceId": id, "clientId": cid, "actions": []string{action},
+			"access": map[string]any{"expectedVersion": version, "rules": []map[string]any{{"action": action, "rootId": scope, "mode": mode}}},
+		}, status)
+	}
+	args := map[string]any{"device_id": id}
+	for _, bad := range []any{"", "/config", "unknown"} {
+		share(bad, "ask", "", 400)
+	}
+	if c.callCode(token, action, args) == "ok" {
+		t.Fatal("ungranted")
+	}
+	version := share(root, "ask", "", 200)["grant"].(map[string]any)["policyVersion"]
+	if c.callCode(observer, action, args) == "ok" {
+		t.Fatal("cross-client")
+	}
+	for _, key := range []string{"path", "root_id", "name", "command"} {
+		if got := c.callCode(token, action, map[string]any{"device_id": id, key: "/config"}); got == "ok" || got == "approval_pending" {
+			t.Fatal("accepted", key)
+		}
+	}
+	if got := c.callCode(token, action, args); got != "approval_pending" {
+		t.Fatal(got)
+	}
+	rid := c.pendingRequest(cid, id, "")
+	c.approve(rid)
+	args["approval_request_id"] = rid
+	result := c.mustCall(token, action, args)
+	data := fmt.Sprint(result["data"])
+	if result["ok"] != true || result["auditWritten"] != true || !strings.Contains(data, "example.conf") || strings.Contains(data, "secret.txt") || strings.Contains(data, "/config") || strings.Contains(data, "YWJj") || strings.Contains(data, "size:") {
+		t.Fatal(result)
+	}
+	if c.callCode(token, action, args) == "ok" {
+		t.Fatal("approval replay")
+	}
+	delete(args, "approval_request_id")
+	share(root, "permanent", version, 200)
+	if got := c.callCode(token, action, args); got != "ok" {
+		t.Fatal(got)
+	}
+	request("directories", "remove", map[string]any{"id": root})
+	if got := c.callCode(token, action, args); got == "ok" {
+		t.Fatal("removed scope")
+	}
+	add()
+	if got := c.callCode(token, action, args); got == "ok" {
+		t.Fatal("recreated scope inherited rights")
+	}
+	if data := fmt.Sprint(c.mustCall(token, "connection_check", map[string]any{})["data"]); strings.Contains(data, action) {
+		t.Fatal("removed action still visible", data)
+	}
+	events := fmt.Sprint(c.mustGet("/api/local/audit", 200)["events"])
+	if !strings.Contains(events, action) || strings.Contains(events, "/config") || strings.Contains(events, "example.conf") || strings.Contains(events, "secret.txt") {
+		t.Fatal("audit absent or contains private names")
+	}
+
 }

@@ -100,6 +100,7 @@ Demo mode uses only synthetic `.example` devices, reads no real credentials and 
 - [docs/mcp-contract.md](docs/mcp-contract.md) — MCP tool contract
 - [docs/compatibility.md](docs/compatibility.md) — compatibility and verification matrix
 - [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — troubleshooting and full uninstall
+- [v0.3.0 development snapshot and limitations](docs/v0.3.0-development.md)
 - [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md) — v0.2.0 release notes
 - [CHANGELOG.md](CHANGELOG.md) — changelog
 - [SECURITY.md](SECURITY.md) — vulnerability reporting

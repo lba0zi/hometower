@@ -11,6 +11,12 @@ const InventoryCommand = `export LC_ALL=C
 echo HT_INFO
 printf 'kernel '; uname -sr
 printf 'arch '; uname -m
+awk 'NR==1 {print "uptime",$1}' /proc/uptime
+awk '/^btime / {print "boot",$2}' /proc/stat
+awk -F= '/^PRETTY_NAME=/ {gsub(/"/,"",$2); print "release",$2;exit}' /etc/os-release 2>/dev/null
+for tool in systemctl ip ss netstat python3 df logread journalctl; do
+    if command -v "$tool" >/dev/null 2>&1; then echo "cap $tool"; fi
+done
 awk -F: '/^(model name|Hardware|Processor)[ \t]*:/ {print "cpu",$2;exit}' /proc/cpuinfo
 awk '/^processor[ \t]*:/ {n++} END{if(n)print "cores",n}' /proc/cpuinfo
 awk '/^MemTotal:/ {print "ram",$2} /^SwapTotal:/ {print "swap",$2}' /proc/meminfo
@@ -65,8 +71,8 @@ func parseInventory(raw string) (Inventory, error) {
 		}
 		maxRows := 1
 		switch k {
-		case "kernel", "model", "arch", "cpu", "cores", "ram", "swap":
-		case "block", "nic", "addr", "before", "after", "socket":
+		case "uptime", "boot", "release", "kernel", "model", "arch", "cpu", "cores", "ram", "swap":
+		case "cap", "block", "nic", "addr", "before", "after", "socket":
 			maxRows = 129
 		default:
 			continue
@@ -79,4 +85,22 @@ func parseInventory(raw string) (Inventory, error) {
 		return nil, badReply
 	}
 	return out, nil
+}
+
+// HardwareCommand deliberately excludes network, peer, disk and path data.
+const HardwareCommand = `export LC_ALL=C
+echo HT_INFO
+printf 'kernel '; uname -sr
+printf 'arch '; uname -m
+awk -F: '/^(model name|Hardware|Processor)[ \t]*:/ {print "cpu",$2;exit}' /proc/cpuinfo
+awk '/^processor[ \t]*:/ {n++} END{if(n)print "cores",n}' /proc/cpuinfo
+awk '/^MemTotal:/ {print "ram",$2} /^SwapTotal:/ {print "swap",$2}' /proc/meminfo
+echo HT_END`
+
+func (e *Executor) Hardware(ctx context.Context, t Target, h Hooks) (Inventory, error) {
+	raw, err := e.run(ctx, t, HardwareCommand, h)
+	if err != nil {
+		return nil, err
+	}
+	return parseInventory(string(raw))
 }

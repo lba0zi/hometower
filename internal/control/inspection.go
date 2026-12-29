@@ -160,6 +160,15 @@ func (m *Manager) currentLocked(p *plan, approved bool) bool {
 		return false
 	}
 	now := m.clock()
+	if p.action == domain.ActionDirectory {
+		r, ok := g.Rule(p.action, "")
+		if g.Revoked || !ok || p.directoryID == "" || p.directoryID != r.RootID || !serviceAllowed(d) {
+			return false
+		}
+		if _, ok := m.fileRoot(d, r.RootID); !ok {
+			return false
+		}
+	}
 	mode := g.ReadMode(p.action, p.service, now)
 	if mode == domain.AccessDeny || (mode == domain.AccessAsk && !approved) {
 		return false
@@ -265,7 +274,7 @@ func (m *Manager) runInspection(p *plan, res domain.CallResult, startID string, 
 					old.policy != p.policy || now.Sub(old.at) >= 2*time.Minute
 			})
 		}
-		if res.OK && res.Approval == nil {
+		if res.OK && res.Approval == nil && !p.action.Diagnostic() {
 			if len(p.lane.cache) >= 64 {
 				clear(p.lane.cache)
 			}

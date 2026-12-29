@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"testing"
+	"time"
 )
 
 func TestSelectedNetwork(t *testing.T) {
@@ -66,5 +67,46 @@ func TestNoLateResultAfterPauseAndResume(t *testing.T) {
 	close(p.release)
 	if err := <-done; err != ErrDisabled {
 		t.Fatal("stale observation accepted", err)
+	}
+}
+
+func TestSubnetFilterPreservesInterface(t *testing.T) {
+	a := &net.IPNet{IP: net.IPv4(10, 1, 0, 8), Mask: net.CIDRMask(24, 32)}
+	l := &LAN{LocalNetworks: func() ([]*net.IPNet, []net.IP) { return []*net.IPNet{a}, nil }}
+	for _, bad := range []string{net.IPv4(10, 1, 0, 0).String() + "/23", net.IPv4(10, 1, 1, 0).String() + "/24", net.IPv4(10, 1, 0, 9).String() + "/28", "::/0", "invalid"} {
+		if l.SelectSubnet(a.String(), bad) == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+	if err := l.SelectSubnet(a.String(), net.IPv4(10, 1, 0, 128).String()+"/25"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := l.scoped(context.Background())
+	if err != nil || localBind(ctx, "") != net.JoinHostPort(a.IP.String(), "0") || allowedSource(ctx, net.IPv4(10, 1, 0, 12).String()) || !allowedSource(ctx, net.IPv4(10, 1, 0, 145).String()) {
+		t.Fatal("incorrect narrowed network")
+	}
+}
+
+func TestScannerReconfigurationDoesNotResume(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	updates := make(chan time.Duration, 1)
+	updates <- time.Millisecond
+	checks := 0
+	scans := 0
+	a := AutoScanner{
+		Interval: time.Hour, IntervalUpdates: updates,
+		Enabled: func() bool {
+			checks++
+			if checks == 3 {
+				cancel()
+			}
+			return false
+		},
+		Scan: func(context.Context) error { scans++; return nil },
+	}
+	a.Run(ctx)
+	if checks < 3 || scans != 0 {
+		t.Fatalf("paused scanner checks=%d scans=%d", checks, scans)
 	}
 }

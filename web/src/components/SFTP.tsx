@@ -3,6 +3,7 @@ import { transfer, type Transfer, type RemoteVersion, type RemoteEntry } from ".
 import { useT } from "../i18n";
 import type { OnboardDevice } from "../types";
 import "./sftp.css";
+import ConfigEditor, { validConfig } from "./ConfigEditor";
 import DirectoryPicker from "./DirectoryPicker";
 import type { FileRoot } from "../api";
 
@@ -61,12 +62,36 @@ function Glyph({ folder }: { folder: boolean }) {
 export default function SFTP({ device, version, busy, act }: Props) {
   const t = useT();
   const [listing, setListing] = useState<{ dir: string; rows: RemoteEntry[]; limited: boolean }>();
-  const [editing, setEditing] = useState<{ action: "mkdir" | "rename"; from: string }>();
+  const [editing, setEditing] = useState<{ action: "mkdir" | "rename" | "copy" | "move"; from: string }>();
   const [name, setName] = useState("");
+  const [keep, setKeep] = useState("5");
+  const [days, setDays] = useState("30");
   const [versions, setVersions] = useState<RemoteVersion[]>();
   const [draft, setDraft] = useState<{ name: string; base: string; original: string; text: string; crlf: boolean }>();
+  const dirty = !!draft && draft.original !== draft.text;
+  useEffect(() => {
+    if (!dirty) return;
+    const guard = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [dirty]);
+  const [selected, select] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string[]>([]);
+  const [compare, setCompare] = useState<{ label: string; text: string }[]>([]);
+  const [queue, setQueue] = useState<{ q: Transfer; file?: File }[]>([]);
+  const [count, setCount] = useState(0);
+  const folderInput = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [review, setReview] = useState<{ q: Transfer; bytes?: number; before?: number; time?: number }>();
+  const [review, setReview] = useState<{
+    q: Transfer;
+    prune?: RemoteVersion[];
+    bytes?: number;
+    before?: number;
+    time?: number;
+  }>();
   useEffect(() => {
     if (review || draft || versions || editing) panel.current?.scrollIntoView({ block: "nearest" });
   }, [review, !!draft, !!versions, !!editing]);
@@ -101,6 +126,10 @@ export default function SFTP({ device, version, busy, act }: Props) {
   const send = (request: Transfer) => transfer(device.id, version, { ...request, rootId: root?.id });
   const list = (folder: string): Transfer => ({ action: "list", dir: folder });
   function clear() {
+    setSaved([]);
+    select([]);
+    setCompare([]);
+    setQueue([]);
     setListing(undefined);
     setVersions(undefined);
     setDraft(undefined);
@@ -110,7 +139,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
     setReview(undefined);
     setEditing(undefined);
   }
-  async function run(q: Transfer, file?: File) {
+  async function run(q: Transfer, file?: File, queued = false) {
     if (lock.current || disabled) return;
     lock.current = true;
     setWorking(true);
@@ -137,6 +166,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
           if (result.outcome === "preview" && result.token) {
             setReview({
               q: { ...q, confirm: result.token },
+              prune: q.action === "prune" ? result.versions : undefined,
               bytes: file?.size ?? (q.action === "edit" || q.action === "restore" ? result.after : undefined),
               before: result.before,
               time: versions?.find((v) => v.id === q.backup)?.time,
@@ -144,6 +174,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
             return;
           }
           if (result.outcome !== "ok") {
+            if (result.outcome === "unknown") setQueue([]);
             setMessage(
               result.outcome === "unknown"
                 ? t("svc.unknown")
@@ -153,7 +184,20 @@ export default function SFTP({ device, version, busy, act }: Props) {
             );
             return;
           }
+          if (q.action === "prune" && !q.confirm) {
+            setMessage(t("common.empty"));
+            return;
+          }
+          if (q.action === "snapshot" && q.name && q.backup) {
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(
+              Uint8Array.from(atob(result.data ?? ""), (c) => c.charCodeAt(0)),
+            );
+            const label = q.name + " · " + q.backup.slice(0, 8);
+            setCompare((prev) => [...prev.slice(-1), { label, text }]);
+            return;
+          }
           if (q.action === "versions") {
+            setCompare([]);
             setVersions(result.versions ?? []);
             if (result.limited) setMessage(t("sftp.limited"));
             return;
@@ -170,26 +214,31 @@ export default function SFTP({ device, version, busy, act }: Props) {
             setDraft({ name: q.name, base: result.base, original, text: original, crlf: raw.includes("\r\n") });
             return;
           }
-          if (q.action === "download" && q.name) {
-            save(q.name, result.data ?? "");
+          if ((q.action === "download" || q.action === "archive") && q.name) {
+            save(q.name + (q.action === "archive" ? ".zip" : ""), result.data ?? "");
+            if (queued) setQueue((prev) => prev.slice(1));
             return;
           }
           let next = result;
           if (q.confirm) {
+            if (queued) setQueue((prev) => prev.slice(1));
+            setCompare([]);
             setListing(undefined);
             setVersions(undefined);
             setDraft(undefined);
             setMessage(t("sftp.done"));
-            next = (await send(list(q.dir)).catch(() => undefined)) ?? { outcome: "failed" };
+            next = (await send(list(dir)).catch(() => undefined)) ?? { outcome: "failed" };
             if (next.outcome !== "ok") {
               setMessage(t("sftp.done") + " " + t("sftp.failed"));
               return;
             }
           }
-          setListing({ dir: q.dir, rows: next.entries ?? [], limited: !!next.limited });
+          select([]);
+          setListing({ dir: q.confirm ? dir : q.dir, rows: next.entries ?? [], limited: !!next.limited });
           setPage(0);
           setSearch("");
         } catch {
+          if (q.confirm) setQueue([]);
           setMessage(q.confirm ? t("svc.unknown") : t("sftp.failed"));
         }
       });
@@ -200,17 +249,64 @@ export default function SFTP({ device, version, busy, act }: Props) {
       setWorking(false);
     }
   }
-  function edit(from = "") {
-    setName(from);
-    setEditing({ from, action: from ? "rename" : "mkdir" });
+  function uploads(files: File[]) {
+    if (hold || readOnly || !listing || !files.length) return;
+    const tasks: { q: Transfer; file?: File }[] = [];
+    const folders = new Set<string>();
+    for (const f of files) {
+      if (f.size > limit) {
+        setMessage(t("sftp.large"));
+        return;
+      }
+      const seg = (f.webkitRelativePath || f.name).split("/");
+      if (seg.some((n) => !n || n.startsWith(".") || n.includes("\\"))) {
+        setMessage(t("sftp.blocked"));
+        return;
+      }
+      let d = dir;
+      const name = seg.pop();
+      for (const part of seg) {
+        const dest = d ? d + "/" + part : part;
+        if (!folders.has(dest)) {
+          tasks.push({ q: { action: "mkdir", dir: d, name: part } });
+          folders.add(dest);
+        }
+        d = dest;
+      }
+      tasks.push({ q: { action: "upload", name, dir: d }, file: f });
+      if (tasks.length > 1000) {
+        setMessage(t("sftp.limited"));
+        return;
+      }
+    }
+    if (tasks.length === 1 && tasks[0]) void run(tasks[0].q, tasks[0].file);
+    else {
+      setQueue(tasks);
+      setCount(tasks.length);
+    }
+  }
+  function edit(from = "", action: "rename" | "copy" | "move" = "rename") {
+    setName(action === "rename" || !dir ? from : dir + "/" + from);
+    setEditing({ from, action: from ? action : "mkdir" });
     setMessage("");
   }
-  const hold = disabled || !!review || !!editing || !!draft || !!versions;
+  const hold = disabled || queue.length > 0 || !!review || !!editing || !!draft || !!versions;
   const body = draft
     ? new TextEncoder().encode(draft.crlf ? draft.text.replaceAll("\n", "\r\n") : draft.text)
     : undefined;
   return (
-    <section className="wizard-block transfer" aria-busy={working}>
+    <section
+      className="wizard-block transfer"
+      aria-busy={working}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = hold || readOnly || !listing ? "none" : "copy";
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        uploads(Array.from(e.dataTransfer.files));
+      }}
+    >
       <div className="svc-head">
         <h4 className="block-title">{t("sftp.title")}</h4>
         <bdi>HT–84 / SFTP</bdi>
@@ -243,14 +339,36 @@ export default function SFTP({ device, version, busy, act }: Props) {
             </button>
             <input
               type="file"
-              disabled={hold}
+              multiple
+              disabled={hold || readOnly}
               hidden
               ref={input}
               aria-label={t("sftp.upload")}
               onChange={(e) => {
-                const file = e.target.files?.[0];
+                const files = Array.from(e.target.files ?? []);
                 e.target.value = "";
-                if (file) void run({ action: "upload", dir, name: file.name }, file);
+                uploads(files);
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={hold || readOnly}
+              onClick={() => folderInput.current?.click()}
+            >
+              ↑ DIR
+            </button>
+            <input
+              hidden
+              type="file"
+              multiple
+              {...{ webkitdirectory: "" }}
+              ref={folderInput}
+              disabled={hold || readOnly}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                uploads(files);
               }}
             />
             <button type="button" className="btn btn-sm" disabled={readOnly || hold} onClick={() => edit()}>
@@ -271,6 +389,58 @@ export default function SFTP({ device, version, busy, act }: Props) {
         )}
       </div>
       <div role="status">{message}</div>
+      {listing && <p className="hint">{t("m3.zipHint")}</p>}
+      {listing && selected.length > 0 && !queue.length && (
+        <div className="svc-actions">
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={hold}
+            onClick={() => {
+              setQueue(selected.map((name) => ({ q: { action: "download", name, dir } })));
+              setCount(selected.length);
+            }}
+          >
+            {t("files.download")} ({selected.length})
+          </button>
+          <button type="button" className="btn btn-sm" disabled={hold} onClick={() => select([])}>
+            {t("common.cancel")}
+          </button>
+        </div>
+      )}
+      {queue[0] && (
+        <div className="svc-actions">
+          <strong>
+            {t("m3.queue")} {count - queue.length + 1}/{count}
+          </strong>
+          <progress value={count - queue.length} max={count} />
+          <bdi>
+            {queue[0].q.dir}/{queue[0].q.name}
+          </bdi>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={disabled || !!review}
+            onClick={() => {
+              const item = queue[0];
+              if (item) void run(item.q, item.file, true);
+            }}
+          >
+            {queue[0].q.action === "download" ? t("files.download") : t("sftp.review")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={disabled}
+            onClick={() => {
+              setQueue([]);
+              setReview(undefined);
+            }}
+          >
+            {t("common.cancel")}
+          </button>
+        </div>
+      )}
       {listing && (
         <>
           <div className="ft-path">
@@ -290,13 +460,40 @@ export default function SFTP({ device, version, busy, act }: Props) {
                 </button>
               </span>
             ))}
+            {dir && (
+              <button
+                type="button"
+                aria-pressed={saved.includes(dir)}
+                disabled={hold}
+                onClick={() =>
+                  setSaved(saved.includes(dir) ? saved.filter((s) => s !== dir) : [dir, ...saved].slice(0, 12))
+                }
+              >
+                {saved.includes(dir) ? "★" : "☆"}{" "}
+              </button>
+            )}
           </div>
+          {saved.length > 0 && (
+            <div className="svc-actions">
+              {saved.map((d) => (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  key={d}
+                  disabled={hold || d === dir}
+                  onClick={() => void run(list(d))}
+                >
+                  ★ <bdi>{d}</bdi>
+                </button>
+              ))}
+            </div>
+          )}
           <div ref={panel} className="ft-panel">
             {!review && versions && (
               <div className="svc-confirm">
                 <div className="svc-head">
                   <strong>
-                    {t("sftp.versions")} · {versions.length}
+                    {t("sftp.versions")} · {versions.length} · {size(versions.reduce((n, v) => n + v.size, 0))}
                   </strong>
                   <button
                     type="button"
@@ -308,6 +505,59 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   </button>
                 </div>
                 <p className="hint">{t("sftp.archive")}</p>
+                {!readOnly && versions.some((v) => v.source) && (
+                  <div className="svc-actions ft-tools">
+                    <label>
+                      {t("m3.keep")}{" "}
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={1000}
+                        value={keep}
+                        onChange={(e) => setKeep(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      {t("m3.days")}{" "}
+                      <input
+                        className="input"
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={days}
+                        onChange={(e) => setDays(e.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={
+                        disabled ||
+                        !Number.isInteger(+keep) ||
+                        +keep < 1 ||
+                        +keep > 1000 ||
+                        !Number.isInteger(+days) ||
+                        +days < 1 ||
+                        +days > 3650
+                      }
+                      onClick={() => void run({ action: "prune", dir, keep: +keep, days: +days })}
+                    >
+                      {t("vault.preview")} · {t("sftp.prune")}
+                    </button>
+                  </div>
+                )}
+                {compare.length > 0 && (
+                  <div className="ft-diff">
+                    {compare.map((v, i) => (
+                      <pre key={i}>
+                        <strong>{v.label}</strong>
+                        {"\n"}
+                        {v.text}
+                      </pre>
+                    ))}
+                  </div>
+                )}
                 <div className="ft-screen">
                   {!versions.length && <p>{t("common.empty")}</p>}
                   {versions.map((v) => (
@@ -316,9 +566,18 @@ export default function SFTP({ device, version, busy, act }: Props) {
                       <div>
                         <bdi>{v.name}</bdi>
                         <small>
-                          {new Date(v.time * 1000).toLocaleString()} · {size(v.size)} · {v.id.slice(17, 25)}
+                          {new Date(v.time * 1000).toLocaleString()} · {size(v.size)} · {v.id.slice(17, 25)} ·{" "}
+                          {v.source ? "AES-GCM · " + t(`sftp.${v.source}`) : "v1"}
                         </small>
                       </div>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={disabled || v.size > 262144 + (v.source ? 28 : 0)}
+                        onClick={() => void run({ action: "snapshot", dir, name: v.name, backup: v.id })}
+                      >
+                        {t("sftp.snapshot")}
+                      </button>
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -342,25 +601,34 @@ export default function SFTP({ device, version, busy, act }: Props) {
                     UTF-8 · {draft.crlf ? "CRLF" : "LF"} · {size(body.length)} / 256 KiB
                   </small>
                 </div>
-                <textarea
-                  className="ft-text"
-                  aria-label={t(readOnly ? "sftp.openText" : "sftp.edit")}
-                  spellCheck={false}
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  value={draft.text}
-                  readOnly={readOnly}
+                <ConfigEditor
+                  name={draft.name}
+                  text={draft.text}
+                  readOnly={!!readOnly}
                   disabled={disabled}
-                  onChange={(e) => setDraft({ ...draft, text: e.target.value })}
+                  change={(text) => setDraft({ ...draft, text })}
                 />
                 <div className="svc-actions">
-                  <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => setDraft(undefined)}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (!dirty || window.confirm(t("m3.discard"))) setDraft(undefined);
+                    }}
+                  >
                     {t("common.cancel")}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm"
-                    disabled={readOnly || disabled || draft.original === draft.text || body.length > 262144}
+                    disabled={
+                      readOnly ||
+                      disabled ||
+                      draft.original === draft.text ||
+                      body.length > 262144 ||
+                      !validConfig(draft.name, draft.text)
+                    }
                     onClick={() =>
                       void run({ action: "edit", dir, name: draft.name, base: draft.base, data: encode(body.buffer) })
                     }
@@ -373,8 +641,19 @@ export default function SFTP({ device, version, busy, act }: Props) {
             {editing && (
               <div className="svc-confirm">
                 <label>
-                  {t(`sftp.${editing.action}`)}
-                  <input className="input" value={name} maxLength={255} onChange={(e) => setName(e.target.value)} />
+                  {editing.action === "copy" ? t("common.copy") : t(`sftp.${editing.action}`)}
+                  {(editing.action === "copy" || editing.action === "move") && (
+                    <small>
+                      {" "}
+                      · {root?.path ?? "~"}/ · {t("m3.dest")}
+                    </small>
+                  )}
+                  <input
+                    className="input"
+                    value={name}
+                    maxLength={editing.action === "move" || editing.action === "copy" ? 2048 : 255}
+                    onChange={(e) => setName(e.target.value)}
+                  />
                 </label>
                 <div className="svc-actions">
                   <button className="btn btn-sm" type="button" onClick={() => setEditing(undefined)}>
@@ -384,12 +663,17 @@ export default function SFTP({ device, version, busy, act }: Props) {
                     className="btn btn-sm"
                     type="button"
                     disabled={
-                      disabled || !name.trim() || name === editing.from || name.startsWith(".") || /[\/\\]/.test(name)
+                      disabled ||
+                      !name.trim() ||
+                      name.includes("\\") ||
+                      name.split("/").some((p) => !p || p.startsWith(".")) ||
+                      ((editing.action === "mkdir" || editing.action === "rename") &&
+                        (name.includes("/") || name === editing.from))
                     }
                     onClick={() =>
                       void run(
                         editing.from
-                          ? { dir, action: "rename", name: editing.from, dest: name }
+                          ? { dir, action: editing.action, name: editing.from, dest: name }
                           : { dir, action: "mkdir", name },
                       )
                     }
@@ -405,18 +689,26 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   {t("sftp.review")} · {device.alias} ({device.address})
                 </strong>
                 <p>
-                  {t(
-                    `sftp.${review.q.action === "open" ? "openText" : review.q.action === "list" ? "open" : review.q.action === "download" ? "open" : review.q.action}`,
-                  )}{" "}
+                  {review.q.action === "copy"
+                    ? t("common.copy")
+                    : review.q.action === "archive"
+                      ? t("m3.archiveZip")
+                      : t(
+                          `sftp.${review.q.action === "open" ? "openText" : review.q.action === "list" || review.q.action === "download" ? "open" : review.q.action}`,
+                        )}{" "}
                   ·{" "}
                   <bdi>
-                    {root?.path ?? "~"}/{dir && dir + "/"}
+                    {root?.path ?? "~"}/{review.q.dir && review.q.dir + "/"}
                     {review.q.name}
                   </bdi>
                   {review.q.dest && (
                     <>
                       {" "}
-                      → <bdi>{review.q.dest}</bdi>
+                      →{" "}
+                      <bdi>
+                        {root?.path ?? "~"}/{review.q.action === "rename" && dir ? dir + "/" : ""}
+                        {review.q.dest}
+                      </bdi>
                     </>
                   )}
                   {review.time !== undefined &&
@@ -424,6 +716,16 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   {review.before !== undefined && " · " + size(review.before)}
                   {review.bytes !== undefined && (review.before === undefined ? " · " : " → ") + size(review.bytes)}
                 </p>
+                {review.prune && (
+                  <ul className="ft-warn">
+                    {review.prune.map((v) => (
+                      <li key={v.id}>
+                        <bdi>{v.name}</bdi> · {new Date(v.time * 1000).toLocaleString()} · {v.id.slice(17, 25)} ·{" "}
+                        {size(v.size)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {draft && (
                   <div className="ft-diff">
                     <pre>
@@ -448,7 +750,12 @@ export default function SFTP({ device, version, busy, act }: Props) {
                 <button type="button" className="btn btn-sm" onClick={() => setReview(undefined)}>
                   {t("common.cancel")}
                 </button>{" "}
-                <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => void run(review.q)}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={disabled}
+                  onClick={() => void run(review.q, undefined, queue.length > 0)}
+                >
                   {t("svc.confirm")}
                 </button>
               </div>
@@ -471,6 +778,17 @@ export default function SFTP({ device, version, busy, act }: Props) {
             {!rows.length && <p>{t("common.empty")}</p>}
             {rows.slice(page * 10, page * 10 + 10).map((row) => (
               <div className="ft-entry" key={row.name}>
+                {row.kind === "file" && row.size <= limit && (
+                  <input
+                    aria-label={row.name}
+                    type="checkbox"
+                    checked={selected.includes(row.name)}
+                    disabled={hold}
+                    onChange={(e) =>
+                      select(e.target.checked ? [...selected, row.name] : selected.filter((s) => s !== row.name))
+                    }
+                  />
+                )}
                 <Glyph folder={row.kind === "folder"} />
                 <div>
                   {row.kind === "folder" ? (
@@ -486,9 +804,20 @@ export default function SFTP({ device, version, busy, act }: Props) {
                   )}
                   <small>
                     {row.kind === "file" ? size(row.size) : row.kind === "blocked" ? t("sftp.blocked") : "DIR"}{" "}
+                    {row.mode && " · " + row.mode}
                     {row.modified > 0 && " · " + new Date(row.modified * 1000).toLocaleString()}
                   </small>
                 </div>
+                {row.kind === "folder" && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={hold}
+                    onClick={() => void run({ action: "archive", name: row.name, dir })}
+                  >
+                    {t("m3.archiveZip")}
+                  </button>
+                )}
                 {row.kind === "file" &&
                   (row.size > limit ? (
                     <span>{t("sftp.large")}</span>
@@ -509,6 +838,22 @@ export default function SFTP({ device, version, busy, act }: Props) {
                         onClick={() => edit(row.name)}
                       >
                         {t("sftp.rename")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={readOnly || hold}
+                        onClick={() => edit(row.name, "copy")}
+                      >
+                        {t("common.copy")}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={readOnly || hold}
+                        onClick={() => edit(row.name, "move")}
+                      >
+                        {t("sftp.move")}
                       </button>
                       <button
                         type="button"

@@ -34,11 +34,14 @@ var allowedArgs = map[Action][]string{
 	ActionDiscoveredDevices: {"filter", "query"},
 	ActionOnboardingGuide:   {"lead_ref", "device_name", "os_family", "vendor"},
 	ActionRequestOnboarding: {"lead_ref", "suggested_username", "suggested_alias", "note"},
-	ActionConnectionCheck:   {},
-	ActionFileRead:          {"device_id", "file_ref"},
-	ActionFileDownload:      {"device_id", "file_ref"},
-	ActionConfigUpdate:      {"device_id", "file_ref", "content"},
-	ActionChangeStatus:      {"request_id"},
+	ActionDirectory:         {"device_id"}, ActionHardware: {"device_id"}, ActionProcesses: {"device_id"}, ActionLogs: {"device_id"},
+	ActionTaskCreate: {"device_id", "operation"}, ActionTaskStatus: {"task_id"}, ActionTaskCancel: {"task_id"},
+	ActionHistory: {"device_id"}, ActionNetwork: {"device_id"}, ActionAlerts: {"device_id"}, ActionServices: {"device_id"},
+	ActionConnectionCheck: {}, ActionCapabilities: {"device_id"}, ActionCommandList: {"device_id"}, ActionApprovalStatus: {"request_id"},
+	ActionFileRead:     {"device_id", "file_ref"},
+	ActionFileDownload: {"device_id", "file_ref"},
+	ActionConfigUpdate: {"device_id", "file_ref", "content"},
+	ActionChangeStatus: {"request_id"},
 }
 
 // requiredArgs lists the argument keys each action requires.
@@ -53,11 +56,14 @@ var requiredArgs = map[Action][]string{
 	ActionDiscoveredDevices: {},
 	ActionOnboardingGuide:   {},
 	ActionRequestOnboarding: {"lead_ref", "suggested_username"},
-	ActionConnectionCheck:   {},
-	ActionFileRead:          {"device_id", "file_ref"},
-	ActionFileDownload:      {"device_id", "file_ref"},
-	ActionConfigUpdate:      {"device_id", "file_ref", "content"},
-	ActionChangeStatus:      {"request_id"},
+	ActionDirectory:         {"device_id"}, ActionHardware: {"device_id"}, ActionProcesses: {"device_id"}, ActionLogs: {"device_id"},
+	ActionTaskCreate: {"device_id", "operation"}, ActionTaskStatus: {"task_id"}, ActionTaskCancel: {"task_id"},
+	ActionHistory: {"device_id"}, ActionNetwork: {"device_id"}, ActionAlerts: {"device_id"}, ActionServices: {"device_id"},
+	ActionConnectionCheck: {}, ActionCapabilities: {"device_id"}, ActionCommandList: {"device_id"}, ActionApprovalStatus: {"request_id"},
+	ActionFileRead:     {"device_id", "file_ref"},
+	ActionFileDownload: {"device_id", "file_ref"},
+	ActionConfigUpdate: {"device_id", "file_ref", "content"},
+	ActionChangeStatus: {"request_id"},
 }
 
 // AllowedArgs returns the accepted argument keys for an action.

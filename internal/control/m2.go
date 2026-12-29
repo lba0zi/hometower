@@ -398,7 +398,7 @@ func (m *Manager) previewLocked(client domain.Client) (map[string]any, error) {
 			return nil, err
 		}
 		now := m.clock()
-		grant = grant.Effective(devicePolicy, now)
+		grant = m.effectiveGrant(device, grant, devicePolicy, now)
 		if len(grant.Actions) == 0 {
 			continue
 		}
@@ -719,6 +719,15 @@ func stageForAction(action domain.Action) string {
 }
 
 func nextStepForResult(action domain.Action, res domain.CallResult) string {
+	if action == domain.ActionTaskCreate || action == domain.ActionTaskCancel {
+		if res.Outcome == domain.OutcomeStatusUnknown || res.ResultCode == domain.ResultStatusUnknown ||
+			res.ResultCode == domain.ResultError || res.ResultCode == domain.ResultAuditUnavailable {
+			if action == domain.ActionTaskCancel {
+				return "Check task_status with the original task_id. Do not retry automatically."
+			}
+			return "Check the task center and local audit log. Do not retry automatically."
+		}
+	}
 	if action == domain.ActionCommandRun {
 		switch res.ResultCode {
 		case domain.ResultApprovalPending:
@@ -816,14 +825,21 @@ func decorateCallResult(action domain.Action, res domain.CallResult) domain.Call
 		res.Failure = nil
 		return res
 	}
-	if res.Failure == nil && res.Message != "" {
+	taskMutation := action == domain.ActionTaskCreate || action == domain.ActionTaskCancel
+	if taskMutation && res.Failure != nil {
+		failure := *res.Failure
+		failure.Retryable = false
+		failure.NextStep = nextStepForResult(action, res)
+		res.Failure = &failure
+	}
+	if res.Failure == nil && (res.Message != "" || taskMutation) {
 		res.Failure = &domain.OperationFailure{
 			Code:      string(res.ResultCode),
 			Stage:     stageForAction(action),
 			Message:   audit.SanitizeText(res.Message),
 			NextStep:  nextStepForResult(action, res),
 			Outcome:   res.Outcome,
-			Retryable: action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
+			Retryable: !taskMutation && action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
 		}
 	}
 	return res

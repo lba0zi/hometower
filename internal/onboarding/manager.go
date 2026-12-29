@@ -615,6 +615,9 @@ func (m *Manager) UpdateAddress(id, address string, port int) (domain.OnboardDev
 		return device, nil
 	}
 
+	if m.rotationPending(device) {
+		return device, ErrInvalidState
+	}
 	if err := m.clearRootLocked(device); err != nil {
 		return device, err
 	}
@@ -667,6 +670,9 @@ func (m *Manager) MarkUnsupported(id, reason string) (domain.OnboardDevice, erro
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return device, fmt.Errorf("%w: a reason is required", ErrInvalidInput)
+	}
+	if m.rotationPending(device) {
+		return device, ErrInvalidState
 	}
 	if err := m.clearRootLocked(device); err != nil {
 		return device, err

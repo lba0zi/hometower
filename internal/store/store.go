@@ -71,15 +71,8 @@ func Open(path string) (*Store, error) {
 	dir := filepath.Dir(absolute)
 	// Only a directory HomeTower created itself is hardened: an existing
 	// directory belongs to the operator and is never re-permissioned.
-	_, statErr := os.Stat(dir)
-	created := errors.Is(statErr, os.ErrNotExist)
-	if err := os.MkdirAll(dir, dataDirMode); err != nil {
+	if err := EnsureDataDir(dir); err != nil {
 		return nil, fmt.Errorf("store: create the data directory: %w", err)
-	}
-	if created {
-		if err := tightenDir(dir); err != nil {
-			return nil, err
-		}
 	}
 	// An existing ledger file is tightened before SQLite opens or migrates
 	// it, so its protected owner/SYSTEM DACL (Windows) or 0600 mode (POSIX)

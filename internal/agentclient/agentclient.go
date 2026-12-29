@@ -179,8 +179,17 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 		Decision:   domain.AuditDecisionFailed,
 		Outcome:    domain.OutcomeFailed,
 	}
+	taskMutation := action == domain.ActionTaskCreate || action == domain.ActionTaskCancel
+	taskGuidance := "Check the task center and local audit log. Do not retry automatically."
+	if action == domain.ActionTaskCancel {
+		taskGuidance = "Check task_status with the original task_id. Do not retry automatically."
+	}
+	sent := false
 	fail := func(code domain.ResultCode, decision domain.AuditDecision, outcome domain.OperationOutcome, message, nextStep string) domain.CallResult {
-		if action == domain.ActionCommandRun && outcome != domain.OutcomeDenied {
+		if taskMutation && sent && outcome != domain.OutcomeDenied {
+			nextStep = taskGuidance
+			outcome = domain.OutcomeStatusUnknown
+		} else if action == domain.ActionCommandRun && outcome != domain.OutcomeDenied {
 			nextStep = "Check the local audit log. Do not retry automatically."
 			outcome = domain.OutcomeStatusUnknown
 		} else if action == domain.ActionConfigUpdate && outcome != domain.OutcomeDenied {
@@ -196,7 +205,7 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 			Message:   message,
 			NextStep:  nextStep,
 			Outcome:   outcome,
-			Retryable: action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && outcome != domain.OutcomeDenied,
+			Retryable: !taskMutation && action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && outcome != domain.OutcomeDenied,
 		}
 		return result
 	}
@@ -216,6 +225,7 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-HomeTower-Client-Token", c.token)
 
+	sent = true
 	response, err := c.http.Do(request)
 	if err != nil {
 		if errors.Is(err, ErrRedirectRefused) {
@@ -256,7 +266,30 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 			"the console refused the call", "Run connection_check and check the local console status.")
 	}
 	var decoded domain.CallResult
-	if err := json.Unmarshal(payload, &decoded); err != nil {
+	err = json.Unmarshal(payload, &decoded)
+	if taskMutation {
+		// The console may have accepted the task before the reply was lost.
+		// Never turn a broken receipt into permission to submit a second time.
+		id, _ := decoded.Data["taskId"].(string)
+		if err != nil || decoded.ResultCode == "" || (decoded.Action != "" && decoded.Action != action) ||
+			decoded.OK != (decoded.ResultCode == domain.ResultOK) || (decoded.OK && id == "") {
+			return fail(domain.ResultError, domain.AuditDecisionFailed, domain.OutcomeFailed,
+				"the console did not return a valid task receipt", taskGuidance)
+		}
+		if decoded.Outcome == domain.OutcomeStatusUnknown || decoded.ResultCode == domain.ResultStatusUnknown ||
+			(decoded.Failure != nil && decoded.Failure.Outcome == domain.OutcomeStatusUnknown) {
+			if decoded.Failure == nil {
+				decoded.Failure = &domain.OperationFailure{Code: string(decoded.ResultCode), Stage: "task", Message: decoded.Message}
+			}
+			decoded.Outcome = domain.OutcomeStatusUnknown
+			decoded.Failure.Outcome = decoded.Outcome
+			decoded.Failure.NextStep = taskGuidance
+		}
+		if decoded.Failure != nil {
+			decoded.Failure.Retryable = false
+		}
+	}
+	if err != nil {
 		result.Message = "the console answer could not be decoded"
 		return result
 	}

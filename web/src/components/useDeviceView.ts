@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 export function orderedDevices<D extends { id: string }>(devices: D[], pins: string[]) {
   if (!pins.length) return devices;
@@ -8,8 +8,22 @@ export function orderedDevices<D extends { id: string }>(devices: D[], pins: str
 
 // Both presentations use device IDs. Sorting, renaming or filtering must
 // never retarget a management action to the first visible device.
-export function useDeviceView() {
-  const [pins, setPins] = useState<string[]>([]);
+export function useDeviceView(pinKey?: string) {
+  const [pins, setPins] = useState<string[]>(() => {
+    if (!pinKey) return [];
+    try {
+      const values:unknown = JSON.parse(window.localStorage.getItem(pinKey) || "[]");
+      return Array.isArray(values) ? values.filter(id => typeof id==="string") : [];
+    } catch { return []; }
+  });
+  useEffect(() => {
+    // The owner view persists opaque IDs only. Demo pins are session-only.
+    if (!pinKey) return;
+    try {
+      if (pins.length) window.localStorage.setItem(pinKey,JSON.stringify(pins));
+      else window.localStorage.removeItem(pinKey);
+    } catch { /* Private windows may disable storage. */ }
+  },[pinKey,pins]);
   const [selected, choose] = useState("");
   const [grid, setGrid] = useState(false);
   const [mapDevice, setMapDevice] = useState<string | null>(null);

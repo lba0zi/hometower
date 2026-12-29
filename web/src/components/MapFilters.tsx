@@ -68,7 +68,7 @@ export function useMapFilters<D extends Unit>(
   const candidates = devices.filter(d => {
     if (group && (!("group" in d) || group !== d.group)) return false;
     if (!text) return true;
-    const fields = "alias" in d ? [d.alias, d.group, d.osFamily, d.username, d.protocol, d.sshProfile, String(d.port), issueLabel(t, d)] : [d.hostname];
+    const fields = "alias" in d ? [d.alias, d.group, d.inspectionCard?.asset, d.inspectionCard?.tags, d.osFamily, d.username, d.protocol, d.sshProfile, String(d.port), issueLabel(t, d)] : [d.hostname];
     return [d.address, d.code, d.platform, ...fields].some(s => s?.toLowerCase().includes(text));
   });
   const visible = candidates.filter(d => matches(d, filter));

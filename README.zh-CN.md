@@ -106,6 +106,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | ./bin/hometower-mcp --mo
 - [docs/mcp-contract.md](docs/mcp-contract.md) — MCP 工具契约
 - [docs/compatibility.md](docs/compatibility.md) — 兼容性与验证矩阵
 - [docs/troubleshooting-and-uninstall.md](docs/troubleshooting-and-uninstall.md) — 故障排查与完整卸载
+- [v0.3.0 开发进度与当前限制（英文）](docs/v0.3.0-development.md)
 - [docs/releases/v0.2.0.md](docs/releases/v0.2.0.md) — v0.2.0 发布说明
 - [CHANGELOG.md](CHANGELOG.md) — 变更日志
 - [SECURITY.md](SECURITY.md) — 漏洞报告流程

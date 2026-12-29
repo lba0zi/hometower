@@ -4,6 +4,9 @@ package domain
 // strings, interface names, addresses or arbitrary result keys. Optional
 // observations are absent if unavailable, distinct from a measured zero.
 type SystemHealth struct {
+	// Whole-disk rates are for owner charts only. Keep existing MCP grants unchanged.
+	DiskReadKiB        *float64     `json:"-"`
+	DiskWriteKiB       *float64     `json:"-"`
 	OnBattery          *bool        `json:"onBattery,omitempty"`
 	BatteryPercent     *int64       `json:"batteryPercent,omitempty"`
 	SampledAtUnixMS    int64        `json:"sampledAtUnixMs"`

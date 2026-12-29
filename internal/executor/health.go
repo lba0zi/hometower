@@ -78,6 +78,7 @@ func parseHealth(out []byte, root bool) (domain.SystemHealth, error) {
 	rows := map[string][]string{}
 	links := [2]map[int64][]int64{{}, {}}
 	var order []int64
+	drives := [2]map[string][]int64{{}, {}}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
 		if len(f) == 0 {
@@ -116,6 +117,21 @@ func parseHealth(out []byte, root bool) (domain.SystemHealth, error) {
 			if k == "cpuTemp" && (h.CPUTempC == nil || c > *h.CPUTempC) {
 				h.CPUTempC = &c
 			}
+		case "io0", "io1":
+			if len(values) != 3 {
+				continue
+			}
+			major, minor, ok := strings.Cut(values[0], ":")
+			if !ok {
+				continue
+			}
+			if _, ok = counters([]string{major, minor}, 2); !ok {
+				continue
+			}
+			batch := drives[k[2]-'0']
+			if v, valid := counters(values[1:], 2); valid && len(batch) < 64 {
+				batch[values[0]] = v
+			}
 		case "net0", "net1":
 			v, ok := counters(values, 4)
 			if !ok || v[0] < 1 || v[0] > math.MaxInt32 || v[3] > 2 {
@@ -153,6 +169,19 @@ func parseHealth(out []byte, root bool) (domain.SystemHealth, error) {
 	elapsed := t1[0] - t0[0]
 	if elapsed < 0.5 || elapsed > 60 || cores[0] < 1 || cores[0] > 1<<20 || total[0] == 0 {
 		return domain.SystemHealth{}, errHealth
+	}
+	// Linux block statistics are always in 512-byte sectors.
+	for id, cur := range drives[1] {
+		prev, ok := drives[0][id]
+		if !ok || cur[0] < prev[0] || cur[1] < prev[1] {
+			continue
+		}
+		if h.DiskReadKiB == nil {
+			h.DiskReadKiB = new(float64)
+			h.DiskWriteKiB = new(float64)
+		}
+		*h.DiskReadKiB += float64(cur[0]-prev[0]) / (2 * elapsed)
+		*h.DiskWriteKiB += float64(cur[1]-prev[1]) / (2 * elapsed)
 	}
 	var ticks, idle int64
 	for i, v := range cpu1 {

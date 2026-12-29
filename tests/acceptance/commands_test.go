@@ -13,6 +13,7 @@ func TestRegisteredCommand(t *testing.T) {
 	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
 	defer c.stop()
 	id := managedDevice(t, c, target)
+	_, other := c.newClient("Observer")
 	cid, token := c.newClient("Runner")
 	c.grant(cid, id, "device_profile")
 	const cmd = "uname -m"
@@ -37,6 +38,15 @@ func TestRegisteredCommand(t *testing.T) {
 		q["revision"] = post(200)["commands"].([]any)[0].(map[string]any)["revision"]
 	}
 	add()
+	for _, name := range []string{"device_capabilities", "command_list"} {
+		a := map[string]any{"device_id": id}
+		if c.callCode(other, name, a) == "ok" {
+			t.Fatal("cross client visibility")
+		}
+		if got := fmt.Sprint(c.mustCall(token, name, a)); !strings.Contains(got, "arch") || strings.Contains(got, cmd) {
+			t.Fatal(got)
+		}
+	}
 	if check := fmt.Sprint(c.mustCall(token, "connection_check", nil)); !strings.Contains(check, "arch") || strings.Contains(check, cmd) {
 		t.Fatal(check)
 	}
@@ -54,7 +64,18 @@ func TestRegisteredCommand(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(c.mustGet("/api/local/approvals", 200)), cmd) {
 			t.Fatal("no preview")
 		}
+		a := map[string]any{"request_id": rid}
+		if c.callCode(other, "approval_status", a) == "ok" {
+			t.Fatal("cross client approval")
+		}
+		check := func(want string) {
+			if got := c.mustCall(token, "approval_status", a)["data"].(map[string]any)["status"]; got != want {
+				t.Fatal(got)
+			}
+		}
+		check("pending")
 		c.approve(rid)
+		check("approved")
 		return rid
 	}
 	rid := request()

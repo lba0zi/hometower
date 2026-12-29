@@ -363,7 +363,7 @@ func clientInstructions(client domain.Client, base string) map[string]any {
 		"endpoints":     []string{base + "/api/agent/call"},
 		"notice":        "This instruction page never contains the client token or any private key.",
 		"actions": func() []string {
-			names := []string{string(domain.ActionRequestAccess), string(domain.ActionAccessStatus), string(domain.ActionConnectionCheck), string(domain.ActionSystemHealth), string(domain.ActionCommandRun)}
+			names := []string{"task_create", "task_status", "task_cancel", "directory_list", "device_hardware", "system_logs", "processes_list", "device_capabilities", "command_list", "approval_status", "resource_history", "network_status", "alerts_list", "services_list", string(domain.ActionRequestAccess), string(domain.ActionAccessStatus), string(domain.ActionConnectionCheck), string(domain.ActionSystemHealth), string(domain.ActionCommandRun)}
 			for _, action := range domain.Actions() {
 				names = append(names, string(action))
 			}

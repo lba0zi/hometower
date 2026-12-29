@@ -1457,11 +1457,11 @@ textarea.input {
   .more {
     display: flex !important;
   }
-  .tabs:not([data-more="true"]) .tab:is([data-tab="vault"], [data-tab="audit"], [data-tab="safety"]),
+  .tabs:not([data-more="true"]) .tab:is([data-tab="vault"], [data-tab="settings"], [data-tab="tasks"], [data-tab="audit"], [data-tab="safety"]),
   .topbar-tools {
     display: none;
   }
-  .tabs[data-more="true"] .tab:is([data-tab="vault"], [data-tab="audit"], [data-tab="safety"]) {
+  .tabs[data-more="true"] .tab:is([data-tab="vault"], [data-tab="settings"], [data-tab="tasks"], [data-tab="audit"], [data-tab="safety"]) {
     grid-column: 1/-1;
     flex-direction: row;
     justify-content: flex-start;

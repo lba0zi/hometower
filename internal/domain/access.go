@@ -5,6 +5,7 @@ import "time"
 // AccessRule is local operator policy. Service exceptions are always exact
 // names, never a wildcard or a default that applies to future services.
 type AccessRule struct {
+	RootID    string     `json:"rootId,omitempty"`
 	Action    Action     `json:"action"`
 	Service   string     `json:"service,omitempty"`
 	Mode      AccessMode `json:"mode"`
@@ -22,7 +23,7 @@ const (
 
 func (a Action) ConfigurableRead() bool {
 	switch a {
-	case ActionDeviceProfile, ActionSystemHealth, ActionDiskUsage, ActionServiceHealth, ActionFileRead, ActionFileDownload:
+	case ActionDirectory, ActionHardware, ActionProcesses, ActionLogs, ActionHistory, ActionNetwork, ActionAlerts, ActionServices, ActionDeviceProfile, ActionSystemHealth, ActionDiskUsage, ActionServiceHealth, ActionFileRead, ActionFileDownload:
 		return true
 	}
 	return false
@@ -45,6 +46,9 @@ func (g AgentGrant) ReadMode(action Action, service string, now time.Time) Acces
 		return AccessDeny
 	}
 	rule, ok := g.Rule(action, service)
+	if action == ActionDirectory && (!ok || rule.RootID == "") {
+		return AccessDeny
+	}
 	if !ok {
 		if action.RequiresApproval() {
 			return AccessAsk

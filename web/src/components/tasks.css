@@ -1,0 +1,33 @@
+.task-center .card {
+  padding: clamp(12px, 2vw, 26px);
+}
+.task-center .filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.job-choices {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+}
+.job-choices > * {
+  border: 1px solid currentColor;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.job-choices label:has(:checked) {
+  background: var(--well);
+  box-shadow: inset 3px 0 currentColor;
+}
+.job-row {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px dashed currentColor;
+}
+.job-row progress {
+  accent-color: currentColor;
+  max-width: 100%;
+}

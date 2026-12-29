@@ -104,6 +104,7 @@ type activeExec struct {
 
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
+	tasks          taskQueue
 	accessInbox    map[string]*AccessPetition
 	commandReviews map[string]commandReview
 	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
@@ -500,7 +501,7 @@ func (m *Manager) SetGrantAccess(clientID, deviceID string, actions []domain.Act
 		if action == domain.ActionCommandRun && !serviceAllowed(device) {
 			return domain.AgentGrant{}, ActionResult{}, ErrInvalidInput
 		}
-		if action == domain.ActionSystemHealth && !healthCapable(device) {
+		if (action.Diagnostic() || action == domain.ActionSystemHealth) && !healthCapable(device) {
 			return domain.AgentGrant{}, ActionResult{}, fmt.Errorf("%w: system health requires Linux over SSH", ErrInvalidInput)
 		}
 		if !action.Grantable() {
@@ -823,7 +824,11 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 		return ActionResult{}, ErrEmergencyStopState
 	}
 	m.stop = true
+	if m.tasks.cancel != nil {
+		m.tasks.cancel()
+	}
 	m.commandReviews = nil
+	m.tasks.receipts = nil
 	m.accessInbox = nil
 	m.stopFlag.Store(true)
 	m.clearInspectionsLocked()
@@ -942,6 +947,7 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
+	directoryID             string
 	power                   bool
 	command                 RegisteredCommand
 	sshStatus               domain.Reachability
@@ -1019,6 +1025,18 @@ func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next 
 			return res
 		}
 		startID = start.ID
+	} else {
+		res.AuditWritten = m.recordCall(res, deviceCode, started) == nil && res.ResultCode != domain.ResultAuditUnavailable
+		if !res.AuditWritten && res.OK {
+			if res.Action == domain.ActionTaskCreate && m.tasks.cancel != nil {
+				m.tasks.cancel()
+			}
+			res.OK = false
+			res.Data = nil
+			res.ResultCode = domain.ResultAuditUnavailable
+			res.Message = "audit write failed"
+			res.Decision = domain.AuditDecisionBlocked
+		}
 	}
 	m.mu.Unlock()
 
@@ -1042,8 +1060,7 @@ func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next 
 		}
 		return res
 	}
-	res.AuditWritten = m.recordCall(res, deviceCode, started) == nil &&
-		res.ResultCode != domain.ResultAuditUnavailable
+
 	return res
 }
 
@@ -1124,7 +1141,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultBlockedEmergencyStop, domain.AuditDecisionBlocked,
 			"emergency stop is engaged: no new call may run")
 	}
-	if !m.store.AuditWritable() {
+	if action != domain.ActionTaskCancel && !m.store.AuditWritable() {
 		return deny(domain.ResultAuditUnavailable, domain.AuditDecisionBlocked,
 			"the audit record could not be written, so the call was refused before anything ran on the managed device")
 	}
@@ -1187,6 +1204,60 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		res.RequestID = c.RequestID
 		res.Data = changeData(c)
 		return res, c.DeviceCode, nil
+	}
+	if action == domain.ActionTaskCreate || action == domain.ActionTaskStatus || action == domain.ActionTaskCancel {
+		return m.agentTaskLocked(fresh, action, args, res, now)
+	}
+	if action == domain.ActionApprovalStatus {
+		a, err := m.store.ApprovalByID(stringArg(args, "request_id"))
+		if err != nil || string(a.Client) != fresh.ID {
+			return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "No matching approval.")
+		}
+		state := string(a.Decision)
+		switch {
+		case a.Consumed():
+			state = "consumed"
+		case a.Canceled() || a.Decision == domain.DecisionDenied:
+		case a.Expired(now):
+			state = "expired"
+		case a.PolicyVersion != m.policyVersion():
+			state = "invalidated"
+		}
+		res.OK = true
+		res.Decision = domain.AuditDecisionAutoAllowed
+		res.ResultCode = domain.ResultOK
+		res.Data = map[string]any{"requestId": a.RequestID, "status": state, "expiresAt": a.ExpiresAt.Format(time.RFC3339)}
+		return res, a.DeviceCode, nil
+	}
+	if action == domain.ActionCapabilities || action == domain.ActionCommandList {
+		preview, err := m.previewLocked(fresh)
+		if err != nil {
+			return deny(domain.ResultError, domain.AuditDecisionFailed, "Cannot load permissions.")
+		}
+		devices, _ := preview["devices"].([]map[string]any)
+		for _, d := range devices {
+			if d["deviceId"] != stringArg(args, "device_id") {
+				continue
+			}
+			if action == domain.ActionCommandList {
+				ops, _ := d["operations"].([]map[string]any)
+				for _, op := range ops {
+					if op["action"] == string(domain.ActionCommandRun) && op["available"] == true {
+						res.Data = map[string]any{"commands": op["commands"]}
+					}
+				}
+				if res.Data == nil {
+					break
+				}
+			} else {
+				res.Data = map[string]any{"devices": []map[string]any{d}}
+			}
+			res.OK = true
+			res.ResultCode = domain.ResultOK
+			res.Decision = domain.AuditDecisionAutoAllowed
+			return res, d["code"].(string), nil
+		}
+		return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "No matching permission.")
 	}
 	if action == domain.ActionConnectionCheck {
 		data, err := m.connectionCheckLocked(fresh)
@@ -1260,7 +1331,21 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		}
 		next.command, next.policy = cmd, m.policyVersion()
 		normalized = cmd.binding(device)
-	case domain.ActionDeviceProfile:
+	case domain.ActionDirectory:
+		rule, ok := grant.Rule(action, "")
+		if !ok || !serviceAllowed(device) || rule.RootID == "" {
+			return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "directory access denied")
+		}
+		if _, ok := m.fileRoot(device, rule.RootID); !ok {
+			return deny(domain.ResultDeniedNotAuthorized, domain.AuditDecisionDenied, "directory access denied")
+		}
+		next.directoryID, next.fresh = rule.RootID, true
+	case domain.ActionHardware, domain.ActionProcesses, domain.ActionLogs:
+		if !healthCapable(device) {
+			return deny(domain.ResultDeniedHealthUnsupported, domain.AuditDecisionDenied, "Linux SSH required")
+		}
+		next.fresh = true
+	case domain.ActionHistory, domain.ActionNetwork, domain.ActionAlerts, domain.ActionServices, domain.ActionDeviceProfile:
 		// A ledger-only read still observes the configured approval mode.
 	case domain.ActionSystemHealth:
 		if !healthCapable(device) {
@@ -1375,6 +1460,20 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 			return deny(code, domain.AuditDecisionFailed, "the approval could not be evaluated")
 		}
 	}
+	if action.Insight() {
+		data, err := m.insightsLocked(device, devicePolicy, action)
+		if err != nil {
+			return deny(domain.ResultError, domain.AuditDecisionFailed, "Could not read local inspection records.")
+		}
+		res.OK = true
+		res.Data = data
+		res.ResultCode = domain.ResultOK
+		res.Decision = domain.AuditDecisionAutoAllowed
+		if res.Approval != nil {
+			res.Decision = domain.AuditDecisionApproved
+		}
+		return res, deviceCode, nil
+	}
 	if action == domain.ActionDeviceProfile {
 		res.OK = true
 		res.ResultCode = domain.ResultOK
@@ -1382,7 +1481,7 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		if res.Approval != nil {
 			res.Decision = domain.AuditDecisionApproved
 		}
-		res.Data = map[string]any{"device": m.profileLocked(device, grant.Effective(devicePolicy, now), devicePolicy)}
+		res.Data = map[string]any{"device": m.profileLocked(device, m.effectiveGrant(device, grant, devicePolicy, now), devicePolicy)}
 		return res, deviceCode, nil
 	}
 	return res, deviceCode, m.startLocked(ctx, next)
@@ -1406,7 +1505,7 @@ func (m *Manager) startLocked(ctx context.Context, next *plan) *plan {
 			Action: next.action, Scheduled: next.scheduled,
 		},
 	}
-	if next.action.Inspection() && deviceProtocol(next.device) == domain.ProtocolSSH {
+	if (next.action.Diagnostic() || next.action.Inspection()) && deviceProtocol(next.device) == domain.ProtocolSSH {
 		running.inspectID = next.device.ID
 		next.policy = m.policyVersion()
 		next.lane = m.laneLocked(next.device)
@@ -1441,7 +1540,7 @@ func (m *Manager) visibleDevicesLocked(client domain.Client) ([]map[string]any, 
 		if err != nil {
 			return nil, err
 		}
-		grant = grant.Effective(policy, m.clock())
+		grant = m.effectiveGrant(device, grant, policy, m.clock())
 		if len(grant.Actions) == 0 {
 			continue
 		}
@@ -1844,6 +1943,9 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		m.mu.Unlock()
 	}
 
+	if next.action.Diagnostic() {
+		return m.diagnose(next, target, hooks, res)
+	}
 	switch next.action {
 	case domain.ActionSystemHealth:
 		health, err := m.exec.SystemHealth(next.ctx, target, hooks, next.includeRoot)

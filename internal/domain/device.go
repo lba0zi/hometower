@@ -81,6 +81,12 @@ const (
 // reads. They are never exposed by the demo adapter.
 const (
 	ActionSystemHealth    Action = "system_health"
+	ActionTaskCreate      Action = "task_create"
+	ActionTaskStatus      Action = "task_status"
+	ActionTaskCancel      Action = "task_cancel"
+	ActionCapabilities    Action = "device_capabilities"
+	ActionCommandList     Action = "command_list"
+	ActionApprovalStatus  Action = "approval_status"
 	ActionConnectionCheck Action = "connection_check"
 	ActionFileRead        Action = "file_read"
 	ActionFileDownload    Action = "file_download"
@@ -113,7 +119,7 @@ func LocalFileActions() []Action {
 // KnownLocal reports whether a is any fixed action available on the local
 // agent channel, including onboarding and M2 read-only actions.
 func (a Action) KnownLocal() bool {
-	return a == ActionRequestAccess || a == ActionAccessStatus || a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck || a == ActionSystemHealth ||
+	return a.Diagnostic() || a.Insight() || a == ActionTaskCreate || a == ActionTaskStatus || a == ActionTaskCancel || a == ActionCapabilities || a == ActionCommandList || a == ActionApprovalStatus || a == ActionRequestAccess || a == ActionAccessStatus || a.Known() || a.KnownOnboarding() || a == ActionConnectionCheck || a == ActionSystemHealth ||
 		a == ActionCommandRun || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate || a == ActionChangeStatus
 }
 
@@ -121,7 +127,7 @@ func (a Action) KnownLocal() bool {
 // Onboarding co-pilot permissions are separate client capabilities and
 // connection_check / change_status are always available to an active credential.
 func (a Action) Grantable() bool {
-	return a.Known() || a == ActionCommandRun || a == ActionSystemHealth || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate
+	return a.Diagnostic() || a.Insight() || a.Known() || a == ActionCommandRun || a == ActionSystemHealth || a == ActionFileRead || a == ActionFileDownload || a == ActionConfigUpdate
 }
 
 // Known reports whether a is one of the four fixed demo tool contracts.
@@ -147,12 +153,14 @@ func (a Action) KnownOnboarding() bool {
 
 // RequiresApproval is the demo and legacy default. Local reads also honor
 // the exact per-grant rules in ReadMode.
-func (a Action) RequiresApproval() bool { return a == ActionServiceHealth }
+func (a Action) RequiresApproval() bool {
+	return a.Diagnostic() || a.Insight() || a == ActionServiceHealth
+}
 
 // ReadOnly reports whether the action only reads state. No M1/M2 contract
 // mutates a device; M3 config_update is a proposed change and never read-only.
 func (a Action) ReadOnly() bool {
-	return a.KnownLocal() && a != ActionRequestAccess && a != ActionCommandRun && a != ActionConfigUpdate
+	return a.KnownLocal() && a != ActionTaskCreate && a != ActionTaskCancel && a != ActionRequestAccess && a != ActionCommandRun && a != ActionConfigUpdate
 }
 
 // Volume is a filesystem summary reported by disk_usage.

@@ -1,9 +1,9 @@
 // Package sshkey manages the per device Ed25519 key pairs HomeTower uses to
 // take over a device.
 //
-// Every device gets its own key pair, generated at runtime. HomeTower never
-// reads, imports or derives anything from the personal keys of the operator:
-// the only key material in this package comes from crypto/ed25519.
+// Every device gets its own key pair generated with crypto/ed25519.
+// Operator-provided bootstrap identities are handled separately during
+// onboarding and never become managed credentials.
 //
 // The public half is rendered as a restricted authorized_keys line with a
 // unique marker comment, so the line can be installed precisely and removed

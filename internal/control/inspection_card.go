@@ -11,6 +11,9 @@ import (
 // sampling time because their schedules can be hours apart. No SSH, keyring
 // lookup or inspection-cache access is needed to read these observations.
 type InspectionCard struct {
+	TaskOptions   []string            `json:"taskOptions,omitempty"`
+	Asset         string              `json:"asset,omitempty"`
+	Tags          string              `json:"tags,omitempty"`
 	Alerts        *Alerts             `json:"alerts,omitempty"`
 	Reachability  domain.Reachability `json:"reachability"`
 	SystemSeconds int                 `json:"systemSeconds,omitempty"`
@@ -83,6 +86,7 @@ func (m *Manager) InspectionCards(devices []domain.OnboardDevice) (map[string]In
 		card := projectInspectionCard(m.inspectionViewLocked(d, s))
 		if !card.Stopped && (healthCapable(d) || s.Settings.Disk || len(s.Settings.Services) > 0) {
 			// Bind a click to the scope displayed, just like the detail panel.
+			card.TaskOptions = taskOptions(d, s.Settings)
 			card.Version = s.Revision + ":" + policyVersion
 		}
 		if !card.Stopped {
@@ -106,8 +110,16 @@ func projectInspectionCard(v *InspectionView) InspectionCard {
 	if v.Stopped {
 		return out
 	}
+	if a := v.Alerts; a != nil {
+		out.Asset = a.Rules.Asset
+		out.Tags = a.Rules.Tags
+	}
 	if a := v.Alerts; a != nil && (a.Error || len(a.Active) > 0 || a.Unread > 0) {
-		a.Events = a.Events[:min(1, len(a.Events))]
+		summary := *a
+		summary.Rules = AlertRules{Maintenance: a.Rules.Maintenance}
+		summary.Pending = nil
+		summary.Events = a.Events[:min(1, len(a.Events))]
+		a = &summary
 		out.Alerts = a
 	}
 	out.SystemSeconds, out.DiskSeconds = v.Settings.SystemSeconds, v.Settings.DiskSeconds

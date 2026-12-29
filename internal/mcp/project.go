@@ -149,7 +149,125 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return out
 	case domain.ActionDiskUsage:
 		return projectDiskUsageData(data)
-	case domain.ActionRequestAccess, domain.ActionAccessStatus:
+	case domain.ActionTaskCreate, domain.ActionTaskStatus, domain.ActionTaskCancel:
+		out := map[string]any{}
+		for _, k := range []string{"taskId", "status", "operation", "expiresAt", "resultCode"} {
+			putSanitizedString(out, data, k)
+		}
+		op := domain.Action(stringFieldValue(data, "operation"))
+		if nested, ok := mapField(data, "data"); ok && action == domain.ActionTaskStatus && (op == domain.ActionSystemHealth || op == domain.ActionDiskUsage) {
+			out["data"] = projectData(op, nested)
+		}
+		return out
+	case domain.ActionDirectory:
+		rows, _ := data["entries"].([]any)
+		entries := []map[string]any{}
+		for _, r := range rows {
+			row, ok := r.(map[string]any)
+			if !ok {
+				continue
+			}
+			name, kind := stringFieldValue(row, "name"), stringFieldValue(row, "kind")
+			if !audit.SafeDirectoryName(name) || (kind != "file" && kind != "folder") {
+				continue
+			}
+			entries = append(entries, map[string]any{"name": name, "kind": kind})
+			if len(entries) == 100 {
+				break
+			}
+		}
+		limited, _ := data["limited"].(bool)
+		return map[string]any{"entries": entries, "limited": limited}
+	case domain.ActionHardware:
+		out := map[string]any{}
+		for _, key := range []string{"arch", "cpu", "cores", "ram", "swap"} {
+			putSanitizedString(out, data, key)
+		}
+		return out
+	case domain.ActionLogs, domain.ActionProcesses:
+		key := "logs"
+		if action == domain.ActionProcesses {
+			key = "processes"
+		}
+		rows, _ := data[key].([]any)
+		out := []map[string]any{}
+		for _, r := range rows {
+			row, ok := r.(map[string]any)
+			if !ok {
+				continue
+			}
+			v := map[string]any{}
+			if action == domain.ActionLogs {
+				putSanitizedString(v, row, "text")
+				putSanitizedString(v, row, "level")
+			} else {
+				putSanitizedString(v, row, "name")
+				putSanitizedString(v, row, "state")
+				putNumber(v, row, "rss")
+				putNumber(v, row, "pid")
+			}
+			out = append(out, v)
+		}
+		return map[string]any{key: out}
+	case domain.ActionServices:
+		names := []string{}
+		rows, _ := data["services"].([]any)
+		for _, r := range rows {
+			if v, ok := r.(string); ok && v != "" && audit.SanitizeText(v) == v {
+				names = append(names, v)
+			}
+		}
+		return map[string]any{"services": names}
+	case domain.ActionAlerts:
+		events := []map[string]any{}
+		rows, _ := data["events"].([]any)
+		for _, r := range rows {
+			v, _ := r.(map[string]any)
+			metric, _ := v["metric"].(string)
+			if !domain.AlertMetric(metric) {
+				continue
+			}
+			p := map[string]any{"metric": metric}
+			putNumber(p, v, "at")
+			putBool(p, v, "raised")
+			events = append(events, p)
+		}
+		return map[string]any{"events": events}
+	case domain.ActionHistory, domain.ActionNetwork:
+		series := map[string]any{}
+		raw, _ := mapField(data, "series")
+		for k, rows := range raw {
+			if !domain.InsightMetric(k) || action == domain.ActionNetwork && k != "rx" && k != "tx" {
+				continue
+			}
+			pts := []map[string]any{}
+			items, _ := rows.([]any)
+			for _, r := range items {
+				v, ok := r.(map[string]any)
+				if !ok {
+					continue
+				}
+				pt := map[string]any{}
+				for _, key := range []string{"at", "last", "min", "max", "mean", "count"} {
+					putNumber(pt, v, key)
+				}
+				pts = append(pts, pt)
+			}
+			series[k] = pts
+		}
+		result := map[string]any{"series": series}
+		putNumber(result, data, "end")
+		return result
+	case domain.ActionCommandList:
+		ids, _ := data["commands"].([]any)
+		names := []string{}
+		for _, raw := range ids {
+			if id, ok := raw.(string); ok && domain.ValidCommandID(id) {
+				names = append(names, id)
+			}
+		}
+		return map[string]any{"commands": names}
+	case domain.ActionApprovalStatus, domain.ActionRequestAccess, domain.ActionAccessStatus:
 		out := map[string]any{}
 		for _, k := range []string{"requestId", "status", "expiresAt"} {
 			putSanitizedString(out, data, k)
@@ -169,7 +287,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return projectOnboardingGuideData(data)
 	case domain.ActionRequestOnboarding:
 		return projectRequestOnboardingData(data)
-	case domain.ActionConnectionCheck:
+	case domain.ActionCapabilities, domain.ActionConnectionCheck:
 		return projectConnectionCheckData(data)
 	case domain.ActionConfigUpdate, domain.ActionChangeStatus:
 		out := map[string]any{}

@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"syscall"
 
+	"github.com/lba0zi/hometower/internal/backup"
 	"github.com/lba0zi/hometower/internal/buildinfo"
 	"github.com/lba0zi/hometower/internal/control"
 	"github.com/lba0zi/hometower/internal/demo"
@@ -43,6 +44,9 @@ func main() {
 }
 
 func run(argv []string) error {
+	if len(argv) > 0 && argv[0] == "backup" {
+		return backupCommand(argv[1:])
+	}
 	flags := flag.NewFlagSet("hometowerd", flag.ContinueOnError)
 	// Usage and --help go to stdout so a --help call prints something and
 	// exits successfully.
@@ -119,6 +123,14 @@ func runLocal(ctx context.Context, addr, dataDir string, enableDiscovery bool, l
 	if err != nil {
 		return err
 	}
+	if err := store.EnsureDataDir(dir); err != nil {
+		return err
+	}
+	lock, err := backup.Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	ledger, err := store.OpenInDir(dir)
 	if err != nil {
 		return err
@@ -156,9 +168,10 @@ func runLocal(ctx context.Context, addr, dataDir string, enableDiscovery bool, l
 	// a gentle periodic refresh. Scans are coalesced inside the service, so
 	// a manual scan never piles a second scan on top of a running one.
 	auto := &discovery.AutoScanner{
-		Interval: discovery.DefaultInterval,
-		Timeout:  discovery.DefaultTimeout,
-		Enabled:  service.Enabled,
+		Interval:        discovery.DefaultInterval,
+		IntervalUpdates: manager.DiscoveryIntervals(),
+		Timeout:         discovery.DefaultTimeout,
+		Enabled:         service.Enabled,
 		Scan: func(scanCtx context.Context) error {
 			_, scanErr := manager.Scan(scanCtx)
 			return scanErr

@@ -57,6 +57,9 @@ func (m *Manager) CorrectPlatform(ctx context.Context, id string, expected, want
 		(d.Adoption != domain.AdoptionPendingVerify && d.Adoption != domain.AdoptionPairable && d.Adoption != domain.AdoptionManaged) {
 		return d, fmt.Errorf("%w: refresh the device and check its state", ErrInvalidState)
 	}
+	if m.rotationPending(d) {
+		return d, ErrInvalidState
+	}
 	if want == expected {
 		return m.present(d), nil
 	}

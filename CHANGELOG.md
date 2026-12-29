@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- SSH registration preview, one-time key import, key rotation, discovery filters and ignored candidates.
+- Asset and alert controls, resource comparison, inspection tasks and filtered audit export.
+- Scoped file operations, encrypted SFTP snapshots and offline controller backup and recovery.
+- Fourteen additional local MCP tools including separately authorized diagnostics, directory listing and asynchronous inspection receipts. See the [development notes](docs/v0.3.0-development.md).
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

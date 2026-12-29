@@ -2,9 +2,17 @@ package control
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"github.com/lba0zi/hometower/internal/domain"
 	"github.com/lba0zi/hometower/internal/executor"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestAlertTransitions(t *testing.T) {
@@ -109,5 +117,134 @@ func TestMultipleThresholdsAndRetention(t *testing.T) {
 	}
 	if len(got.Events) != 64 || got.Unread != 64 || got.Events[0].At != 99 {
 		t.Fatal("retention")
+	}
+}
+
+func TestAlertPersistenceAndMute(t *testing.T) {
+	m, _, _, d := inspectionFixture(t)
+	v, _ := m.Inspection(d.ID)
+	q := AlertRequest{Version: v.Version, Action: "save", ConfirmPrune: true, Rules: AlertRules{CPU: 70, Delay: 2, Days: 7}}
+	a, err := m.ChangeAlerts(d.ID, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := func(at int64, value float64) *Alerts {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		p := &plan{device: d, lane: &inspectionLane{}}
+		m.observeAlerts(p, domain.CallResult{OK: true, Data: map[string]any{"health": domain.SystemHealth{CPUBusyPercent: value}}}, at)
+		return m.alertsLocked(d)
+	}
+	sample(100, 90)
+	sample(60100, 10)
+	sample(120100, 90)
+	if got := sample(180100, 90); len(got.Events) != 0 {
+		t.Fatal(got)
+	}
+	if got := sample(240100, 99); len(got.Events) != 1 || got.Events[0].Level != "critical" {
+		t.Fatal(got)
+	}
+	q.Action = "mute"
+	q.Revision = a.Revision
+	if _, err = m.ChangeAlerts(d.ID, q); err != nil {
+		t.Fatal(err)
+	}
+	if got := sample(300100, 20); got.Unread != 1 || got.Events[0].Level != "recovered" || !got.Events[0].Muted {
+		t.Fatal(got)
+	}
+}
+
+func TestHistoryWindow(t *testing.T) {
+	m, s, _, d := inspectionFixture(t)
+	now := m.clock().Truncate(time.Minute)
+	for _, hours := range []int{-3, -49, -6} {
+		if err := s.RecordResources(d.ID, now.Add(time.Duration(hours)*time.Hour), map[string]float64{"cpu": 45}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	end := now.Unix() / 60
+	h, err := m.ResourceHistory(d.ID, fmt.Sprintf("%d-%d", end-240, end-120))
+	if err != nil || len(h.Series["cpu"]) != 1 {
+		t.Fatal(h, err)
+	}
+	for _, r := range []string{"nope", "-1-2", "1-2", fmt.Sprintf("%d-%d", end-1, end+1)} {
+		if _, err = m.ResourceHistory(d.ID, r); err == nil {
+			t.Fatal("accepted", r)
+		}
+	}
+	v, _ := m.Inspection(d.ID)
+	_, err = m.ChangeAlerts(d.ID, AlertRequest{Version: v.Version, Action: "save", ConfirmPrune: true, Rules: AlertRules{Days: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.pruneHistory()
+	h, err = m.ResourceHistory(d.ID, "30d")
+	if err != nil || len(h.Series["cpu"]) != 2 {
+		t.Fatal(h, err)
+	}
+}
+
+func TestWebhookPrivacy(t *testing.T) {
+	t.Setenv("HOMETOWER_ALERT_WEBHOOK", "http://example.invalid")
+	if alertHook() != "" {
+		t.Fatal("plaintext endpoint")
+	}
+	data := alertBody("node-test", AlertEvent{Key: "disk:/secret"})
+	if strings.Contains(string(data), "secret") {
+		t.Fatal("exposed path")
+	}
+}
+
+func TestHookLocalTransport(t *testing.T) {
+	var delivered atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		delivered.Add(1)
+		raw, _ := io.ReadAll(r.Body)
+		if r.Method != "POST" || !strings.Contains(string(raw), `"metric":"service"`) || strings.Contains(string(raw), "secret") {
+			t.Error("wrong payload")
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	t.Setenv("HOMETOWER_ALERT_WEBHOOK", server.URL)
+	c := server.Client()
+	c.CheckRedirect = hookClient.CheckRedirect
+	deliverAlert(c, alertHook(), "node-test", AlertEvent{Key: "service:secret"})
+	if delivered.Load() != 1 {
+		t.Fatal("should deliver exactly once")
+	}
+}
+
+func TestAlertTimelineIsOwnerOnly(t *testing.T) {
+	m, _, _, d := inspectionFixture(t)
+	v, _ := m.Inspection(d.ID)
+	q := AlertRequest{Action: "save", Version: v.Version, Rules: AlertRules{CPU: 10, Asset: "Desk", Tags: "lab", Memo: "private-owner-note", Maintenance: true, Days: 7}}
+	if _, err := m.ChangeAlerts(d.ID, q); err == nil {
+		t.Fatal("retention reduction requires confirmation")
+	}
+	q.ConfirmPrune = true
+	if _, err := m.ChangeAlerts(d.ID, q); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RefreshInspection(context.Background(), d.ID, v.Version); err != nil {
+		t.Fatal(err)
+	}
+	timeline, err := m.AlertHistory()
+	if err != nil || len(timeline) != 1 || !timeline[0].Muted || timeline[0].Device != d.ID {
+		t.Fatal(timeline, err)
+	}
+	cards, err := m.InspectionCards([]domain.OnboardDevice{d})
+	if err != nil || cards[d.ID].Asset != "Desk" || cards[d.ID].Tags != "lab" || cards[d.ID].Alerts.Unread != 0 {
+		t.Fatal(cards, err)
+	}
+	raw, _ := json.Marshal([]any{cards, timeline})
+	if strings.Contains(string(raw), "private-owner-note") {
+		t.Fatal("memo outside detail")
+	}
+	if _, err = m.EngageEmergencyStop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.AlertHistory(); err == nil {
+		t.Fatal("stop")
 	}
 }

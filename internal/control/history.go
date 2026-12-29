@@ -3,6 +3,8 @@ package control
 import (
 	"github.com/lba0zi/hometower/internal/domain"
 	"github.com/lba0zi/hometower/internal/store"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -13,6 +15,10 @@ func resourceValues(data map[string]any) map[string]float64 {
 	if h, ok := data["health"].(domain.SystemHealth); ok {
 		v["cpu"] = h.CPUBusyPercent
 		v["load"] = h.LoadAverage[0]
+		if h.DiskReadKiB != nil && h.DiskWriteKiB != nil {
+			v["read"] = *h.DiskReadKiB
+			v["write"] = *h.DiskWriteKiB
+		}
 		if h.CPUTempC != nil {
 			v["temp"] = *h.CPUTempC
 		}
@@ -51,8 +57,16 @@ type ResourceHistory struct {
 func (m *Manager) ResourceHistory(id, span string) (ResourceHistory, error) {
 	r := ResourceHistory{}
 	minutes := map[string]int64{"1h": 60, "24h": 1440, "7d": 10080, "30d": 43200}[span]
+	var until int64
 	if minutes == 0 {
-		return r, ErrInvalidInput
+		// Custom ranges use Unix minutes, bounded by the maximum retention window.
+		from, to, ok := strings.Cut(span, "-")
+		start, e := strconv.ParseInt(from, 10, 48)
+		end, ee := strconv.ParseInt(to, 10, 48)
+		if !ok || e != nil || ee != nil || start <= 0 || end <= start || end-start > 43200 {
+			return r, ErrInvalidInput
+		}
+		minutes, until = end-start, end
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -61,9 +75,33 @@ func (m *Manager) ResourceHistory(id, span string) (ResourceHistory, error) {
 		return r, ErrDeviceNotFound
 	}
 	now := m.clock()
+	if until > 0 {
+		if until > now.Unix()/60 || until-minutes < now.Unix()/60-43200 {
+			return r, ErrInvalidInput
+		}
+		now = time.Unix(until*60, 0)
+	}
 	r.End = now.UnixMilli()
 	step := max(int64(1), minutes/288)
 	r.Step = step * time.Minute.Milliseconds()
 	r.Series, err = m.store.Resources(id, now, minutes, step)
 	return r, err
+}
+
+// The global 30-day cap applies even when an owner registry is unavailable.
+func (m *Manager) pruneHistory() {
+	now := m.clock()
+	_ = m.store.PruneResources(now)
+	ds, err := m.store.Devices()
+	if err != nil {
+		return
+	}
+	for _, d := range ds {
+		m.mu.Lock()
+		if current, err := m.store.Device(d.ID); err == nil && deviceScope(current) == deviceScope(d) {
+			a := m.alertsLocked(d)
+			_ = m.store.PruneDeviceResources(d.ID, now, a.Rules.Days)
+		}
+		m.mu.Unlock()
+	}
 }

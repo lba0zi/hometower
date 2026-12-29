@@ -51,17 +51,38 @@ func (m *Manager) InstallKeyWithPassword(ctx context.Context, id string, passwor
 // reuse this device's credential, never both. Root modes require the pin from
 // the wizard the operator saw, even if a different console rebinds the host.
 func (m *Manager) InstallLocalKey(ctx context.Context, id string, password []byte, mode, pin string) (VerifyResult, error) {
-	return m.installKey(ctx, id, password, mode, pin, "")
+	return m.installKey(ctx, id, password, mode, pin, "", nil)
 }
 
 func (m *Manager) InstallWithProfile(ctx context.Context, id, name, pin string) (VerifyResult, error) {
 	if !profileName.MatchString(name) || pin == "" {
 		return VerifyResult{}, fmt.Errorf("%w: choose a local SSH profile and confirm the host first", ErrInvalidInput)
 	}
-	return m.installKey(ctx, id, nil, "", pin, name)
+	return m.installKey(ctx, id, nil, "", pin, name, nil)
 }
 
-func (m *Manager) installKey(ctx context.Context, id string, password []byte, mode, pin, profile string) (VerifyResult, error) {
+// InstallWithIdentity uses an operator-supplied identity once, only for a
+// confirmed host. The managed credential is always generated separately.
+func (m *Manager) InstallWithIdentity(ctx context.Context, id, pin string, key, passphrase []byte) (VerifyResult, error) {
+	defer zeroBytes(key)
+	defer zeroBytes(passphrase)
+	if pin == "" || len(key) == 0 || len(key) > 32768 || len(passphrase) > 1024 {
+		return VerifyResult{}, ErrInvalidInput
+	}
+	var signer ssh.Signer
+	var err error
+	if len(passphrase) == 0 {
+		signer, err = ssh.ParsePrivateKey(key)
+	} else {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase(key, passphrase)
+	}
+	if err != nil {
+		return VerifyResult{}, fmt.Errorf("%w: cannot open SSH identity", ErrInvalidInput)
+	}
+	return m.installKey(ctx, id, nil, "", pin, "", signer)
+}
+
+func (m *Manager) installKey(ctx context.Context, id string, password []byte, mode, pin, profile string, bootstrap ssh.Signer) (VerifyResult, error) {
 	defer zeroBytes(password)
 	switch mode {
 	case "", PasswordRemember:
@@ -72,7 +93,7 @@ func (m *Manager) installKey(ctx context.Context, id string, password []byte, mo
 	default:
 		return VerifyResult{}, fmt.Errorf("%w: unknown password mode", ErrInvalidInput)
 	}
-	if profile == "" && mode != PasswordSaved && len(password) == 0 {
+	if bootstrap == nil && profile == "" && mode != PasswordSaved && len(password) == 0 {
 		return VerifyResult{}, fmt.Errorf("%w: a password is required", ErrInvalidInput)
 	}
 	if err := m.requireKeyring(); err != nil {
@@ -113,7 +134,11 @@ func (m *Manager) installKey(ctx context.Context, id string, password []byte, mo
 		m.mu.Unlock()
 		return VerifyResult{Device: device}, fmt.Errorf("%w: a %s device cannot install a key", ErrInvalidState, device.Adoption)
 	}
-	if profile != "" && (device.Adoption != domain.AdoptionPairable || device.SSHProfile != "" || pin != device.HostKeyFingerprint) {
+	if device.Adoption == domain.AdoptionManaged && m.rotationPending(device) {
+		m.mu.Unlock()
+		return VerifyResult{}, ErrInvalidState
+	}
+	if (bootstrap != nil || profile != "") && (device.Adoption != domain.AdoptionPairable || device.SSHProfile != "" || pin != device.HostKeyFingerprint) {
 		m.mu.Unlock()
 		return VerifyResult{}, fmt.Errorf("%w: the local profile no longer matches the device", ErrInvalidState)
 	}
@@ -173,7 +198,19 @@ func (m *Manager) installKey(ctx context.Context, id string, password []byte, mo
 		finishOp()
 	}()
 
-	var bootstrap ssh.Signer
+	if bootstrap != nil {
+		// A one-time identity must never install a key whose private half
+		// is missing, mismatched or borrowed from another managed account.
+		if _, err := m.signer(lease.ctx, device); err != nil || sshkey.PublicKeyLine(bootstrap.PublicKey()) == device.PublicKey {
+			return VerifyResult{}, ErrNoCredential
+		}
+		if err = m.audit("ssh_identity_use", &device, domain.AuditDecisionAutoAllowed, domain.ResultOK, "operator supplied one-time SSH identity for key installation"); err != nil {
+			return VerifyResult{}, err
+		}
+		if err = m.recheckInstallable(id, device); err != nil {
+			return VerifyResult{}, err
+		}
+	}
 	if profile != "" {
 		if err = m.audit("ssh_profile_use", &device, domain.AuditDecisionAutoAllowed, domain.ResultOK, "operator selected a matching local SSH profile for one key installation"); err != nil {
 			return VerifyResult{}, err
@@ -245,7 +282,16 @@ func (m *Manager) installKey(ctx context.Context, id string, password []byte, mo
 				"SSH key installation was aborted before any command ran: the emergency stop is engaged")
 			return VerifyResult{Device: m.present(device), Failure: newFailure("connection", "emergency_stop", "The emergency stop is engaged; the installation was refused.", device, true)}, ErrEmergencyStopEngaged
 		}
-		failure := classifyConnectFailure("credentials", device, err, false)
+		stage := "credentials"
+		if bootstrap != nil {
+			// Legacy failures with "credentials" and "ssh_key_rejected"
+			// are displayed as password failures, so distinguish public keys.
+			stage = "connection"
+		}
+		failure := classifyConnectFailure(stage, device, err, false)
+		if bootstrap != nil && failure.Code == "ssh_key_rejected" {
+			failure.Message = "The device rejected the selected SSH identity for this account."
+		}
 		m.mu.Lock()
 		if current, loadErr := m.load(id); loadErr == nil {
 			current.LastFailure = failure
@@ -341,7 +387,7 @@ func (m *Manager) installKey(ctx context.Context, id string, password []byte, mo
 			Decision:      domain.AuditDecisionAutoAllowed,
 			ResultCode:    domain.ResultOK,
 			PolicyVersion: PolicyVersion,
-			Note:          "durable start record: the operator authorized the password write of the restricted device key; the audit contains no credential",
+			Note:          "durable start record: the operator authorized the write of the restricted device key; the audit contains no credential",
 		}
 		if err := m.store.AppendAudit(startEvent); err != nil {
 			m.audit("device_key_install", &device, domain.AuditDecisionFailed, domain.ResultError,

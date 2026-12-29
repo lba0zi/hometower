@@ -4,7 +4,7 @@ import { useT } from "../i18n";
 import { InspectAll, type CardInspections } from "./QuickInspection";
 import { ClockIcon, KeyIcon, RadarIcon, ServerIcon, ShieldIcon, CheckIcon } from "./Icons";
 
-export type Tab = "devices" | "discovery" | "vault" | "approvals" | "audit" | "safety";
+export type Tab = "devices" | "discovery" | "vault" | "approvals" | "settings" | "tasks" | "audit" | "safety";
 interface Navigation {
   unread?: number;
   tab: Tab;
@@ -39,13 +39,15 @@ export function Navigation({ tab, navigate, local, pending, unread = 0 }: Naviga
     ["discovery", RadarIcon, t("ui.discovery")],
     ["vault", KeyIcon, t("nav.clients")],
     ["approvals", CheckIcon, t("appr.title")],
+    ["tasks", ClockIcon, t("jobs.title")],
     ["audit", ClockIcon, t("nav.audit")],
     ["safety", ShieldIcon, t("ui.safety")],
+    ["settings", ServerIcon,t("settings.title")],
   ] as const;
   return (
     <nav className="tabs" data-more={more} data-local={local} aria-label="HomeTower">
       {links.map(([key, Icon, label]) =>
-        !local && (key === "discovery" || key === "vault") ? null : (
+        !local && (key === "settings" || key === "tasks" || key === "discovery" || key === "vault") ? null : (
           <button
             key={key}
             data-tab={key}
@@ -56,7 +58,7 @@ export function Navigation({ tab, navigate, local, pending, unread = 0 }: Naviga
               setMore(false);
               if (key === tab || key === "safety") navigate(key);
               else changeView(event.currentTarget, () => navigate(key));
-              if (["vault", "audit", "safety"].includes(key)) toggle.current?.focus();
+              if (["vault", "settings", "tasks", "audit", "safety"].includes(key)) toggle.current?.focus();
             }}
           >
             <Icon width={17} height={17} />
@@ -69,7 +71,7 @@ export function Navigation({ tab, navigate, local, pending, unread = 0 }: Naviga
       <button
         type="button"
         ref={toggle}
-        className={"tab more" + (["vault", "audit", "safety"].includes(tab) ? " active" : "")}
+        className={"tab more" + (["vault", "settings", "tasks", "audit", "safety"].includes(tab) ? " active" : "")}
         aria-expanded={more}
         onClick={() => setMore(!more)}
       >

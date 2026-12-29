@@ -102,3 +102,18 @@ func TestHealthLinuxProbe(t *testing.T) {
 		t.Fatalf("fixed Linux probe did not produce a complete sample: %v", err)
 	}
 }
+
+func TestDiskRatesForOwner(t *testing.T) {
+	h, err := parseHealth([]byte("io0 8:0 100 200\nio1 8:0 110 230\nio1 8:16 0 0\n"+sampleHealth), false)
+	if err != nil || h.DiskReadKiB == nil || *h.DiskReadKiB != 4 || *h.DiskWriteKiB != 12 {
+		t.Fatal(err, h)
+	}
+	out, _ := json.Marshal(h)
+	if strings.Contains(strings.ToLower(string(out)), "disk") {
+		t.Fatal("owner data leaked")
+	}
+	h, err = parseHealth([]byte("io0 8:0 100 200\nio1 8:0 50 230\n"+sampleHealth), false)
+	if err != nil || h.DiskReadKiB != nil {
+		t.Fatal("device reset must not show as zero")
+	}
+}

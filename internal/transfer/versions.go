@@ -19,10 +19,11 @@ import (
 )
 
 type Version struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Size int64  `json:"size"`
-	Time int64  `json:"time"`
+	ID     string `json:"id"`
+	Source string `json:"source,omitempty"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	Time   int64  `json:"time"`
 }
 
 func textOK(b []byte) bool   { return len(b) <= 256<<10 && utf8.Valid(b) && !bytes.ContainsRune(b, 0) }
@@ -37,6 +38,9 @@ func validBackup(id, name string) bool {
 	if len(id) != 81 || id[16] != '-' || !validName(name) || len(prefix)+len(id)+1+len(name) > 255 {
 		return false
 	}
+	if origin(id) != "" {
+		id = "0" + id[1:]
+	}
 	_, err := hex.DecodeString(id[:16] + id[17:])
 	return err == nil
 }
@@ -48,12 +52,23 @@ func versions(ctx context.Context, c *sftp.Client, dir string, registered []stri
 	var rows []Version
 	for _, f := range files {
 		n, ok := strings.CutPrefix(f.Name(), prefix)
-		if !ok || len(n) < 83 || n[81] != '-' || !validBackup(n[:81], n[82:]) || !f.Mode().IsRegular() || f.Size() > MaxFile || protected(path.Join(dir, n[82:]), registered) {
+		encrypted := !ok
+		maxSize := MaxFile
+		if encrypted {
+			n, ok = strings.CutPrefix(f.Name(), sealedPrefix)
+			maxSize += sealedOverhead
+		}
+		if !ok || len(n) < 83 || encrypted != (origin(n) != "") || n[81] != '-' || !validBackup(n[:81], n[82:]) || !f.Mode().IsRegular() || f.Size() > int64(maxSize) || protected(path.Join(dir, n[82:]), registered) {
 			continue
 		}
-		rows = append(rows, Version{n[:81], n[82:], f.Size(), f.ModTime().Unix()})
+		rows = append(rows, Version{n[:81], origin(n), n[82:], f.Size(), f.ModTime().Unix()})
 	}
-	slices.SortFunc(rows, func(a, b Version) int { return cmp.Compare(b.Time, a.Time) })
+	slices.SortFunc(rows, func(a, b Version) int {
+		if a.Time == b.Time {
+			return cmp.Compare(a.ID, b.ID)
+		}
+		return cmp.Compare(b.Time, a.Time)
+	})
 	return Result{Outcome: "ok", Versions: rows[:min(MaxEntries, len(rows))], Limited: len(rows) > MaxEntries}
 }
 
@@ -70,7 +85,7 @@ func stage(c *sftp.Client, dir string, b []byte) (string, error) {
 	}
 	closeErr := f.Close()
 	if e == nil && closeErr == nil {
-		if got, code := read(c, tmp); code == "ok" && bytes.Equal(got, b) {
+		if got, code := readBounded(c, tmp, MaxFile+sealedOverhead); code == "ok" && bytes.Equal(got, b) {
 			return tmp, nil
 		}
 	}
@@ -78,7 +93,7 @@ func stage(c *sftp.Client, dir string, b []byte) (string, error) {
 	return "", errors.New("staging failed")
 }
 
-func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src string, approve func(Stamp) bool) Result {
+func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src string, approve func(Stamp) bool, key BackupKey) Result {
 	fail := func(s string) Result { return Result{Outcome: s} }
 	if len(prefix)+82+len(q.Name) > 255 {
 		return fail("longName")
@@ -110,9 +125,9 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 	b := q.Data
 	if q.Action == "restore" {
 		var code string
-		b, code = read(c, path.Join(dir, prefix+q.Backup+"-"+q.Name))
-		if code != "ok" || digest(b) != q.Backup[17:] {
-			return fail("changed")
+		b, code = readBackup(c, key, dir, q.Name, q.Backup)
+		if code != "ok" {
+			return fail(code)
 		}
 	}
 	if before != nil && q.Action != "delete" {
@@ -160,18 +175,20 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 		if !allowed() {
 			return fail("changed")
 		}
-		backup, e := stage(c, dir, old)
+		id, sealed, err := sealBackup(key, q.Action, src, old)
+		if err != nil || !allowed() {
+			return fail("backupFailed")
+		}
+		backup, e := stage(c, dir, sealed)
 		if e != nil {
 			return fail("backupFailed")
 		}
-		var nonce [8]byte
-		rand.Read(nonce[:])
-		dest := path.Join(dir, prefix+hex.EncodeToString(nonce[:])+"-"+original+"-"+q.Name)
+		dest := path.Join(dir, sealedPrefix+id+"-"+q.Name)
 		if !allowed() || c.Rename(backup, dest) != nil {
 			_ = c.Remove(backup)
 			return fail("backupFailed")
 		}
-		if data, status := read(c, dest); status != "ok" || !bytes.Equal(data, old) {
+		if data, status := readBackup(c, key, dir, q.Name, id); status != "ok" || !bytes.Equal(data, old) {
 			return fail("backupFailed")
 		}
 		current, err := c.Lstat(src)
