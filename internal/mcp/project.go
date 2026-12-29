@@ -205,6 +205,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 				putSanitizedString(v, row, "state")
 				putNumber(v, row, "rss")
 				putNumber(v, row, "pid")
+				putSanitizedString(v, row, "processHandle")
 			}
 			out = append(out, v)
 		}
@@ -267,7 +268,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 			}
 		}
 		return map[string]any{"commands": names}
-	case domain.ActionApprovalStatus, domain.ActionRequestAccess, domain.ActionAccessStatus:
+	case domain.ActionServiceControl, domain.ActionProcessTerminate, domain.ActionApprovalStatus, domain.ActionRequestAccess, domain.ActionAccessStatus:
 		out := map[string]any{}
 		for _, k := range []string{"requestId", "status", "expiresAt"} {
 			putSanitizedString(out, data, k)
@@ -289,7 +290,7 @@ func projectData(action domain.Action, raw map[string]any) map[string]any {
 		return projectRequestOnboardingData(data)
 	case domain.ActionCapabilities, domain.ActionConnectionCheck:
 		return projectConnectionCheckData(data)
-	case domain.ActionConfigUpdate, domain.ActionChangeStatus:
+	case domain.ActionFileUpload, domain.ActionFileDelete, domain.ActionFileRestore, domain.ActionConfigUpdate, domain.ActionChangeStatus:
 		out := map[string]any{}
 		for _, key := range []string{"requestId", "status", "resultCode", "expiresAt", "serviceEffect"} {
 			if v, ok := stringFieldOf(data, key); ok {

@@ -371,8 +371,8 @@ func TestM2TwoIndependentMCPClientsEndToEnd(t *testing.T) {
 		driver.read() // initialize
 		listed := driver.read()
 		tools, ok := listed["result"].(map[string]any)["tools"].([]any)
-		if !ok || len(tools) != 30 {
-			t.Fatalf("MCP client tools/list must expose 30 tools: %v", listed)
+		if !ok || len(tools) != 35 {
+			t.Fatalf("MCP client tools/list must expose 35 tools: %v", listed)
 		}
 		return driver
 	}

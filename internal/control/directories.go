@@ -76,7 +76,7 @@ func (m *Manager) Directories(ctx context.Context, id string, q DirectoryRequest
 			return nil, ErrPolicyChanged
 		}
 		key = deviceScope(d)
-		result, err := m.files(ctx, id, transfer.Request{Action: "list", Version: q.Version}, q.Path, key)
+		result, err := m.files(ctx, id, transfer.Request{Action: "list", Version: q.Version}, q.Path, key, nil)
 		if err != nil {
 			return nil, err
 		}

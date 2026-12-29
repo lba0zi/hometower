@@ -24,6 +24,9 @@ func (s *Server) localTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, frame)
 	case "open":
+		if !s.requireOwner(w, r) {
+			return
+		}
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		rc := http.NewResponseController(w)
 		enc := json.NewEncoder(w)

@@ -304,6 +304,9 @@ func New(cfg Config) (*Manager, error) {
 		installs:     map[string]map[*installLease]struct{}{},
 		revoking:     map[string]bool{},
 	}
+	if err := manager.loadWatch(); err != nil {
+		return nil, fmt.Errorf("onboarding: restore discovery settings: %w", err)
+	}
 	// Best-effort startup retry: any open approvals left for a device that is
 	// already durably revoked are canceled again. A failure leaves the device
 	// revoked and its cleanup note pending for the next retry.

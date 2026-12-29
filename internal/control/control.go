@@ -105,7 +105,9 @@ type activeExec struct {
 // Manager is the inspection gate. It is safe for concurrent use.
 type Manager struct {
 	tasks          taskQueue
+	opQueue        operationQueue
 	accessInbox    map[string]*AccessPetition
+	fileInbox      map[string]*fileProposal
 	commandReviews map[string]commandReview
 	defaultMCP     sync.Mutex // Serialize copy requests without blocking the stop coordinator on keyring I/O.
 	mu             sync.Mutex
@@ -498,7 +500,7 @@ func (m *Manager) SetGrantAccess(clientID, deviceID string, actions []domain.Act
 	clean := make([]domain.Action, 0, len(actions))
 	seen := map[domain.Action]bool{}
 	for _, action := range actions {
-		if action == domain.ActionCommandRun && !serviceAllowed(device) {
+		if (action.OperationProposal() || action == domain.ActionCommandRun) && !serviceAllowed(device) {
 			return domain.AgentGrant{}, ActionResult{}, ErrInvalidInput
 		}
 		if (action.Diagnostic() || action == domain.ActionSystemHealth) && !healthCapable(device) {
@@ -829,7 +831,9 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	}
 	m.commandReviews = nil
 	m.tasks.receipts = nil
+	m.opQueue = operationQueue{}
 	m.accessInbox = nil
+	m.fileInbox = nil
 	m.stopFlag.Store(true)
 	m.clearInspectionsLocked()
 	_ = m.cancelPendingChanges()
@@ -847,6 +851,7 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	for _, cancel := range m.operations {
 		cancel()
 	}
+	planPauseErr := m.pauseAllPlansLocked()
 	// Cancel open approvals and open onboarding proposals in one atomic
 	// SQLite transaction. If either write fails, the stop stays engaged and
 	// cleanup stays pending, so ResetEmergencyStop cannot clear the stop
@@ -867,6 +872,9 @@ func (m *Manager) EngageEmergencyStop() (ActionResult, error) {
 	}
 	result := m.actionResult(voided, cut, auditErr)
 	result.CanceledProposals = len(canceledList)
+	if planPauseErr != nil {
+		return result, fmt.Errorf("control: emergency stop active but schedule suspension was not persisted: %w", planPauseErr)
+	}
 	return result, nil
 }
 
@@ -947,6 +955,7 @@ func (m *Manager) Authenticate(token string) (domain.Client, error) {
 // --------------------------------------------------------------------------
 
 type plan struct {
+	countedVersion          string
 	directoryID             string
 	power                   bool
 	command                 RegisteredCommand
@@ -1028,12 +1037,18 @@ func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next 
 	} else {
 		res.AuditWritten = m.recordCall(res, deviceCode, started) == nil && res.ResultCode != domain.ResultAuditUnavailable
 		if !res.AuditWritten && res.OK {
+			if res.Action.FileProposal() {
+				delete(m.fileInbox, res.RequestID)
+			}
 			if res.Action == domain.ActionTaskCreate && m.tasks.cancel != nil {
 				m.tasks.cancel()
 			}
 			res.OK = false
 			res.Data = nil
 			res.ResultCode = domain.ResultAuditUnavailable
+			if res.Action.OperationProposal() {
+				delete(m.opQueue.items, res.RequestID)
+			}
 			res.Message = "audit write failed"
 			res.Decision = domain.AuditDecisionBlocked
 		}
@@ -1192,6 +1207,9 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	if action == domain.ActionRequestAccess || action == domain.ActionAccessStatus {
 		return m.petitionLocked(fresh, action, args, res, now)
 	}
+	if action == domain.ActionChangeStatus && strings.HasPrefix(stringArg(args, "request_id"), "sftp-") {
+		return m.fileStatusLocked(fresh, stringArg(args, "request_id"), res)
+	}
 	if action == domain.ActionChangeStatus {
 		c, err := m.store.ChangeRequest(stringArg(args, "request_id"))
 		if err != nil || c.ClientID != fresh.ID {
@@ -1207,6 +1225,9 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 	}
 	if action == domain.ActionTaskCreate || action == domain.ActionTaskStatus || action == domain.ActionTaskCancel {
 		return m.agentTaskLocked(fresh, action, args, res, now)
+	}
+	if action == domain.ActionApprovalStatus && strings.HasPrefix(stringArg(args, "request_id"), "ops-") {
+		return m.operationStatusLocked(fresh, stringArg(args, "request_id"), res)
 	}
 	if action == domain.ActionApprovalStatus {
 		a, err := m.store.ApprovalByID(stringArg(args, "request_id"))
@@ -1322,6 +1343,12 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		return deny(domain.ResultError, domain.AuditDecisionFailed, "the preset whitelist could not be read")
 	}
 
+	if action.FileProposal() {
+		return m.proposeFileLocked(fresh, device, grant, action, args, res)
+	}
+	if action.OperationProposal() {
+		return m.proposeOperationLocked(fresh, device, devicePolicy, args, res)
+	}
 	next := &plan{client: fresh, device: device, devicePolicy: devicePolicy, action: action, fresh: force}
 	switch action {
 	case domain.ActionCommandRun:
@@ -1459,6 +1486,14 @@ func (m *Manager) gateLocked(ctx context.Context, client domain.Client, action d
 		default:
 			return deny(code, domain.AuditDecisionFailed, "the approval could not be evaluated")
 		}
+	}
+	// A read consumes a slot on admission, including cache hits. A disconnect
+	// or an execution error cannot make a used slot available again.
+	if mode == domain.AccessLimited {
+		if grant.PolicyVersion == "" || !m.store.ConsumeRead(grant, action, next.service) {
+			return deny(domain.ResultDeniedPolicyChanged, domain.AuditDecisionBlocked, "Read allowance changed. Refresh permissions.")
+		}
+		next.countedVersion = grant.PolicyVersion
 	}
 	if action.Insight() {
 		data, err := m.insightsLocked(device, devicePolicy, action)
@@ -1916,6 +1951,14 @@ func (m *Manager) execute(next *plan, res domain.CallResult) domain.CallResult {
 		}
 		target.Expected = sshclient.HostKey{Algorithm: next.device.HostKeyAlgorithm, Fingerprint: next.device.HostKeyFingerprint}
 		target.Signer = signer
+	}
+	if next.scheduled && next.action == domain.ActionFileRead {
+		m.mu.Lock()
+		current := m.inputCurrentLocked(next)
+		m.mu.Unlock()
+		if !current {
+			return inspectionRefused(res)
+		}
 	}
 	if next.action == domain.ActionCommandRun {
 		return m.executeCommand(next, target, res)

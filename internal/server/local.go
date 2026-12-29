@@ -59,8 +59,9 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/revoke", s.localRevoke)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/retry", s.localCleanupRetry)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/cleanup/confirm", s.localCleanupConfirm)
-	s.mux.HandleFunc("POST /api/local/devices/{id}/rotate-key", s.localRotateKey)
-	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.localInstallKey)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/maintain-ssh", s.stepUp(s.localMaintainSSH))
+	s.mux.HandleFunc("POST /api/local/devices/{id}/rotate-key", s.stepUp(s.localRotateKey))
+	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.stepUp(s.localInstallKey))
 	s.mux.HandleFunc("POST /api/local/devices/{id}/ssh-profiles", s.localSSHProfiles)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/platform", s.localPlatform)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/forget-root-password", s.localForgetRootPassword)
@@ -70,20 +71,21 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/changes/{id}/{decision}", s.localChanges)
 	s.mux.HandleFunc("GET /api/local/files", s.localAllFiles)
 	s.mux.HandleFunc("GET /api/local/devices/{id}/files", s.localDeviceFiles)
-	s.mux.HandleFunc("POST /api/local/devices/{id}/files", s.localRegisterFile)
-	s.mux.HandleFunc("DELETE /api/local/devices/{id}/files/{ref}", s.localDeleteFile)
-	s.mux.HandleFunc("POST /api/local/devices/{id}/files/{ref}/delete", s.localDeleteFile)
+	s.mux.HandleFunc("POST /api/local/devices/{id}/files", s.stepUp(s.localRegisterFile))
+	s.mux.HandleFunc("DELETE /api/local/devices/{id}/files/{ref}", s.stepUp(s.localDeleteFile))
+	s.mux.HandleFunc("POST /api/local/devices/{id}/files/{ref}/delete", s.stepUp(s.localDeleteFile))
 	s.mux.HandleFunc("GET /api/local/devices/{id}/files/{ref}/read", s.localReadFile)
 	s.mux.HandleFunc("GET /api/local/devices/{id}/files/{ref}/download", s.localDownloadFile)
 
 	s.mux.HandleFunc("GET /api/local/proposals", s.localProposals)
-	s.mux.HandleFunc("POST /api/local/proposals/{id}/approve", s.localProposalApprove)
+	s.mux.HandleFunc("POST /api/local/proposals/{id}/approve", s.stepUp(s.localProposalApprove))
 	s.mux.HandleFunc("POST /api/local/proposals/{id}/reject", s.localProposalReject)
 
 	s.mux.HandleFunc("GET /api/local/leads", s.localLeads)
 	s.mux.HandleFunc("POST /api/local/leads/scan", s.localScan)
 	s.mux.HandleFunc("PATCH /api/local/leads/{id}", s.localLeadCorrect)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/correct", s.localLeadCorrect)
+	s.mux.HandleFunc("POST /api/local/leads/{id}/merge", s.localMergeLeads)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/restore", s.localLeadRestore)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/ignore", s.localLeadIgnore)
 	s.mux.HandleFunc("POST /api/local/leads/{id}/unsupported", s.localLeadUnsupported)
@@ -97,7 +99,7 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("GET /api/local/audit", s.localAudit)
 	s.mux.HandleFunc("GET /api/local/approvals", s.localApprovals)
 	s.mux.HandleFunc("POST /api/local/approvals", s.localApprovalCreate)
-	s.mux.HandleFunc("POST /api/local/approvals/{id}/approve", s.localApprove)
+	s.mux.HandleFunc("POST /api/local/approvals/{id}/approve", s.stepUp(s.localApprove))
 	s.mux.HandleFunc("POST /api/local/approvals/{id}/deny", s.localDeny)
 }
 
@@ -639,6 +641,31 @@ func (s *Server) localPlatform(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"device": device})
 }
 
+func (s *Server) localMaintainSSH(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		onboarding.Maintenance
+		Password string `json:"password"`
+	}
+	if err := decodeBody(w, r, &body); err != nil {
+		writeError(w, 400, "invalid_body", "confirm the SSH account and settings")
+		return
+	}
+	s.wireControlCoordination()
+	id := r.PathValue("id")
+	password := []byte(body.Password)
+	body.Password = ""
+	if err := s.cfg.Onboarding.MaintainSSH(r.Context(), id, body.Maintenance, password); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	if s.cfg.Control != nil && len(password) == 0 {
+		if _, err := s.cfg.Control.NoteDeviceChange(id); err != nil {
+			s.writeLocalError(w, err, nil)
+			return
+		}
+	}
+	writeJSON(w, 200, map[string]bool{"verified": true})
+}
 func (s *Server) localRotateKey(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Confirm     bool   `json:"confirm"`
@@ -835,6 +862,21 @@ func (s *Server) localLeadCorrect(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"lead": lead})
 }
 
+func (s *Server) localMergeLeads(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Other   string `json:"other"`
+		Confirm bool   `json:"confirm"`
+	}
+	if err := decodeBody(w, r, &body); err != nil || !body.Confirm || body.Other == "" {
+		writeError(w, 400, "invalid_body", "confirm candidate merge")
+		return
+	}
+	if err := s.cfg.Onboarding.MergeLeads(r.PathValue("id"), body.Other); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"merged": true})
+}
 func (s *Server) localLeadRestore(w http.ResponseWriter, r *http.Request) {
 	lead, err := s.cfg.Onboarding.RestoreLead(r.PathValue("id"))
 	if err != nil {
@@ -907,7 +949,10 @@ func (s *Server) localDiscoverySet(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "the request body is not valid JSON")
 		return
 	}
-	s.cfg.Onboarding.SetDiscovery(body.Enabled)
+	if err := s.cfg.Onboarding.SetDiscovery(body.Enabled); err != nil {
+		s.writeLocalError(w, err, nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.cfg.Onboarding.DiscoveryEnabled()})
 }
 
@@ -1126,6 +1171,9 @@ func (s *Server) localChanges(w http.ResponseWriter, r *http.Request) {
 		var body struct{}
 		if decodeBody(w, r, &body) != nil {
 			writeError(w, 400, "invalid_body", "Empty object required.")
+			return
+		}
+		if (r.PathValue("decision") != "deny") && !s.requireOwner(w, r) {
 			return
 		}
 		c, err = gate.DecideChange(r.Context(), id, r.PathValue("decision"))

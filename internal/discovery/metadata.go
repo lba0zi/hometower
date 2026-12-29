@@ -97,7 +97,7 @@ func osHintFromTXT(txt map[string]string) domain.OSFamily {
 		return domain.OSFamilyAndroid
 	case strings.HasPrefix(value, "windows"), value == "win32", value == "win64":
 		return domain.OSFamilyWindows
-	case strings.Contains(value, "linux"), strings.HasPrefix(value, "openwrt"), strings.HasPrefix(value, "istoreos"):
+	case strings.Contains(value, "linux"), strings.HasPrefix(value, "ubuntu "), strings.HasPrefix(value, "debian "), strings.HasPrefix(value, "fedora "), strings.HasPrefix(value, "truenas scale"), strings.HasPrefix(value, "openwrt"), strings.HasPrefix(value, "istoreos"):
 		return domain.OSFamilyLinux
 	default:
 		return ""
@@ -331,6 +331,14 @@ func inferMetadata(lead Lead) (domain.OSFamily, string) {
 	model := strings.ToLower(strings.TrimSpace(lead.TXT["model"]))
 	os := strings.ToLower(strings.TrimSpace(lead.TXT["os"]))
 	switch {
+	case strings.HasPrefix(os, "truenas scale"):
+		return domain.OSFamilyLinux, DeviceKindServer
+	case strings.HasPrefix(os, "truenas core"):
+		return "", DeviceKindServer
+	case strings.HasPrefix(model, "macbook"), strings.HasPrefix(model, "macmini"), strings.HasPrefix(model, "imac"):
+		return osHintFromTXT(lead.TXT), DeviceKindComputer
+	case strings.HasPrefix(model, "chromecast"):
+		return osHintFromTXT(lead.TXT), DeviceKindTV
 	case strings.HasPrefix(os, "openwrt"), strings.HasPrefix(os, "istoreos"):
 		return domain.OSFamilyLinux, DeviceKindNetwork
 	case strings.HasPrefix(model, "iphone"), strings.HasPrefix(model, "ipad"), strings.HasPrefix(os, "ios"), strings.HasPrefix(os, "ipados"):

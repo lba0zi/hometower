@@ -1,3 +1,4 @@
+import { ownerCode } from "./ownerCheck";
 import type { Bulletin } from "./components/DiscoveryWatch";
 import type {
   Action,
@@ -132,6 +133,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // once and retry this single rejected mutation once with the new token.
     await refreshSessionAfterCSRF();
     result = await send(path, init, csrfToken);
+  }
+  if (mutating && result.status===428 && result.payload.code==="owner_code_required" && path.startsWith("/api/local/")) {
+    const code=await ownerCode();
+    if(!code) throw new ApiError("Canceled",{code:"owner_canceled"});
+    const headers=new Headers(init?.headers);
+    headers.set("X-HomeTower-Owner-Code",code);
+    result=await send(path,{...init,headers,redirect:"error"},csrfToken);
   }
   if (!result.ok) {
     const message = typeof result.payload.error === "string" ? result.payload.error : result.statusText;
@@ -948,14 +956,19 @@ export function transfer(id: string, version: string, q: Transfer) {
 
 // Interactive keystrokes are never replayed, including across service restarts.
 export async function terminalRequest(id: string, body: object, signal?: AbortSignal) {
-  const res = await fetch(`/api/local/devices/${encodeURIComponent(id)}/terminal`, {
+  const open = (code?:string) => fetch(`/api/local/devices/${encodeURIComponent(id)}/terminal`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", [CSRF_HEADER]: csrfToken },
+    headers: { "Content-Type": "application/json", [CSRF_HEADER]: csrfToken, ...(code?{"X-HomeTower-Owner-Code":code}:{}) },
     body: JSON.stringify(body),
     signal,
     cache: "no-store",
     redirect: "error",
   });
+  let res=await open();
+  if(res.status===428 && (await res.json()).code==="owner_code_required"){
+   const code=await ownerCode();
+   if(code&&!signal?.aborted)res=await open(code);
+  }
   if (!res.ok) throw new Error("Terminal request rejected");
   return res;
 }
@@ -986,7 +999,14 @@ export function fetchTeam(){return request<TeamData>("/api/local/team")}
 export function applyTeam(input:unknown){return post<{changed:number}>("/api/local/team",input)}
 
 export type TaskState = "running" | "queued" | "failed" | "canceled" | "success" | "skipped" | "interrupted";
+export function downloadTaskSnapshot(id:string, revision:string) {return post<{content:string}>("/api/local/tasks",{action:"download",id,revision})}
+export interface TaskPlan {
+  ref?:string; latest?:string;
+  id:string; revision:string; operation:string; order:string[]; next:string;
+  minutes:number; parallel:number; stopOnFailure:boolean; paused:boolean; skipped:number; stale:boolean;
+}
 export interface InspectionTask {
+  planId?:string;
   caller?:string; operation?:string;
   id: string;
   started: string;
@@ -995,5 +1015,71 @@ export interface InspectionTask {
   stopOnFailure: boolean;
   targets: {code: string; state: TaskState; result?: string}[];
 }
-export function fetchTasks() {return request<{tasks: InspectionTask[]}>("/api/local/tasks")}
+export function fetchTasks() {return request<{tasks: InspectionTask[]; plans?:TaskPlan[]; planError?:boolean}>("/api/local/tasks")}
 export function updateTasks(input:unknown) {return post<{id:string}>("/api/local/tasks",input)}
+
+export interface FileProposal {
+  id: string;
+  client: string;
+  device: string;
+  operation: "file_upload" | "file_delete" | "file_restore";
+  target: string;
+  expires: string;
+}
+export interface FileReview {
+  status: "preview" | "completed" | "denied" | "failed" | "unknown";
+  token?: string;
+  before: string;
+  after: string;
+  existing: boolean;
+  backupTime?: number;
+}
+export async function fileProposals() {
+  const data = await request<{ proposals: FileProposal[] }>("/api/local/file-proposals");
+  return data.proposals ?? [];
+}
+export function decideFileProposal(id: string, action: "preview" | "confirm" | "deny", token?: string) {
+  return post<FileReview>("/api/local/file-proposals", {id, action, token});
+}
+
+export function maintainSSH(d: OnboardDevice, update: {password: string} | {nextAddress:string;nextPort:number}) {
+  return post<{verified:boolean}>(`/api/local/devices/${encodeURIComponent(d.id)}/maintain-ssh`, {
+    confirm:true,address:d.address,port:d.port,username:d.username,
+    fingerprint:d.hostKeyFingerprint,publicKey:d.publicKey,...update,
+  });
+}
+
+export function mergeDiscoveryLeads(keep:string,other:string) {
+  return post<{merged:boolean}>(`/api/local/leads/${encodeURIComponent(keep)}/merge`,{other,confirm:true});
+}
+
+export interface OperationReview {
+  id: string; device: string; client: string; operation: "start" | "stop" | "restart" | "terminate";
+  target: string; status: string; expires: string; state?: string;
+}
+export async function operationReviews() {
+ const result=await request<{items?:OperationReview[]}>("/api/local/operations");
+ return result.items??[];
+}
+export function reviewOperation(id:string,action:string,confirm:string,reason:string){
+ return post<{item:OperationReview;confirm?:string}>("/api/local/operations",{id,action,confirm,reason});
+}
+
+export interface PlatformReading {
+  limited?: boolean;
+  outcome: string;
+  tools?: string[];
+  cores?: number;
+  memoryMiB?: number;
+  uptime?: number;
+  services?: { name: string; state: string }[];
+  files?: { entries?: RemoteEntry[]; data?: string; limited?: boolean };
+}
+export type PlatformAction = "inspect" | "services" | "list" | "download";
+export function platformRead(device: OnboardDevice, action: PlatformAction, dir = "", name = "") {
+  const { id, address, port, username, osFamily, updatedAt, hostKeyFingerprint: fingerprint } = device;
+  return post<PlatformReading>(`/api/local/devices/${encodeURIComponent(id)}/platform-read`, {
+    action, address, port, username, osFamily, updatedAt, fingerprint,
+    protocol: device.protocol || "ssh", dir, name,
+  });
+}

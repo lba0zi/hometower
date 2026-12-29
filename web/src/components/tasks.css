@@ -31,3 +31,50 @@
   accent-color: currentColor;
   max-width: 100%;
 }
+.task-center .job-row,
+.task-center .plan-options,
+.task-center .plan-options label,
+.task-center .plan-options .input {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.task-center .plan-options input {
+  display: block;
+  width: 100%;
+}
+.task-center .plan-options {
+  padding: 14px;
+  border: 1px dashed currentColor;
+}
+.task-center .btn {
+  white-space: normal;
+}
+.plan-batch .select,
+.plan-batch .input,
+.plan-batch .code,
+.plan-batch .job-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.plan-batch .input {
+  display: block;
+  width: 100%;
+}
+.plan-batch .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12em;
+  overflow: auto;
+}
+.plan-extra {
+  padding-top: 12px;
+  border-top: 1px dashed currentColor;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.plan-extra .select,
+.plan-extra > * {
+  max-width: 100%;
+  min-width: 0;
+}

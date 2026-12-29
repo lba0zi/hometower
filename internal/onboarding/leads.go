@@ -138,7 +138,7 @@ func (m *Manager) DiscoveryActivity() (scanning, failed bool) {
 }
 
 // SetDiscovery switches optional local discovery on or off.
-func (m *Manager) SetDiscovery(enabled bool) {
+func (m *Manager) SetDiscovery(enabled bool) error {
 	if m.discovery != nil {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -146,8 +146,20 @@ func (m *Manager) SetDiscovery(enabled bool) {
 			m.watch.misses = nil
 			m.watch.epoch++
 		}
-		m.discovery.SetEnabled(enabled)
+		if !enabled {
+			m.discovery.SetEnabled(false)
+		}
+		if l, ok := m.discovery.Provider().(*discovery.LAN); enabled && ok && !l.Available() {
+			return ErrInvalidState
+		}
+		if err := m.saveWatchLocked(enabled); err != nil {
+			return err
+		}
+		if enabled {
+			m.discovery.SetEnabled(true)
+		}
 	}
+	return nil
 }
 
 // Leads returns the stored discovery leads.
@@ -289,6 +301,9 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 		if existed {
 			// User naming, grouping, type corrections and notes survive every
 			// refresh. Nothing in a scan may overwrite an operator decision.
+			if !existing.DiscoveredAt.IsZero() {
+				lead.DiscoveredAt = existing.DiscoveredAt
+			}
 			lead.Alias = existing.Alias
 			lead.Group = existing.Group
 			lead.KindOverride = existing.KindOverride
@@ -317,6 +332,9 @@ func (m *Manager) Scan(ctx context.Context) ([]domain.DiscoveryLead, error) {
 		// address, but never infer a device's connection status from a scan.
 		m.watch.last = discovery.Summarize(raw, managedAddresses(devices), now)
 		m.watch.observe(observed, previous, now, seenAddresses)
+		if err := m.saveWatchLocked(true); err != nil {
+			return nil, err
+		}
 	}
 	return m.store.Leads()
 }

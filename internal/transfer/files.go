@@ -44,15 +44,18 @@ type Entry struct {
 	Modified int64  `json:"modified"`
 }
 type Result struct {
-	Base     string    `json:"base,omitempty"`
-	Versions []Version `json:"versions,omitempty"`
-	Before   *int      `json:"before,omitempty"`
-	After    int       `json:"after"`
-	Outcome  string    `json:"outcome"`
-	Entries  []Entry   `json:"entries,omitempty"`
-	Data     []byte    `json:"data,omitempty"`
-	Limited  bool      `json:"limited,omitempty"`
-	Token    string    `json:"token,omitempty"`
+	// Owner-only text for reviewing an Agent proposal. Excluded from the generic file API.
+	ReviewBefore []byte    `json:"-"`
+	ReviewAfter  []byte    `json:"-"`
+	Base         string    `json:"base,omitempty"`
+	Versions     []Version `json:"versions,omitempty"`
+	Before       *int      `json:"before,omitempty"`
+	After        int       `json:"after"`
+	Outcome      string    `json:"outcome"`
+	Entries      []Entry   `json:"entries,omitempty"`
+	Data         []byte    `json:"data,omitempty"`
+	Limited      bool      `json:"limited,omitempty"`
+	Token        string    `json:"token,omitempty"`
 }
 
 func validName(n string) bool {

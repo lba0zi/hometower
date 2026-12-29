@@ -5,7 +5,8 @@ import type { MessageKey, Translate } from "../i18n";
 const labels = {
   action: {
     resource_history:"ins.history", network_status:"ins.net",alerts_list:"ins.alerts",services_list:"ins.services",
-    directory_list:"m3.directory",device_hardware:"hw.title",processes_list:"mon.proc",system_logs:"mon.logs",
+    file_upload:"sftp.upload",file_delete:"sftp.delete",file_restore:"sftp.restore",directory_list:"m3.directory",device_hardware:"hw.title",processes_list:"mon.proc",system_logs:"mon.logs",
+    plan_schedule:"plans.create", plan_skip:"batch.skip", plan_pause:"plans.pause", plan_resume:"plans.resume", plan_remove:"files.delete", snapshot_download:"files.download",
     task_create:"jobs.run",task_status:"jobs.history",
     task_finish:"jobs.history",task_submit:"jobs.run", task_cancel:"batch.stop", approval_status:"team.status", device_capabilities:"ld.verify", command_list:"code.command_run",
     grant_batch:"team.batch", request_access:"team.requests", access_status:"team.status", access_approve:"appr.approve",access_deny:"appr.deny",
@@ -17,6 +18,7 @@ const labels = {
     service_logs: "mon.logs", service_processes: "mon.proc", service_terminate: "mon.end", service_process_preview: "mon.review",
     service_list: "svc.list", service_status: "svc.status", service_preview: "svc.preview",
     service_start: "svc.start", service_stop: "svc.stop", service_restart: "svc.restart",
+    service_control:"ops.service", process_terminate:"ops.process", operation_review:"ops.title",
     service_health: "code.service_health",
     system_health: "code.system_health",
     inspection_settings: "inspect.title",

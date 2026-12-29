@@ -46,6 +46,8 @@ web/pnpm-lock.yaml. Vite contributes browser-side helpers generated at build tim
     npm react 19.3.1 | MIT
     npm react-dom 19.3.1 | MIT
     npm scheduler 0.28.0 | MIT
+    npm smol-toml 1.9.1 | BSD-3-Clause
+    npm yaml 2.9.1 | ISC
     npm vite 6.4.6 | MIT
 
 The following packages are used for frontend builds or tests.

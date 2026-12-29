@@ -25,6 +25,8 @@ func (e *ArgError) Error() string {
 // rejected, so the code, the JSON schema and the documented contract agree.
 var allowedArgs = map[Action][]string{
 	ActionRequestAccess: {"device_id", "operation"}, ActionAccessStatus: {"request_id"},
+	ActionServiceControl:    {"device_id", "service", "operation"},
+	ActionProcessTerminate:  {"device_id", "process_handle"},
 	ActionCommandRun:        {"device_id", "command_id"},
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
@@ -40,6 +42,7 @@ var allowedArgs = map[Action][]string{
 	ActionConnectionCheck: {}, ActionCapabilities: {"device_id"}, ActionCommandList: {"device_id"}, ActionApprovalStatus: {"request_id"},
 	ActionFileRead:     {"device_id", "file_ref"},
 	ActionFileDownload: {"device_id", "file_ref"},
+	ActionFileUpload:   {"device_id", "name", "content"}, ActionFileDelete: {"device_id", "name"}, ActionFileRestore: {"device_id", "name"},
 	ActionConfigUpdate: {"device_id", "file_ref", "content"},
 	ActionChangeStatus: {"request_id"},
 }
@@ -47,6 +50,8 @@ var allowedArgs = map[Action][]string{
 // requiredArgs lists the argument keys each action requires.
 var requiredArgs = map[Action][]string{
 	ActionRequestAccess: {"device_id", "operation"}, ActionAccessStatus: {"request_id"},
+	ActionServiceControl:    {"device_id", "service", "operation"},
+	ActionProcessTerminate:  {"device_id", "process_handle"},
 	ActionCommandRun:        {"device_id", "command_id"},
 	ActionDevicesList:       {},
 	ActionDeviceProfile:     {"device_id"},
@@ -62,6 +67,7 @@ var requiredArgs = map[Action][]string{
 	ActionConnectionCheck: {}, ActionCapabilities: {"device_id"}, ActionCommandList: {"device_id"}, ActionApprovalStatus: {"request_id"},
 	ActionFileRead:     {"device_id", "file_ref"},
 	ActionFileDownload: {"device_id", "file_ref"},
+	ActionFileUpload:   {"device_id", "name", "content"}, ActionFileDelete: {"device_id", "name"}, ActionFileRestore: {"device_id", "name"},
 	ActionConfigUpdate: {"device_id", "file_ref", "content"},
 	ActionChangeStatus: {"request_id"},
 }
@@ -110,7 +116,7 @@ func NormalizeArgs(a Action, args map[string]any) (string, error) {
 		if key == "content" {
 			// Never store the configuration body in the normalized approval
 			// or in the ledger; bind the approval to the content digest.
-			if a != ActionConfigUpdate {
+			if a != ActionConfigUpdate && a != ActionFileUpload {
 				continue
 			}
 			if err := ValidateConfigContent(text); err != nil {
@@ -123,10 +129,14 @@ func NormalizeArgs(a Action, args map[string]any) (string, error) {
 		if text == "" {
 			continue
 		}
-		clean[key] = text
+		if a.FileProposal() && key == "name" {
+			clean[key] = ContentSHA256(text)
+		} else {
+			clean[key] = text
+		}
 	}
 	for _, key := range requiredArgs[a] {
-		if a == ActionConfigUpdate && key == "content" {
+		if (a == ActionConfigUpdate || a == ActionFileUpload) && key == "content" {
 			if _, ok := clean["content_sha256"]; !ok {
 				return "", &ArgError{Field: key, Reason: "is required"}
 			}

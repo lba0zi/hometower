@@ -12,6 +12,14 @@
 
 **别给你家所有的设备都安装上臃肿的 Agent 客户端了，HomeTower 通过 SSH 帮你管理配置局域网中所有设备。**
 
+## v0.3.0 验证分支
+
+[候选版说明与回退](docs/releases/v0.3.0.md) · [任务中心](docs/task-center.md) · [二次验证](docs/owner-check.md) · [Agent 授权](docs/mcp-contract.md)
+
+可按组发起巡检、设置定时任务，并在本机逐项审阅 Agent 提出的操作。请用隔离数据试用。下图使用模拟设备。
+
+![任务中心预览](docs/assets/tasks-zh.png)
+
 ## v0.2.0
 
 [下载正式版 v0.2.0](https://github.com/lba0zi/hometower/releases/tag/v0.2.0)

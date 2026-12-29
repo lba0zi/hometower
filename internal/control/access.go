@@ -18,6 +18,7 @@ type AccessSettings struct {
 
 type RuleInput struct {
 	domain.AccessRule
+	NewUses         int `json:"newUses,omitempty"`
 	DurationSeconds int `json:"durationSeconds,omitempty"`
 }
 
@@ -27,7 +28,7 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 		return nil, err
 	}
 	if settings == nil {
-		if grant.Allows(domain.ActionDirectory) {
+		if grant.Allows(domain.ActionDirectory) || grant.Allows(domain.ActionFileUpload) || grant.Allows(domain.ActionFileDelete) || grant.Allows(domain.ActionFileRestore) {
 			return nil, ErrInvalidInput
 		}
 		if len(prior.AccessRules) > 0 && !prior.Revoked {
@@ -52,7 +53,7 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 			for _, name := range p.AllowedServices {
 				required[key{a, name}] = true
 			}
-		} else if a.ConfigurableRead() {
+		} else if a.ConfigurableRead() || a.FileProposal() {
 			required[key{a, ""}] = true
 		}
 	}
@@ -63,12 +64,12 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 	var out []domain.AccessRule
 	for _, input := range settings.Rules {
 		r := input.AccessRule
-		if r.Action == domain.ActionDirectory {
+		if r.Action == domain.ActionDirectory || r.Action.FileProposal() {
 			d, e := m.store.Device(grant.DeviceID)
 			if e != nil || r.RootID == "" || !serviceAllowed(d) {
 				return nil, invalid
 			}
-			if _, ok := m.fileRoot(d, r.RootID); !ok {
+			if root, ok := m.fileRoot(d, r.RootID); !ok || r.Action.FileProposal() && (!root.Writable || r.Mode != domain.AccessAsk) {
 				return nil, invalid
 			}
 		} else if r.RootID != "" {
@@ -82,7 +83,28 @@ func (m *Manager) grantRulesLocked(grant domain.AgentGrant, settings *AccessSett
 		if r.Mode != domain.AccessTimed && (input.DurationSeconds != 0 || !r.ExpiresAt.IsZero()) {
 			return nil, invalid
 		}
+		if r.Mode != domain.AccessLimited && (r.Remaining != 0 || input.NewUses != 0) {
+			return nil, invalid
+		}
 		switch r.Mode {
+		case domain.AccessLimited:
+			if !r.Action.ConfigurableRead() {
+				return nil, invalid
+			}
+			switch input.NewUses {
+			case 1, 5, 10:
+				if r.Remaining != 0 {
+					return nil, invalid
+				}
+				r.Remaining = input.NewUses
+			case 0:
+				old, ok := prior.Rule(r.Action, r.Service)
+				if !ok || prior.Revoked || old.Mode != domain.AccessLimited || old.Remaining != r.Remaining || old.RootID != r.RootID {
+					return nil, ErrPolicyChanged
+				}
+			default:
+				return nil, invalid
+			}
 		case domain.AccessDeny:
 			if r.Action != domain.ActionServiceHealth {
 				return nil, invalid

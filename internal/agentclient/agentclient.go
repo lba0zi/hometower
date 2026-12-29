@@ -192,7 +192,7 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 		} else if action == domain.ActionCommandRun && outcome != domain.OutcomeDenied {
 			nextStep = "Check the local audit log. Do not retry automatically."
 			outcome = domain.OutcomeStatusUnknown
-		} else if action == domain.ActionConfigUpdate && outcome != domain.OutcomeDenied {
+		} else if (action == domain.ActionConfigUpdate || action.FileProposal() || action.OperationProposal()) && outcome != domain.OutcomeDenied {
 			nextStep = "Check pending changes in the local console before submitting another proposal."
 		}
 		result.ResultCode = code
@@ -205,7 +205,7 @@ func (c *Client) Call(_ domain.ClientID, action domain.Action, args map[string]a
 			Message:   message,
 			NextStep:  nextStep,
 			Outcome:   outcome,
-			Retryable: !taskMutation && action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && outcome != domain.OutcomeDenied,
+			Retryable: !taskMutation && action != domain.ActionCommandRun && !action.OperationProposal() && !action.FileProposal() && action != domain.ActionConfigUpdate && outcome != domain.OutcomeDenied,
 		}
 		return result
 	}

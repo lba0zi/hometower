@@ -33,8 +33,12 @@ func inspectionFixture(t *testing.T) (*Manager, *store.Store, *testssh.Server, d
 }
 func inspectionTarget(t *testing.T, router bool) (*Manager, *store.Store, *testssh.Server, domain.OnboardDevice) {
 	t.Helper()
+	return inspectionTargetWithID(t, router, "fixture")
+}
+func inspectionTargetWithID(t *testing.T, router bool, id string) (*Manager, *store.Store, *testssh.Server, domain.OnboardDevice) {
+	t.Helper()
 	m, db := newGate(t)
-	d := putDevice(t, db, "fixture", domain.AdoptionManaged)
+	d := putDevice(t, db, id, domain.AdoptionManaged)
 	key, err := sshkey.Generate()
 	if err != nil {
 		t.Fatal(err)

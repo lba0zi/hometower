@@ -9,9 +9,10 @@
 //     for an operator to confirm, and Dial refuses to continue unless the
 //     presented key matches the confirmed binding. A mismatch aborts the
 //     connection immediately and reports both fingerprints.
-//   - The only credential used is the per device key handed in by the caller,
+//   - The device credential is handed in by the caller,
 //     which comes from the system keyring. This package never reads a file
-//     under the operator's own SSH directory.
+//     under the operator's own SSH directory. An optional gateway uses one pinned
+//     identity from a local SSH agent without forwarding that agent.
 package sshclient
 
 import (
@@ -574,15 +575,6 @@ func closeOnCancel(ctx context.Context, conn net.Conn) func() {
 		close(stop)
 		<-settled
 	}
-}
-
-func dialRaw(ctx context.Context, cfg Config) (net.Conn, error) {
-	dialer := net.Dialer{Timeout: cfg.timeout()}
-	conn, err := dialer.DialContext(ctx, "tcp", cfg.address())
-	if err != nil {
-		return nil, fmt.Errorf("sshclient: dial %s: %w", cfg.address(), err)
-	}
-	return conn, nil
 }
 
 // DefaultMaxOutput bounds the bytes a single read-only inspection command may

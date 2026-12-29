@@ -12,6 +12,9 @@ func (s *Server) localCommands(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if (q.Action == "run" || q.Action == "power-run" || q.Action == "add" || q.Action == "remove") && !s.requireOwner(w, r) {
+		return
+	}
 	out, err := s.cfg.Control.Commands(r.Context(), r.PathValue("id"), q)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
@@ -52,6 +55,9 @@ func (s *Server) localTeam(w http.ResponseWriter, r *http.Request) {
 	var q control.TeamUpdate
 	if decodeBody(w, r, &q) != nil {
 		writeError(w, 400, "invalid_body", "invalid request")
+		return
+	}
+	if (q.Action != "deny") && !s.requireOwner(w, r) {
 		return
 	}
 	n, err := s.cfg.Control.TeamApply(q)

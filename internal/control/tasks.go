@@ -20,6 +20,7 @@ type TaskResult struct {
 	Result domain.ResultCode `json:"result,omitempty"`
 }
 type Task struct {
+	PlanID        string       `json:"planId,omitempty"`
 	Caller        string       `json:"caller,omitempty"`
 	Operation     string       `json:"operation,omitempty"`
 	ID            string       `json:"id"`
@@ -30,6 +31,13 @@ type Task struct {
 	Targets       []TaskResult `json:"targets"`
 }
 type TaskRequest struct {
+	Ref           string            `json:"ref,omitempty"`
+	Registration  string            `json:"registration,omitempty"`
+	Exact         string            `json:"exact,omitempty"`
+	Confirm       string            `json:"confirm,omitempty"`
+	StartAt       int64             `json:"startAt,omitempty"`
+	Minutes       int               `json:"minutes,omitempty"`
+	Revision      string            `json:"revision,omitempty"`
 	Operation     string            `json:"operation"`
 	Action        string            `json:"action"`
 	ID            string            `json:"id"`
@@ -39,6 +47,8 @@ type TaskRequest struct {
 	StopOnFailure bool              `json:"stopOnFailure"`
 }
 type taskQueue struct {
+	plans    []TaskPlan
+	planErr  error
 	closing  bool
 	workers  sync.WaitGroup
 	receipts map[string]*taskReceipt
@@ -48,7 +58,10 @@ type taskQueue struct {
 }
 
 type taskContextKey struct{}
-type inspectionTaskContext struct{ id, operation string }
+type inspectionTaskContext struct {
+	id, operation string
+	plan          *TaskPlan
+}
 
 func taskOptions(d domain.OnboardDevice, s domain.InspectionSettings) []string {
 	var available []string
@@ -147,10 +160,19 @@ func (m *Manager) loadTasksLocked() error {
 	return nil
 }
 func (m *Manager) saveTasksLocked() error {
-	path := m.store.Path() + ".tasks"
-	b, err := json.Marshal(m.tasks.history)
+	if err := writeTaskFile(m.store.Path()+".tasks", m.tasks.history); err != nil {
+		return err
+	}
+	m.pruneReceiptsLocked()
+	return nil
+}
+func writeTaskFile(path string, items any) error {
+	b, err := json.Marshal(items)
 	if err != nil {
 		return err
+	}
+	if len(b) > 2<<20 {
+		return ErrInvalidInput
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".tasks-*")
 	if err != nil {
@@ -166,11 +188,7 @@ func (m *Manager) saveTasksLocked() error {
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	m.pruneReceiptsLocked()
-	return nil
+	return os.Rename(f.Name(), path)
 }
 func (m *Manager) Tasks() ([]Task, error) {
 	m.mu.Lock()
@@ -188,6 +206,12 @@ func (m *Manager) Tasks() ([]Task, error) {
 func (m *Manager) UpdateTasks(r TaskRequest) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if r.Action == "schedule" || r.Action == "pause" || r.Action == "resume" || r.Action == "remove" {
+		return m.updatePlansLocked(r)
+	}
+	return m.submitTaskLocked(r, nil)
+}
+func (m *Manager) submitTaskLocked(r TaskRequest, plan *TaskPlan) (string, error) {
 	q := &m.tasks
 	if r.Action == "cancel" {
 		if q.cancel == nil || q.history[0].ID != r.ID {
@@ -212,6 +236,9 @@ func (m *Manager) UpdateTasks(r TaskRequest) (string, error) {
 		return "", err
 	}
 	job := Task{Operation: r.Operation, ID: "task-" + m.newID(), Started: m.clock(), State: "running", Parallel: r.Parallel, StopOnFailure: r.StopOnFailure}
+	if plan != nil {
+		job.PlanID = plan.ID
+	}
 	seen := map[string]bool{}
 	for _, id := range r.Order {
 		if seen[id] || id == "" {
@@ -223,7 +250,7 @@ func (m *Manager) UpdateTasks(r TaskRequest) (string, error) {
 			return "", ErrPolicyChanged
 		}
 		s, err := m.store.Inspection(id)
-		if err != nil || r.Versions[id] != s.Revision+":"+m.policyVersion() || len(taskOptions(d, s.Settings)) == 0 || (r.Operation != "" && !slices.Contains(taskOptions(d, s.Settings), r.Operation)) {
+		if err != nil || r.Versions[id] != s.Revision+":"+m.policyVersion() || len(taskOptions(d, s.Settings)) == 0 || (r.Operation != "" && !slices.Contains(taskOptions(d, s.Settings), r.Operation) && (plan == nil || !plan.special())) {
 			return "", ErrPolicyChanged
 		}
 		job.Targets = append(job.Targets, TaskResult{Code: d.Code, State: "queued"})
@@ -248,7 +275,7 @@ func (m *Manager) UpdateTasks(r TaskRequest) (string, error) {
 		return "", ErrAuditUnavailable
 	}
 	q.workers.Add(1)
-	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), taskContextKey{}, inspectionTaskContext{job.ID, r.Operation}))
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), taskContextKey{}, inspectionTaskContext{id: job.ID, operation: r.Operation, plan: plan}))
 	q.cancel = cancel
 	go m.runTask(ctx, r)
 	return job.ID, nil
@@ -283,7 +310,13 @@ func (m *Manager) runTask(ctx context.Context, r TaskRequest) {
 				m.mu.Unlock()
 				id := r.Order[i]
 				var code domain.ResultCode
-				err := m.inspectionResult(ctx, id, r.Versions[id], true, &code)
+				var err error
+				task, _ := ctx.Value(taskContextKey{}).(inspectionTaskContext)
+				if task.plan != nil && task.plan.special() {
+					code, err = m.runInput(ctx, *task.plan, task.id)
+				} else {
+					err = m.inspectionResult(ctx, id, r.Versions[id], true, &code)
+				}
 				m.mu.Lock()
 				switch {
 				case ctx.Err() != nil:

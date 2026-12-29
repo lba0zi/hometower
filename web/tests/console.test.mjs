@@ -2351,6 +2351,13 @@ test("SFTP editor validates JSON and renders untrusted highlights as text", asyn
   assert.equal(validConfig("a.JSON", "{"),false);
   assert.equal(validConfig("a.json",'\uFEFF{"yes":true}'),true);
   assert.equal(validConfig("a.ini","[app]\nkey=value"),true);
+  assert.equal(validConfig("a.ini","[bad\nvalue=123"),false);
+  assert.equal(validConfig("a.ini","[app]\nmissing"),false);
+  assert.equal(validConfig("a.yaml","net:\n  port: 80\n---\non: true"),true);
+  assert.equal(validConfig("a.yml","net: [123"),false);
+  assert.equal(validConfig("a.toml",'[app]\nname="test"'),true);
+  assert.equal(validConfig("a.toml","[app]\nname="),false);
+  assert.equal(validConfig("a.conf","not ini"),true);
   const result=renderToStaticMarkup(createElement("pre",{},highlight("data=<script>alert(1)</script>")));
   assert.ok(!result.includes("<script>"));
   assert.match(result,/&lt;script&gt;/);
@@ -2439,4 +2446,240 @@ test("M1 rotating an SSH key requires explicit confirmation bound to the current
   await act(async () => section.querySelector(".btn-primary").click());
   assert.deepEqual(calls, [["/api/local/devices/fixture/rotate-key","POST",
     {confirm:true,fingerprint:"verified",publicKey:"changed"}]]);
+});
+
+test("M1 candidate review limits merges to untrusted matching observations", async () => {
+  const { candidateConflicts } = await vite.ssrLoadModule("/src/components/CandidateReview.tsx");
+  const sample = { id:"first", hostname:"Lab.local.", address:"192.0.2.4", protocolHint:"ssh", state:"pending" };
+  const peers = [
+    { ...sample,id:"different",hostname:"other",address:"192.0.2.3" },
+    { ...sample,id:"ignored",state:"ignored" },
+    { ...sample,id:"adopted",state:"adopted" },
+    { ...sample,id:"android",protocolHint:"adb-tls" },
+    { ...sample,id:"second",hostname:"lab.local",address:"192.0.2.6" },
+  ];
+  assert.deepEqual(candidateConflicts([sample,...peers]).map(([a,b])=>[a.id,b.id]),[["first","second"]]);
+});
+
+test("M1 credential maintenance clears secrets on cancellation and requires fresh confirmation", async t=>{
+  const { CredentialMaintenance } = await vite.ssrLoadModule("/src/components/CredentialMaintenance.tsx");
+  const dom = new JSDOM("<main></main>", { url:"http://console.example" });
+  const calls=[];
+  const oldFetch=globalThis.fetch;
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
+    fetch:async(path,init)=>{
+      calls.push([path,JSON.parse(init.body)]);
+      return {ok:true,json:async()=>({verified:true})};
+    },
+  });
+  const {createRoot}=await import("react-dom/client");
+  const main=document.querySelector("main");
+  const root=createRoot(main);
+  t.after(async()=>{
+    await act(()=>root.unmount());
+    dom.window.close();
+    globalThis.fetch=oldFetch;
+    for (const k of ["window","document","IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[k];
+  });
+  const device={id:"fixture",username:"root",protocol:"ssh",adoption:"managed",address:"fixture.example",port:22,
+    publicKey:"key",hostKeyFingerprint:"known",credentialStatus:"stored"};
+  await act(()=>root.render(createElement(CredentialMaintenance,{device,busy:false,act:fn=>fn()})));
+  const setValue=async (value)=>act(()=>{
+    const input=main.querySelector("input[type=password]");
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype,"value").set.call(input,value);
+    input.dispatchEvent(new dom.window.Event("input",{bubbles:true}));
+  });
+  const click=async (i)=>act(async()=>main.querySelectorAll("button")[i].click());
+  await click(1);
+  await setValue("fixture");
+  const original=main.querySelector("input[type=password]");
+  await click(0);
+  assert.equal(original.value,"");
+  assert.deepEqual(calls,[]);
+  await click(1);
+  await setValue("fixture");
+  const check=()=>act(()=>main.querySelector("input[type=checkbox]").click());
+  await check();
+  await setValue("other");
+  assert.equal(main.querySelector(".btn-primary").disabled,true);
+  await check();
+  await click(1);
+  assert.deepEqual(calls,[["/api/local/devices/fixture/maintain-ssh",{
+    confirm:true,address:"fixture.example",port:22,username:"root",fingerprint:"known",publicKey:"key",password:"other",
+  }]]);
+});
+
+test("M5 owner schedules scope once and reviews each service separately", async t => {
+  const { default:Tasks } = await vite.ssrLoadModule("/src/components/Tasks.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const calls = [];
+  const oldFetch = globalThis.fetch;
+  const devices = ["one","two"].map(id=>({id,alias:id,code:id,protocol:"ssh",adoption:"managed",osFamily:"linux",
+    address:id+".example",port:22,username:"user",inspectionCard:{version:"v",taskOptions:["system_health"]}}));
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (path, init) => {
+      const body=init?.body && JSON.parse(init.body);
+      if(body)calls.push([path,body]);
+      const json = path==="/api/local/tasks" ? {tasks:[],plans:[]} :
+        path==="/api/local/device-policies" ? {policies:devices.map(d=>({deviceId:d.id,allowedServices:["fixture.service"]}))} :
+        path.endsWith("/services") ? (body.confirm ? {outcome:"verified"} : {outcome:"preview",token:"sample",state:"active"}) : {};
+      return {ok:true,json:async()=>json};
+    },
+  });
+  const {createRoot} = await import("react-dom/client");
+  const main = dom.window.document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    globalThis.fetch = oldFetch;
+    for (const name of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[name];
+  });
+  const render=()=>act(async()=>root.render(createElement(Tasks,{devices,disabled:false})));
+  const click=selector=>act(async()=>main.querySelector(selector).click());
+  const select=async()=>{for(const input of main.querySelectorAll(".job-choices input"))await act(async()=>input.click())};
+  await render();
+  await click(".task-center article button");
+  await select();
+  assert.deepEqual(calls,[]);
+  await click(".plan-options button");
+  assert.deepEqual(calls,[["/api/local/tasks",{action:"schedule",minutes:1440,startAt:0,operation:"system_health",
+    versions:{one:"v",two:"v"},order:["one","two"],parallel:1,stopOnFailure:true}]]);
+  await select();
+  await click(".plan-batch button");
+  assert.equal(main.querySelectorAll(".plan-batch section select").length,2);
+  for(const s of main.querySelectorAll(".plan-batch section select"))await act(async()=>{
+    s.value="fixture.service";
+    s.dispatchEvent(new dom.window.Event("change",{bubbles:true}));
+  });
+  await click(".plan-batch > button");
+  assert.equal(calls.length,3);
+  assert.deepEqual(calls.slice(1).map(([,b])=>b.confirm),["",""]);
+  await click(".plan-batch .btn-primary");
+  assert.equal(calls.length,4);
+  assert.deepEqual(calls[3],["/api/local/devices/one/services",{action:"restart",version:"v",name:"fixture.service",confirm:"sample"}]);
+  assert.equal(main.querySelectorAll(".plan-batch .btn-primary").length,1);
+  devices[1].inspectionCard.version="changed";
+  await render();
+  assert.equal(main.querySelectorAll(".plan-batch .btn-primary").length,0);
+  assert.equal(calls.length,4);
+});
+
+test("Agent file review renders untrusted text and only confirms the displayed ticket", async t => {
+  const { default: FileProposals } = await vite.ssrLoadModule("/src/components/FileProposals.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[key];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "/api/local/file-proposals");
+    const q = JSON.parse(init.body);
+    calls.push(q);
+    return Response.json(q.action === "preview" ? {status:"preview",token:"once",after:"<img src='x'>"} : {status:"completed"});
+  });
+  const rows = ["r1", "r2"].map((id) => ({id, client:"a",device:"d",operation:"file_upload",target:"/config/example.txt",expires:"2026-12-29T00:00:00Z"}));
+  await act(() => root.render(createElement(FileProposals,{rows, refresh:()=>{}})));
+  assert.equal(calls.length,0);
+  assert.equal(main.querySelector(".btn-primary"),null);
+  await act(async () => main.querySelector("button").click());
+  assert.equal(main.querySelector("pre").textContent,"<img src='x'>");
+  assert.equal(main.querySelector("img"),null);
+  assert.equal(main.querySelectorAll(".btn-primary").length,1);
+  await act(async () => main.querySelector(".btn-primary").click());
+  assert.deepEqual(calls,[{id:"r1",action:"preview"},{id:"r1",action:"confirm",token:"once"}]);
+  assert.equal(main.querySelector(".btn-primary"),null);
+});
+
+test("M5 opt-in notifications report only new completions without revealing task data", async t => {
+ const {default:Tasks}=await vite.ssrLoadModule("/src/components/Tasks.tsx");
+ const dom=new JSDOM("<main></main>",{url:"http://console.example"});
+ const oldFetch=globalThis.fetch,oldNotification=globalThis.Notification;
+ const messages=[];
+ let poll,state="running";
+ dom.window.setTimeout=cb=>{poll=cb;return 1};
+ Object.assign(globalThis,{
+  window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true,
+  Notification:class {
+   static permission="granted";
+   static async requestPermission(){return this.permission}
+   constructor(title,opts){messages.push([title,opts])}
+  },
+  fetch:async()=>({ok:true,json:async()=>({tasks:[{id:"task-example",state,started:new Date().toISOString(),caller:"secret-caller",
+   targets:[{code:"secret-device",state}]}],plans:[]})})
+ });
+ const {createRoot}=await import("react-dom/client");
+ const main=dom.window.document.querySelector("main");
+ const root=createRoot(main);
+ t.after(async()=>{
+  await act(()=>root.unmount());
+  dom.window.close();
+  globalThis.fetch=oldFetch;
+  if(oldNotification)globalThis.Notification=oldNotification;else delete globalThis.Notification;
+  for(const name of ["window","document","IS_REACT_ACT_ENVIRONMENT"])delete globalThis[name];
+ });
+ await act(async()=>root.render(createElement(Tasks,{devices:[],disabled:false})));
+ assert.deepEqual(messages,[]);
+ await act(async()=>main.querySelector(".plan-batch + article input").click());
+ assert.deepEqual(messages,[]);
+ state="success";
+ await act(async()=>poll());
+ await act(async()=>poll());
+ assert.equal(messages.length,1);
+ assert.match(messages[0][1].body,/task-example/);
+ assert.doesNotMatch(JSON.stringify(messages),/secret-/);
+});
+
+test("M7 platform reads bind the displayed endpoint and never auto-probe or offer writes", async t => {
+  const { default: PlatformReads } = await vite.ssrLoadModule("/src/components/PlatformReads.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const k of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[k];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "/api/session") return Response.json({mode:"local",csrfToken:"fixture"});
+    assert.equal(url, "/api/local/devices/lab/platform-read");
+    const q = JSON.parse(init.body);
+    calls.push(q);
+    if (q.action === "inspect") return Response.json({outcome:"ok",cores:4,memoryMiB:8092,uptime:15,tools:["PowerShell","SFTP"]});
+    if (q.action === "services") return Response.json({outcome:"ok",services:[{name:"Spooler",state:"active"}]});
+    return Response.json({outcome:"ok",files:{entries:[{name:"<img>",kind:"blocked"}]}});
+  });
+  const device = {id:"lab",address:"desktop.example",port:22,protocol:"ssh",osFamily:"windows",username:"demo",hostKeyFingerprint:"synthetic",updatedAt:"2026-01-01T00:00:00Z"};
+  const show = (device) => root.render(createElement(PlatformReads,{key:device.protocol,device,busy:false,act:run=>run()}));
+  await act(() => show(device));
+  assert.equal(calls.length,0);
+  const buttons=main.querySelectorAll("button");
+  assert.equal(buttons.length,3);
+  await act(async () => buttons[0].click());
+  assert.match(main.textContent,/8092 MiB/);
+  assert.match(main.textContent,/PowerShell/);
+  assert.equal(calls[0].fingerprint,"synthetic");
+  assert.equal(calls[0].updatedAt,device.updatedAt);
+  await act(async () => buttons[1].click());
+  assert.match(main.textContent,/Spooler/);
+  assert.equal(main.querySelectorAll("button").length,3);
+  await act(async () => buttons[2].click());
+  assert.equal(main.querySelector("img"),null);
+  assert.match(main.textContent,/<img>/);
+  await act(() => show({...device,protocol:"adb-tls",osFamily:"android"}));
+  assert.equal(main.querySelectorAll("button").length,2);
+  assert.match(main.textContent,/Download\/HomeTower/);
+  assert.deepEqual(calls.map(c=>c.action),["inspect","services","list"]);
 });

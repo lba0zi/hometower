@@ -369,8 +369,8 @@ func (l *LAN) Scan(ctx context.Context) ([]Lead, error) {
 	if l.LocalNetworks != nil {
 		networks, own = l.LocalNetworks()
 	}
-	if n := selectedNet(ctx); n != nil {
-		networks = []*net.IPNet{n}
+	if selected := selectedRanges(ctx); len(selected) > 0 {
+		networks = selected
 	}
 	if l.systemScope && len(networks) == 0 {
 		return nil, fmt.Errorf("discovery: LAN disconnected")

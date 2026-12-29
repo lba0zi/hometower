@@ -76,3 +76,37 @@ func (s *Store) RegisterSSH(devices []domain.OnboardDevice, events []domain.Audi
 	}
 	return tx.Commit()
 }
+
+// MergeLeads carries over only explicitly supplied display metadata. Both raw
+// observations remain available. No device, key, grant or service is touched.
+func (s *Store) MergeLeads(keep, other domain.DiscoveryLead, event domain.AuditEvent) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil || s.auditFaultLocked() != nil {
+		return ErrAuditWrite
+	}
+	if keep.ID == other.ID || keep.State != domain.LeadPending || other.State != domain.LeadPending {
+		return ErrImportConflict
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, l := range []domain.DiscoveryLead{keep, other} {
+		var found int
+		if err = tx.QueryRow("SELECT count(*) FROM leads WHERE id=? AND state='pending' AND address=? AND hostname=? AND alias=? AND group_name=? AND last_discovered_at=?", l.ID, l.Address, l.Hostname, l.Alias, l.Group, formatTime(l.LastDiscoveredAt)).Scan(&found); err != nil || found != 1 {
+			return ErrImportConflict
+		}
+	}
+	if _, err = tx.Exec("UPDATE leads SET alias=CASE WHEN alias='' THEN ? ELSE alias END, group_name=CASE WHEN group_name='' THEN ? ELSE group_name END WHERE id=?", other.Alias, other.Group, keep.ID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("UPDATE leads SET state='ignored' WHERE id=?", other.ID); err != nil {
+		return err
+	}
+	if err = insertAuditExec(tx, event); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

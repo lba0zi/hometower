@@ -170,6 +170,16 @@ func (m *Manager) currentLocked(p *plan, approved bool) bool {
 		}
 	}
 	mode := g.ReadMode(p.action, p.service, now)
+	if p.countedVersion != "" {
+		r, ok := g.Rule(p.action, p.service)
+		if !ok || g.Revoked || !g.Allows(p.action) || g.PolicyVersion != p.countedVersion || r.Mode != domain.AccessLimited {
+			return false
+		}
+		// This invocation already reserved a slot, possibly the last one.
+		mode = domain.AccessPermanent
+	} else if mode == domain.AccessLimited {
+		return false
+	}
 	if mode == domain.AccessDeny || (mode == domain.AccessAsk && !approved) {
 		return false
 	}

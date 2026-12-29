@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { importSSH, rotateSSHKey } from "../api";
 import { useT } from "../i18n";
 import type { OnboardDevice } from "../types";
+import { CredentialMaintenance } from "./CredentialMaintenance";
 import { labelFor } from "./CodeLabel";
 
 type Row = { alias: string; address: string; port: number; user: string; os: "linux" | "macos" | "windows"; group: string; raw: string };
@@ -31,6 +32,7 @@ export function parseRegistrations(input: string, devices: OnboardDevice[]) {
 }
 
 type Props = {
+  mode?: "bulk" | "credentials";
   devices: OnboardDevice[];
   busy: boolean;
   act: (work: () => Promise<unknown>) => Promise<void>;
@@ -79,7 +81,7 @@ function Rotation({ device, busy, act }: Pick<Props, "busy" | "act"> & {device: 
   </div>;
 }
 
-export function Intake({ devices, busy, act, open }: Props) {
+export function Intake({ devices, busy, act, open, mode }: Props) {
   const t = useT();
   const [input, setInput] = useState("");
   const [completed, setCompleted] = useState(0);
@@ -101,7 +103,7 @@ export function Intake({ devices, busy, act, open }: Props) {
     }
   };
   return <>
-    <details className="card registration">
+    {mode !== "credentials" && <details className="card registration">
       <summary>{t("m1.bulk")}</summary>
       <p className="card-sub">{t("m1.rows")} {t("reg.sub")}</p>
       <label className="field">
@@ -117,17 +119,18 @@ export function Intake({ devices, busy, act, open }: Props) {
       <button type="button" className="btn btn-primary" disabled={busy || !rows.length || !!invalid.length}
         onClick={() => void register().catch(() => {})}>{t("m1.register", { count: rows.length })}</button>
       {completed > 0 && <p role="status">{t("m1.bulk")} · {completed} ✓</p>}
-    </details>
-    {devices.length > 0 && <details className="card registration">
+    </details>}
+    {mode !== "bulk" && devices.length > 0 && <details open={mode === "credentials"} className="card registration">
       <summary>{t("m1.credentials")} · {devices.length}</summary>
       {devices.map(d => <div key={d.id} className="watch-tools">
         <bdi>{d.alias}</bdi>
-        <code>{d.protocol.toUpperCase()} · {d.code}</code>
+        <code>{d.protocol.toUpperCase()} · {d.code} · {d.username}@{d.address} · {d.port}</code>
         <span className={d.credentialStatus === "stored" ? "chip ok" : "chip warn"}>
           {labelFor(t, "credential", d.credentialStatus)}
         </span>
         {d.lastFailure?.code === "host_key_mismatch" && <strong className="chip warn">{t("code.denied_host_key_mismatch")}</strong>}
         <Rotation device={d} busy={busy} act={act} />
+        <CredentialMaintenance key={JSON.stringify([d.id,d.publicKey,d.hostKeyFingerprint,d.address,d.port,d.paused,d.username])} device={d} busy={busy} act={act} />
         {d.remoteCleanupPending && <span className="chip warn">{t("dev.cleanupPending")}</span>}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void act(() => open(d)).catch(() => {})}>
           {t(d.protocol === "ssh" && d.adoption !== "revoked" ? "ld.guide" : "common.detail")}

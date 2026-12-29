@@ -110,3 +110,33 @@ func TestScannerReconfigurationDoesNotResume(t *testing.T) {
 		t.Fatalf("paused scanner checks=%d scans=%d", checks, scans)
 	}
 }
+
+func TestScopeMultipleRanges(t *testing.T) {
+	link := &net.IPNet{IP: net.IPv4(10, 1, 0, 5), Mask: net.CIDRMask(24, 32)}
+	l := &LAN{LocalNetworks: func() ([]*net.IPNet, []net.IP) { return []*net.IPNet{link}, nil }}
+	ip := func(host byte) string { return net.IPv4(10, 1, 0, host).String() }
+	ranges := ip(0) + "/26, " + ip(128) + "/26"
+	for _, bad := range []string{ranges + "," + ip(0) + "/28", ranges + ",", ranges + ",::/0", ranges + "," + ip(0) + "/24"} {
+		if l.SelectSubnet(link.String(), bad) == nil {
+			t.Fatal("accepted overlapping or invalid ranges")
+		}
+	}
+	if err := l.SelectSubnet(link.String(), ranges); err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := l.scoped(context.Background())
+	if err != nil || !allowedSource(ctx, ip(14)) || !allowedSource(ctx, ip(130)) || allowedSource(ctx, ip(90)) || allowedSource(ctx, ip(211)) {
+		t.Fatal("wrong range union", err)
+	}
+	for _, tc := range []struct{ model, os, vendor, family, kind string }{
+		{"Chromecast Ultra", "", "Google", "", "tv"},
+		{"MacBookPro16,1", "Debian 13", "Apple", "linux", "computer"},
+		{"", "TrueNAS SCALE 24", "", "linux", "server"},
+		{"", "TrueNAS CORE 13", "", "", "server"},
+	} {
+		got := finalizeLead(Lead{TXT: map[string]string{"model": tc.model, "os": tc.os}})
+		if got.Vendor != tc.vendor || string(got.OSHint) != tc.family || got.DeviceKind != tc.kind {
+			t.Fatal(tc, got)
+		}
+	}
+}

@@ -134,8 +134,8 @@ func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 	markers := privacyMarkers()
 	payload := strings.Join(markers, " ")
 	srv := NewLocal(privacyBackend{payload: payload})
-	if len(srv.Tools()) != 30 {
-		t.Fatalf("local mode must expose 30 tools, got %d", len(srv.Tools()))
+	if len(srv.Tools()) != 35 {
+		t.Fatalf("local mode must expose 35 tools, got %d", len(srv.Tools()))
 	}
 	argsByTool := map[string]map[string]any{"request_access": {"device_id": "dev-1", "operation": "disk_usage"}, "access_status": {"request_id": "access-xyz"}, "command_run": {"device_id": "dev-1", "command_id": "status"}, "config_update": {"device_id": "dev-1", "file_ref": "file-123456", "content": "abc"}, "change_status": {"request_id": "chg-1234"},
 		string(domain.ActionDevicesList):       {},
@@ -148,15 +148,20 @@ func TestAllLocalMCPToolsAndErrorsNeverLeakSensitiveMarkers(t *testing.T) {
 		string(domain.ActionRequestOnboarding): {
 			"lead_ref": "ref-0123456789abcdef01234567", "suggested_username": "hometower",
 		},
-		"resource_history": {"device_id": "dev-1"},
-		"network_status":   {"device_id": "dev-1"},
-		"alerts_list":      {"device_id": "dev-1"},
-		"services_list":    {"device_id": "dev-1"},
-		"directory_list":   {"device_id": "dev-1"},
-		"device_hardware":  {"device_id": "dev-1"},
-		"system_logs":      {"device_id": "dev-1"},
-		"processes_list":   {"device_id": "dev-1"},
-		"task_create":      {"device_id": "dev-1", "operation": "system_health"}, "task_cancel": {"task_id": "task-1"}, "task_status": {"task_id": "task-1"},
+		"resource_history":  {"device_id": "dev-1"},
+		"network_status":    {"device_id": "dev-1"},
+		"alerts_list":       {"device_id": "dev-1"},
+		"services_list":     {"device_id": "dev-1"},
+		"file_upload":       {"device_id": "dev-1", "name": "sample.txt", "content": "demo"},
+		"file_delete":       {"device_id": "dev-1", "name": "sample.txt"},
+		"file_restore":      {"device_id": "dev-1", "name": "sample.txt"},
+		"service_control":   {"device_id": "dev-1", "service": "demo-agent", "operation": "restart"},
+		"process_terminate": {"device_id": "dev-1", "process_handle": "handle"},
+		"directory_list":    {"device_id": "dev-1"},
+		"device_hardware":   {"device_id": "dev-1"},
+		"system_logs":       {"device_id": "dev-1"},
+		"processes_list":    {"device_id": "dev-1"},
+		"task_create":       {"device_id": "dev-1", "operation": "system_health"}, "task_cancel": {"task_id": "task-1"}, "task_status": {"task_id": "task-1"},
 		string(domain.ActionCapabilities):    {"device_id": "dev-1"},
 		string(domain.ActionApprovalStatus):  {"request_id": "req-1"},
 		string(domain.ActionCommandList):     {"device_id": "dev-1"},

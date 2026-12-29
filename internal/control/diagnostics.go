@@ -34,7 +34,11 @@ func (m *Manager) diagnose(p *plan, target executor.Target, h executor.Hooks, re
 		}
 		rows := []map[string]any{}
 		for _, proc := range procs {
-			rows = append(rows, map[string]any{"pid": proc.PID, "name": audit.SanitizeText(proc.Name), "rss": proc.RSS, "state": proc.State})
+			row := map[string]any{"pid": proc.PID, "name": audit.SanitizeText(proc.Name), "rss": proc.RSS, "state": proc.State}
+			if handle := m.processHandle(p, proc); handle != "" {
+				row["processHandle"] = handle
+			}
+			rows = append(rows, row)
 		}
 		data["processes"] = rows
 	}

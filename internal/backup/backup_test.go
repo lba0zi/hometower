@@ -39,7 +39,7 @@ func setup(t *testing.T) (string, string, []byte) {
 
 func TestOfflineBackup(t *testing.T) {
 	dir, out, pass := setup(t)
-	files := []string{store.FileName, "blobs/body-123", "hometower.db.tasks", "hometower.db.sftp-key-dev-0123456789abcdef"}
+	files := []string{store.FileName, "blobs/body-123", "hometower.db.tasks", "hometower.db.plans", "hometower.db.discovery", "hometower.db.sftp-key-dev-0123456789abcdef"}
 	for _, p := range []string{"commands", "alerts", "directories"} {
 		files = append(files, "hometower.db."+p+"-"+strings.Repeat("a", 64))
 	}

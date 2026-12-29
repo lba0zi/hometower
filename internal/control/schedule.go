@@ -290,12 +290,16 @@ func (m *Manager) ownerSample(ctx context.Context, s domain.InspectionSchedule, 
 		m.mu.Unlock()
 		return domain.CallResult{}, ErrInvalidInput
 	}
-	p := m.startLocked(ctx, &plan{owner: true, scheduled: !manual, fresh: manual, revision: live.Revision, device: d, devicePolicy: pol, action: key.action, service: key.service})
+	task, _ := ctx.Value(taskContextKey{}).(inspectionTaskContext)
+	if task.plan != nil && (!task.plan.matches(m, d, live) || m.tasks.closing) {
+		m.mu.Unlock()
+		return domain.CallResult{}, ErrPolicyChanged
+	}
+	p := m.startLocked(ctx, &plan{owner: true, scheduled: !manual || task.plan != nil, fresh: manual, revision: live.Revision, device: d, devicePolicy: pol, action: key.action, service: key.service})
 	if key.action == domain.ActionDiskUsage {
 		p.cacheLimit = time.Duration(live.Settings.DiskSeconds) * time.Second
 	}
 	res := domain.CallResult{Action: key.action, ResultCode: domain.ResultError, Decision: domain.AuditDecisionFailed}
-	task, _ := ctx.Value(taskContextKey{}).(inspectionTaskContext)
 	res.RequestID = task.id
 	res = m.dispatchLocked(res, d.Code, p, time.Now(), m.clock())
 	return res, nil
@@ -379,7 +383,16 @@ func (m *Manager) inspectionResult(parent context.Context, id, version string, m
 	system := l.endpoint.os == domain.OSFamilyLinux && (due(s.NextSystem) || s.OnBattery)
 	disk := cfg.Disk && due(s.NextDisk)
 	services := len(cfg.Services) > 0 && due(s.NextService)
-	if task, ok := ctx.Value(taskContextKey{}).(inspectionTaskContext); ok && task.operation != "" {
+	task, _ := ctx.Value(taskContextKey{}).(inspectionTaskContext)
+	if task.plan != nil {
+		m.mu.Lock()
+		held := m.planHeldLocked(s, l)
+		m.mu.Unlock()
+		if held {
+			return ErrPolicyChanged
+		}
+	}
+	if task.operation != "" {
 		system = system && task.operation == string(domain.ActionSystemHealth)
 		disk = disk && task.operation == string(domain.ActionDiskUsage)
 		services = services && task.operation == string(domain.ActionServiceHealth)
@@ -426,7 +439,10 @@ func (m *Manager) inspectionResult(parent context.Context, id, version string, m
 			}
 		}
 		updatePower(&s, res.Data)
-		if s.LowBattery && !manual {
+		if s.LowBattery && (!manual || task.plan != nil) {
+			if task.plan != nil && (services || disk) {
+				failed = domain.ResultDeniedPolicyChanged
+			}
 			break
 		}
 	}
@@ -458,13 +474,13 @@ func (m *Manager) inspectionResult(parent context.Context, id, version string, m
 	} else {
 		s.Backoff = 0
 	}
-	if system {
+	if system && task.plan == nil {
 		s.NextSystem = later(now, cfg.SystemSeconds)
 	}
-	if disk {
+	if disk && task.plan == nil {
 		s.NextDisk = later(now, cfg.DiskSeconds)
 	}
-	if services {
+	if services && task.plan == nil {
 		s.NextService = later(now, cfg.ServiceSeconds)
 	}
 	if s.OnBattery && s.Backoff < 1800 {
@@ -498,6 +514,9 @@ func (m *Manager) RunInspections(ctx context.Context) {
 		case <-ticker.C:
 			m.mu.Lock()
 			m.pruneReceiptsLocked()
+			if ctx.Err() == nil {
+				m.tickPlansLocked()
+			}
 			m.mu.Unlock()
 			if m.EmergencyStopActive() {
 				continue

@@ -157,7 +157,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 		return fail("changed")
 	}
 	if q.Confirm == "" {
-		return Result{Outcome: "preview", Before: before, After: len(b)}
+		return Result{Outcome: "preview", Before: before, After: len(b), ReviewBefore: old, ReviewAfter: b}
 	}
 	tmp := ""
 	if q.Action != "delete" {

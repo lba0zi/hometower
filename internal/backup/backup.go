@@ -30,7 +30,7 @@ const (
 var (
 	errInvalid = errors.New("invalid HomeTower archive or passphrase")
 	errLimit   = errors.New("controller backup exceeds 128 MiB or 16384 entries")
-	sidecar    = regexp.MustCompile(`^hometower\.db\.((commands|alerts|directories)-[0-9a-f]{64}|sftp-key-dev-[a-zA-Z0-9_-]{1,96}|tasks)$`)
+	sidecar    = regexp.MustCompile(`^hometower\.db\.((commands|alerts|directories)-[0-9a-f]{64}|sftp-key-dev-[a-zA-Z0-9_-]{1,96}|tasks|plans|discovery)$`)
 	blob       = regexp.MustCompile(`^blobs/[a-zA-Z0-9_-]{1,120}$`)
 )
 
@@ -166,6 +166,21 @@ func writeNew(p string, b []byte) error {
 
 // Create requires a stopped, dedicated controller data directory.
 func Create(dir, out string, password []byte) error {
+	return createLocked(dir, out, password, nil)
+}
+
+// BeforeUpdate retains the controller lock through verification and the
+// program switch. Any backup error leaves the active programs untouched.
+func BeforeUpdate(dir, out string, password []byte, activate func() error) error {
+	return createLocked(dir, out, password, func() error {
+		if e := Verify(out, password); e != nil {
+			return e
+		}
+		return activate()
+	})
+}
+
+func createLocked(dir, out string, password []byte, after func() error) error {
 	if dir == "" || out == "" {
 		return errors.New("missing directory or archive path")
 	}
@@ -210,7 +225,13 @@ func Create(dir, out string, password []byte) error {
 	if e != nil {
 		return e
 	}
-	return writeNew(out, box.Seal(bytes.Clone(header), nil, b, header))
+	if e = writeNew(out, box.Seal(bytes.Clone(header), nil, b, header)); e != nil {
+		return e
+	}
+	if after != nil {
+		return after()
+	}
+	return nil
 }
 
 func openArchive(archive string, password []byte) ([]byte, error) {

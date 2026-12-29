@@ -129,3 +129,12 @@ type OperationRecord struct {
 	FinishedAt time.Time        `json:"finishedAt,omitempty"`
 	NextStep   string           `json:"nextStep,omitempty"`
 }
+
+const (
+	ActionServiceControl   Action = "service_control"
+	ActionProcessTerminate Action = "process_terminate"
+)
+
+func (a Action) OperationProposal() bool {
+	return a == ActionServiceControl || a == ActionProcessTerminate
+}

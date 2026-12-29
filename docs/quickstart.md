@@ -365,8 +365,8 @@ The SSH account must already have permission. Protected services are read-only.
 ### System logs and processes
 
 In Device settings on a managed Linux SSH device, select System logs or Processes
-and refresh. These snapshots are local-owner only and never part of automatic
-inspection or MCP. The log view shows up to 100 recent lines visible to the SSH
+and refresh. The full views are local and on demand. Separately granted MCP tools
+can return filtered log and process data and submit eligible process proposals. The log view shows up to 100 recent lines visible to the SSH
 account (journalctl or OpenWrt logread). Severity is estimated from keywords.
 Redaction is best effort. Check for private data before sharing. Clear the view
 when finished. Audit records omit log bodies, command lines and process names.

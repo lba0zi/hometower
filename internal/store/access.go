@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -125,4 +126,42 @@ func (s *Store) ToolCounts() ([]ToolCount, error) {
 		}
 	}
 	return out, rows.Err()
+}
+
+// ConsumeRead reserves one read against exactly the grant and rule snapshot
+// that passed the gate. A competing write or revocation fails closed.
+func (s *Store) ConsumeRead(g domain.AgentGrant, a domain.Action, service string) bool {
+	if g.Revoked || !g.Allows(a) || !a.ConfigurableRead() {
+		return false
+	}
+	before, e := json.Marshal(g.AccessRules)
+	if e != nil {
+		return false
+	}
+	rules := slices.Clone(g.AccessRules)
+	for i, r := range rules {
+		if r.Action != a || r.Service != service {
+			continue
+		}
+		if r.Mode != domain.AccessLimited || r.Remaining <= 0 {
+			return false
+		}
+		rules[i].Remaining--
+		after, e := json.Marshal(rules)
+		if e != nil {
+			return false
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.db == nil {
+			return false
+		}
+		result, e := s.db.Exec("UPDATE grants SET access_rules=? WHERE client_id=? AND device_id=? AND policy_version=? AND revoked=0 AND access_rules=?", string(after), g.ClientID, g.DeviceID, g.PolicyVersion, string(before))
+		if e != nil {
+			return false
+		}
+		n, e := result.RowsAffected()
+		return e == nil && n == 1
+	}
+	return false
 }

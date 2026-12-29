@@ -21,7 +21,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/lba0zi/hometower/internal/backup"
 	"github.com/lba0zi/hometower/internal/buildinfo"
@@ -31,7 +33,9 @@ import (
 	"github.com/lba0zi/hometower/internal/executor"
 	"github.com/lba0zi/hometower/internal/keyring"
 	"github.com/lba0zi/hometower/internal/onboarding"
+	"github.com/lba0zi/hometower/internal/ownercheck"
 	"github.com/lba0zi/hometower/internal/server"
+	"github.com/lba0zi/hometower/internal/sshclient"
 	"github.com/lba0zi/hometower/internal/store"
 	"github.com/lba0zi/hometower/internal/webui"
 )
@@ -44,6 +48,24 @@ func main() {
 }
 
 func run(argv []string) error {
+	if len(argv) > 0 && argv[0] == "maintain" {
+		return maintain(argv[1:])
+	}
+	if len(argv) > 0 && argv[0] == "owner-codes" {
+		if len(argv) != 2 {
+			return fmt.Errorf("usage: hometowerd owner-codes ABSOLUTE_NEW_DIRECTORY")
+		}
+		codes, e := ownercheck.Generate(argv[1])
+		if e != nil {
+			return e
+		}
+		for _, code := range codes {
+			if _, e = fmt.Fprintln(os.Stdout, code); e != nil {
+				return e
+			}
+		}
+		return nil
+	}
 	if len(argv) > 0 && argv[0] == "backup" {
 		return backupCommand(argv[1:])
 	}
@@ -119,6 +141,9 @@ func runDemo(ctx context.Context, addr string, logger *slog.Logger) error {
 }
 
 func runLocal(ctx context.Context, addr, dataDir string, enableDiscovery bool, logger *slog.Logger) error {
+	if err := sshclient.CheckRoutes(); err != nil {
+		return err
+	}
 	dir, err := store.ResolveDataDir(dataDir)
 	if err != nil {
 		return err
@@ -136,6 +161,17 @@ func runLocal(ctx context.Context, addr, dataDir string, enableDiscovery bool, l
 		return err
 	}
 	defer ledger.Close()
+	if value, set := os.LookupEnv("HOMETOWER_AUDIT_DAYS"); set {
+		days, e := strconv.Atoi(value)
+		if e != nil {
+			return errors.New("invalid HOMETOWER_AUDIT_DAYS")
+		}
+		removed, e := ledger.RetainAudit(days, time.Now())
+		if e != nil {
+			return e
+		}
+		logger.Info("audit retention", "days", days, "removed", removed)
+	}
 
 	// A missing or locked secure keyring never falls back to a plaintext file:
 	// the console still starts, and every real takeover action is refused with

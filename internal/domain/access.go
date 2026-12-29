@@ -5,6 +5,7 @@ import "time"
 // AccessRule is local operator policy. Service exceptions are always exact
 // names, never a wildcard or a default that applies to future services.
 type AccessRule struct {
+	Remaining int        `json:"remaining,omitempty"`
 	RootID    string     `json:"rootId,omitempty"`
 	Action    Action     `json:"action"`
 	Service   string     `json:"service,omitempty"`
@@ -15,6 +16,7 @@ type AccessRule struct {
 type AccessMode string
 
 const (
+	AccessLimited   AccessMode = "limited"
 	AccessDeny      AccessMode = "deny"
 	AccessAsk       AccessMode = "ask"
 	AccessTimed     AccessMode = "timed"
@@ -56,6 +58,10 @@ func (g AgentGrant) ReadMode(action Action, service string, now time.Time) Acces
 		return AccessPermanent
 	}
 	switch rule.Mode {
+	case AccessLimited:
+		if rule.Remaining > 0 && rule.Remaining <= 10 && rule.ExpiresAt.IsZero() {
+			return AccessLimited
+		}
 	case AccessTimed:
 		if now.Before(rule.ExpiresAt) {
 			return AccessTimed
@@ -71,9 +77,13 @@ func (g AgentGrant) ReadMode(action Action, service string, now time.Time) Acces
 // ReadSummary does not expose service identifiers to the caller. Mixed lists
 // conservatively report that approval may be required.
 func (g AgentGrant) ReadSummary(a Action, p DevicePolicy, now time.Time) (allowed, ask, mixed bool) {
+	if a.FileProposal() {
+		rule, ok := g.Rule(a, "")
+		return g.Allows(a) && ok && rule.Mode == AccessAsk && rule.RootID != "" && rule.ExpiresAt.IsZero(), true, false
+	}
 	if a != ActionServiceHealth {
 		if !a.ConfigurableRead() {
-			return g.Allows(a), a == ActionConfigUpdate || a == ActionCommandRun, false
+			return g.Allows(a), a.OperationProposal() || a == ActionConfigUpdate || a == ActionCommandRun, false
 		}
 		mode := g.ReadMode(a, "", now)
 		return mode != AccessDeny, mode == AccessAsk, false
@@ -87,7 +97,7 @@ func (g AgentGrant) ReadSummary(a Action, p DevicePolicy, now time.Time) (allowe
 		switch g.ReadMode(a, service, now) {
 		case AccessAsk:
 			ask = true
-		case AccessPermanent, AccessTimed:
+		case AccessPermanent, AccessTimed, AccessLimited:
 			auto = true
 		}
 	}

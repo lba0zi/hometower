@@ -223,6 +223,19 @@ func mergeInto(dst *Lead, src Lead) {
 
 func finalizeLead(lead Lead) Lead {
 	lead.Address = normalizeAddress(lead.Address)
+	if lead.Vendor == "" {
+		model := strings.ToLower(strings.TrimSpace(lead.TXT["model"]))
+		switch {
+		case strings.HasPrefix(model, "macbook"), strings.HasPrefix(model, "imac"), strings.HasPrefix(model, "macmini"), strings.HasPrefix(model, "iphone"), strings.HasPrefix(model, "ipad"), strings.HasPrefix(model, "appletv"):
+			lead.Vendor = "Apple"
+		case strings.HasPrefix(model, "chromecast"):
+			lead.Vendor = "Google"
+		case strings.HasPrefix(model, "raspberry pi "):
+			lead.Vendor = "Raspberry Pi"
+		case strings.HasPrefix(model, "surface "):
+			lead.Vendor = "Microsoft"
+		}
+	}
 	if lead.DeviceName == "" {
 		switch {
 		case lead.Vendor != "":

@@ -18,13 +18,13 @@ export type Action =
   | "devices_list"
   | "device_profile"
   | "system_health"
-  | "directory_list" | "device_hardware" | "processes_list" | "system_logs"
+  | "file_upload" | "file_delete" | "file_restore" | "directory_list" | "device_hardware" | "processes_list" | "system_logs"
   | "resource_history" | "network_status" | "alerts_list" | "services_list"
   | "disk_usage"
   | "service_health"
   | "file_read"
   | "config_update"
-  | "command_run"
+  | "command_run" | "service_control" | "process_terminate"
   | "file_download"
   | "connection_check";
 
@@ -502,7 +502,9 @@ export interface AccessRule {
   rootId?: string;
   action: Action;
   service?: string;
-  mode: "deny" | "ask" | "timed" | "permanent";
+  mode: "deny" | "ask" | "timed" | "permanent" | "limited";
+  remaining?: number;
+  newUses?: number;
   expiresAt?: string;
   durationSeconds?: 3600 | 86400;
 }

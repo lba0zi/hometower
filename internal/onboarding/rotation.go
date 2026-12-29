@@ -218,6 +218,9 @@ func (m *Manager) RotateKey(ctx context.Context, id, pin, public string) (result
 			return ErrInvalidState
 		}
 	}
+	if err = m.finishRootRotation(ctx, id, r); err != nil {
+		return err
+	}
 	if err = m.keyring.Delete(ctx, r.From); err != nil && !errors.Is(err, keyring.ErrSecretNotFound) {
 		return ErrCredentialDeleteFailed
 	}

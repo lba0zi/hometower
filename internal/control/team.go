@@ -56,7 +56,7 @@ func (m *Manager) petitionLocked(c domain.Client, action domain.Action, args map
 	} else {
 		id := stringArg(args, "device_id")
 		op := domain.Action(stringArg(args, "operation"))
-		if !op.Grantable() || op == domain.ActionDirectory || op == domain.ActionDevicesList {
+		if !op.Grantable() || op == domain.ActionDirectory || op.FileProposal() || op == domain.ActionDevicesList {
 			return reject()
 		}
 		g, err := m.store.Grant(c.ID, id)
@@ -65,7 +65,7 @@ func (m *Manager) petitionLocked(c domain.Client, action domain.Action, args map
 		}
 		d, e := m.store.Device(id)
 		pol, pe := m.devicePolicyLocked(id)
-		if e != nil || pe != nil || !d.Adoption.Executable() || d.Paused || len(m.effectiveGrant(d, g, pol, now).Actions) == 0 || (op.Diagnostic() || op == domain.ActionSystemHealth) && !healthCapable(d) || op == domain.ActionCommandRun && !serviceAllowed(d) {
+		if e != nil || pe != nil || !d.Adoption.Executable() || d.Paused || len(m.effectiveGrant(d, g, pol, now).Actions) == 0 || (op.Diagnostic() || op == domain.ActionSystemHealth) && !healthCapable(d) || (op.OperationProposal() || op == domain.ActionCommandRun) && !serviceAllowed(d) {
 			return reject()
 		}
 		n := 0
@@ -184,7 +184,7 @@ func (m *Manager) TeamApply(q TeamUpdate) (int, error) {
 			if g.Allows(op) {
 				continue
 			}
-			if (op.Diagnostic() || op == domain.ActionSystemHealth) && !healthCapable(d) || op == domain.ActionCommandRun && !serviceAllowed(d) {
+			if (op.Diagnostic() || op == domain.ActionSystemHealth) && !healthCapable(d) || (op.OperationProposal() || op == domain.ActionCommandRun) && !serviceAllowed(d) {
 				return 0, ErrInvalidInput
 			}
 			g.Actions = append(g.Actions, op)

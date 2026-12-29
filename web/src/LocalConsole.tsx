@@ -75,12 +75,17 @@ import Tasks from "./components/Tasks";
 import AuditTimeline from "./components/AuditTimeline";
 import DeviceDetail from "./components/DeviceDetail";
 import { sshActionError } from "./components/RouterGuide";
+import { CandidateReview } from "./components/CandidateReview";
 import { Intake } from "./components/Intake";
 import Discovery from "./components/Discovery";
 import { AuditCard, Receipts, EmergencyCard, KeyringCard, ModeCard, PolicyCard } from "./components/HeroCards";
 import LocalDeviceCard from "./components/LocalDeviceCard";
 import { useCardInspections } from "./components/QuickInspection";
 import type { DeviceActions } from "./components/LocalDeviceCard";
+import FileProposals from "./components/FileProposals";
+import { fileProposals, type FileProposal } from "./api";
+import OperationReviews from "./components/OperationReviews";
+import {operationReviews, type OperationReview} from "./api";
 import PendingProposals from "./components/PendingProposals";
 import TakeoverWizard from "./components/TakeoverWizard";
 import TopBar from "./components/TopBar";
@@ -139,7 +144,9 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [clients, setClients] = useState<AgentClient[]>([]);
   const [grants, setGrants] = useState<AgentGrant[]>([]);
   const [policies, setPolicies] = useState<DevicePolicy[]>([]);
+  const [opReviews,setOpReviews]=useState<OperationReview[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [fileRequests, setFileRequests] = useState<FileProposal[]>([]);
   const [proposals, setProposals] = useState<OnboardingProposal[]>([]);
   const [files, setFiles] = useState<RegisteredFile[]>([]);
   const [wizard, updateWizard] = useState<Wizard | null>(null);
@@ -166,6 +173,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
   const [lastSync, setLastSync] = useState<string>("");
   const view = useDeviceView("ht.localPins");
   const [working, setWorking] = useState("");
+  const [credentialView,setCredentialView] = useState(false);
   const [tab, setTab] = useState<Tab>("devices");
   const [grantTarget, setGrantTarget] = useState<{ deviceId: string; clientId: string }>();
 
@@ -249,8 +257,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           nextClients,
           nextGrants,
           nextPolicies,
+          nextOpReviews,
           nextApprovals,
           nextProposals,
+          nextFileRequests,
           nextFiles,
         ] = await Promise.all([
           fetchLocalStatus(),
@@ -260,8 +270,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           fetchLocalClients(),
           fetchLocalGrants(),
           fetchLocalDevicePolicies(),
+          operationReviews(),
           fetchLocalApprovals(),
           fetchLocalProposals(),
+          fileProposals().catch(() => []),
           fetchLocalFiles(),
         ]);
         if (seq !== refreshSeq.current) {
@@ -278,8 +290,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
         setClients(nextClients);
         setGrants(nextGrants);
         setPolicies(nextPolicies);
+        setOpReviews(nextOpReviews);
         setApprovals(nextApprovals);
         setProposals(nextProposals);
+        setFileRequests(nextFileRequests);
         setFiles(nextFiles);
         setLastSync(formatClock(new Date().toISOString(), lang));
         const id = detailIdRef.current;
@@ -580,10 +594,10 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     }
   };
   const wizardDevice = devices.find(d => d.id === wizard?.deviceId);
-  const awaitingDecision = approvals.filter(needsDecision).length;
+  const awaitingDecision = approvals.filter(needsDecision).length + opReviews.filter(p=>p.status==="pending"||p.status==="preview").length;
   const notices = useMemo(() => visibleNotices([...connections, ...bulletin.changes], devices, leads), [connections, bulletin, devices, leads]);
   const unread = notices.filter(n => !read.has(n.key)).length;
-  const navigation = { unread, tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length };
+  const navigation = { unread, tab, navigate, local: true, pending: awaitingDecision + pendingProposals.length + fileRequests.length };
   useEffect(() => {
     if (actionError || stopError)
       document.querySelector(".shell > .notice[role=alert]")?.scrollIntoView({ block: "nearest" });
@@ -802,6 +816,12 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
 
           {tab === "discovery" && (
             <div className="stack">
+              <div className="btn-row">
+                <button className="btn" type="button" aria-pressed={!credentialView} onClick={()=>setCredentialView(false)}>{t("disc.title")}</button>
+                <button className="btn" type="button" aria-pressed={credentialView} disabled={!devices.length} onClick={()=>setCredentialView(true)}>{t("m1.credentials")} · {devices.length}</button>
+              </div>
+              {credentialView && devices.length ? <Intake mode="credentials" devices={devices} busy={busy || stop || stopping || auditBroken || !!syncError} act={act} open={showRegistered} /> : <>
+              <CandidateReview leads={leads} busy={busy || stopping || stop || auditBroken || !!syncError} act={act} />
               <details className="card registration">
                 <summary>＋ {t("reg.title")}</summary>
                 <div className="card-head">
@@ -914,7 +934,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                 </div>
               </details>
 
-              <Intake devices={devices} busy={busy || stop || stopping || auditBroken || !!syncError}
+              <Intake mode="bulk" devices={devices} busy={busy || stop || stopping || auditBroken || !!syncError}
                 act={act} open={showRegistered} />
               <Discovery
                 watch={{
@@ -961,6 +981,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
                   })
                 }
               />
+              </>}
             </div>
           )}
           {tab === "devices" && (
@@ -1225,6 +1246,8 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
           {tab === "approvals" && (
             <Projection scene="approvals">
               <div className="stack">
+                <OperationReviews items={opReviews} refresh={()=>void refresh()}/>
+                <FileProposals rows={fileRequests} refresh={() => void refresh()} />
                 {pendingProposals.length > 0 && (
                   <PendingProposals
                     proposals={pendingProposals}
@@ -1255,7 +1278,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
               </div>
             </Projection>
           )}
-          {tab === "tasks" && <Projection scene="tasks"><Tasks devices={devices} disabled={busy || stop || stopping || keyringBlocked || auditBroken || !!syncError}/></Projection>}
+          {tab === "tasks" && <Projection scene="tasks"><Tasks devices={devices} pending={navigation.pending} review={()=>navigate("approvals")} disabled={busy || stop || stopping || keyringBlocked || auditBroken || !!syncError}/></Projection>}
           {tab === "audit" && (
             <Projection scene="audit">
               <div className="stack">

@@ -11,7 +11,7 @@ export type Notice = {
   previous?: string;
 };
 export type ScanSummary = { at: string; total: number; named: number; identified: number; managedMatches: number };
-export type NetworkScope = { intervalSeconds?: number; subnet?: string; last?: ScanSummary; history?: string[]; selected: string; networks: { id: string; label: string }[] };
+export type NetworkScope = { recent?: {network:string;subnet:string;seconds:number}[]; intervalSeconds?: number; subnet?: string; last?: ScanSummary; history?: string[]; selected: string; networks: { id: string; label: string }[] };
 export type Bulletin = { changes: Notice[]; scope?: NetworkScope };
 
 // Managed reachability is independent of multicast visibility. Use only
@@ -64,7 +64,7 @@ function ScopeSettings({ scope, save, locked }: { scope: NetworkScope; save: Wat
   const [seconds, setSeconds] = useState(String(scope.intervalSeconds ?? 30));
   return <>
     {scope.selected && <label>IPv4 CIDR
-      <input className="input" size={17} disabled={locked} value={subnet} onChange={e => setSubnet(e.target.value)} />
+      <input className="input" size={26} maxLength={180} disabled={locked} value={subnet} onChange={e => setSubnet(e.target.value)} />
     </label>}
     <label>{t("m1.interval")}
       <input className="input" type="number" min="30" max="86400" disabled={locked} value={seconds} onChange={e => setSeconds(e.target.value)} />
@@ -90,7 +90,14 @@ export function DiscoveryWatch({ watch, locked }: { watch: WatchProps; locked: b
       </label>
       <ScopeSettings key={JSON.stringify([scope.selected, scope.subnet, scope.intervalSeconds])} scope={scope}
         save={watch.selectNetwork} locked={locked || !!unavailable} />
-      <small>{t("watch.help")} {t("inspect.bounds")}</small>
+      <small>{t("watch.help")} {t("m1.ranges")}</small>
+      {!!scope.recent?.length && <details><summary>{t("m1.recent")} · {scope.recent.length}</summary>
+        {scope.recent.map(p=><button type="button" key={p.network+"|"+p.subnet} className="btn btn-sm"
+          disabled={locked || !scope.networks.some(n=>n.id===p.network)}
+          onClick={()=>void watch.selectNetwork(p.network,p.subnet,p.seconds).catch(()=>{})}>
+          {p.network} · {p.subnet || t("watch.all")} · {p.seconds}s
+        </button>)}
+      </details>}
     </div>}
     <details>
       <summary>{t("watch.title")} · {notices.length} {unread > 0 && <b aria-live="polite">+{unread}</b>}</summary>

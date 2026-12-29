@@ -12,16 +12,23 @@ import (
 )
 
 type fileTicket struct {
-	token, version, rootID string
-	expires                time.Time
-	stamp                  transfer.Stamp
+	token, version, rootID, proposalID string
+	expires                            time.Time
+	stamp                              transfer.Stamp
 }
 
-func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request, checking bool) (*plan, domain.AuditEvent, fileTicket, error) {
+func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request, checking bool, proposal *fileProposal) (*plan, domain.AuditEvent, fileTicket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var event domain.AuditEvent
 	var ticket fileTicket
+	proposalID := ""
+	if proposal != nil {
+		if !m.liveFileProposalLocked(proposal) || proposal.deviceID != id || proposal.request.RootID != q.RootID {
+			return nil, event, ticket, ErrPolicyChanged
+		}
+		proposalID = proposal.ID
+	}
 	if !q.Valid() {
 		return nil, event, ticket, ErrInvalidInput
 	}
@@ -52,7 +59,7 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request,
 	}
 	if q.Confirm != "" {
 		ticket = lane.files
-		if ticket.rootID != q.RootID || ticket.token != q.Confirm || ticket.version != q.Version || !m.clock().Before(ticket.expires) {
+		if ticket.proposalID != proposalID || ticket.rootID != q.RootID || ticket.token != q.Confirm || ticket.version != q.Version || !m.clock().Before(ticket.expires) {
 			<-lane.token
 			return nil, event, ticket, ErrPolicyChanged
 		}
@@ -61,6 +68,10 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request,
 	}
 	lane.files = fileTicket{}
 	event = domain.AuditEvent{ID: "aud-" + m.newID(), Time: m.clock(), DeviceCode: d.Code, ClientCode: "operator", Action: action, PolicyVersion: version, Decision: domain.AuditDecisionInterrupted, ResultCode: domain.ResultStatusUnknown, Note: q.Action}
+	if proposal != nil {
+		event.ClientCode = proposal.Client
+		event.RequestID = proposal.ID
+	}
 	if err := m.record(event); err != nil {
 		<-lane.token
 		return nil, event, ticket, err
@@ -73,17 +84,18 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request,
 // Files is for the local console only. No agent grant or bearer route can
 // reach it. Do not place remote paths, error strings or file data in audit.
 func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out transfer.Result, err error) {
-	return m.files(ctx, id, q, "", "")
+	return m.files(ctx, id, q, "", "", nil)
 }
 
-func (m *Manager) files(ctx context.Context, id string, q transfer.Request, checkPath, scopeKey string) (out transfer.Result, err error) {
+func (m *Manager) files(ctx context.Context, id string, q transfer.Request, checkPath, scopeKey string, proposal *fileProposal) (out transfer.Result, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	p, event, ticket, err := m.beginFiles(ctx, id, q, checkPath != "")
+	p, event, ticket, err := m.beginFiles(ctx, id, q, checkPath != "", proposal)
 	if err != nil {
 		return out, err
 	}
 	defer m.finish(p)
+	currentLocked := func() bool { return m.serviceCurrent(p) && (proposal == nil || m.liveFileProposalLocked(proposal)) }
 	var stamp transfer.Stamp
 	sent := false
 	out.Outcome = "failed"
@@ -97,7 +109,7 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 				out.Outcome = "unknown"
 			}
 		}
-		if !m.serviceCurrent(p) {
+		if !currentLocked() {
 			discard()
 		}
 		event.DurationMS = m.clock().Sub(event.Time).Milliseconds()
@@ -117,11 +129,11 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 			discard()
 			return
 		}
-		if m.serviceCurrent(p) {
+		if currentLocked() {
 			p.recordContact(m.clock())
 			if out.Outcome == "preview" {
 				out.Token = rand.Text()
-				p.lane.files = fileTicket{out.Token, q.Version, q.RootID, m.clock().Add(time.Minute), stamp}
+				p.lane.files = fileTicket{out.Token, q.Version, q.RootID, event.RequestID, m.clock().Add(time.Minute), stamp}
 			}
 		} else {
 			discard()
@@ -134,7 +146,7 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 	}
 	m.mu.Lock()
 	scope, ok := m.fileRoot(d, q.RootID)
-	current := ok && m.serviceCurrent(p) && (checkPath == "" || deviceScope(d) == scopeKey)
+	current := ok && currentLocked() && (checkPath == "" || deviceScope(d) == scopeKey)
 	m.mu.Unlock()
 	if !current {
 		return out, nil
@@ -176,7 +188,7 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 	allow := func(candidate transfer.Stamp) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if !m.serviceCurrent(p) || !m.store.AuditWritable() {
+		if !currentLocked() || !m.store.AuditWritable() {
 			return false
 		}
 		if q.Confirm == "" {

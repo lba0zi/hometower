@@ -62,6 +62,9 @@ jobs:
       - name: Verify v0.1.2 upgrade and rollback with synthetic data
         run: bash tests/scripts/check-v012-upgrade.sh
 
+      - name: Verify v0.2.0 upgrade and rollback with synthetic data
+        run: bash tests/scripts/check-v020-upgrade.sh
+
       - name: Race tests and six-platform vet
         run: make pre-push
 

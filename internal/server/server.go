@@ -14,11 +14,13 @@ package server
 import (
 	"context"
 	"errors"
+	"github.com/lba0zi/hometower/internal/ownercheck"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/lba0zi/hometower/internal/control"
@@ -57,9 +59,10 @@ type Config struct {
 
 // Server is the loopback console.
 type Server struct {
-	cfg   Config
-	token string
-	mux   *http.ServeMux
+	ownerCodes string
+	cfg        Config
+	token      string
+	mux        *http.ServeMux
 }
 
 // New validates the configuration and builds a Server.
@@ -97,6 +100,14 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	s := &Server{cfg: cfg, token: cfg.CSRFToken, mux: http.NewServeMux()}
+	if s.isLocal() {
+		if dir, set := os.LookupEnv("HOMETOWER_OWNER_CODES"); set {
+			if err := ownercheck.CheckDir(dir); err != nil {
+				return nil, err
+			}
+			s.ownerCodes = dir
+		}
+	}
 	s.routes()
 	return s, nil
 }
@@ -122,13 +133,18 @@ func (s *Server) routes() {
 		if s.cfg.Control != nil {
 			s.agentRoutes()
 			s.agentManagementRoutes()
+			s.mux.HandleFunc("GET /api/local/operations", s.localOperations)
+			s.mux.HandleFunc("POST /api/local/operations", s.localOperations)
 			s.mux.HandleFunc("GET /api/local/tasks", s.localTasks)
 			s.mux.HandleFunc("POST /api/local/tasks", s.localTasks)
+			s.mux.HandleFunc("GET /api/local/file-proposals", s.localFileProposals)
+			s.mux.HandleFunc("POST /api/local/file-proposals", s.localFileProposals)
 			s.mux.HandleFunc("GET /api/local/team", s.localTeam)
 			s.mux.HandleFunc("POST /api/local/team", s.localTeam)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection", s.localSetInspection)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/inspection/refresh", s.localRefreshInspection)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/services", s.localServices)
+			s.mux.HandleFunc("POST /api/local/devices/{id}/platform-read", s.stepUp(s.localPlatformRead))
 			s.mux.HandleFunc("POST /api/local/devices/{id}/directories", s.localDirectories)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/sftp", s.localSFTP)
 			s.mux.HandleFunc("POST /api/local/devices/{id}/commands", s.localCommands)

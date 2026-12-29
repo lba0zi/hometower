@@ -53,6 +53,9 @@ func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "invalid service request")
 		return
 	}
+	if (q.Confirm != "") && !s.requireOwner(w, r) {
+		return
+	}
 	out, err := s.cfg.Control.ManageService(r.Context(), r.PathValue("id"), q)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
@@ -69,6 +72,9 @@ func (s *Server) localSFTP(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if dec.Decode(&q) != nil || dec.Decode(new(any)) != io.EOF || !q.Valid() {
 		writeError(w, http.StatusBadRequest, "invalid_body", "invalid SFTP request")
+		return
+	}
+	if (q.Confirm != "") && !s.requireOwner(w, r) {
 		return
 	}
 	result, err := s.cfg.Control.Files(r.Context(), r.PathValue("id"), q)

@@ -12,6 +12,7 @@ import { formatStamp } from "../format";
 import TrustLadder from "./TrustLadder";
 import InspectionPanel from "./InspectionPanel";
 import Services from "./Services";
+import PlatformReads from "./PlatformReads";
 import Monitor from "./Monitor";
 import SFTP from "./SFTP";
 import WebTerminal from "./WebTerminal";
@@ -256,6 +257,11 @@ export default function DeviceDetail({
         </div>
       )}
 
+      {device.adoption === "managed" && !device.paused && !detail.inspection?.stopped &&
+        ((device.osFamily === "android" && device.protocol === "adb-tls") ||
+          (device.osFamily !== "android" && (!device.protocol || device.protocol === "ssh"))) &&
+        <PlatformReads key={JSON.stringify([device.id, device.osFamily, device.address, device.port, device.username, device.hostKeyFingerprint, device.updatedAt])}
+          device={device} busy={busy || !!detail.inspection?.running} act={onInspect} />}
       {detail.inspection && !detail.inspection.stopped && <ResourceChart key={device.id} id={device.id} view={detail.inspection} />}
       {detail.inspection?.alerts && !detail.inspection.stopped && <MonitorPanel key={"alerts:"+device.id+":"+detail.inspection.version+":"+detail.inspection.alerts.revision} id={device.id} version={detail.inspection.version} alerts={detail.inspection.alerts} busy={busy||detail.inspection.running} act={onInspect}/>}
       {detail.inspection && !detail.inspection.stopped && device.osFamily === "linux" && <Services key={device.id + ":" + detail.inspection.version}

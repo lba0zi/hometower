@@ -16,6 +16,7 @@ type Change struct {
 	At       time.Time `json:"at"`
 }
 type discoveryWatch struct {
+	recent            []discovery.Selection
 	interval          time.Duration
 	updates           chan time.Duration
 	last              *discovery.Summary
@@ -113,6 +114,7 @@ func (m *Manager) overview() (discovery.Scope, []Change) {
 			s = l.Scope()
 		}
 	}
+	s.Recent = append([]discovery.Selection(nil), m.watch.recent...)
 	s.Last = m.watch.last
 	s.IntervalSeconds = int(m.watch.interval / time.Second)
 	if s.IntervalSeconds == 0 {
@@ -164,7 +166,22 @@ func (m *Manager) SetDiscoveryScope(id, subset string, seconds *int) error {
 		m.watch.updates <- m.watch.interval
 	}
 	if previous.Selected != id || previous.Subnet != subset {
-		m.watch.reset()
+		m.watch.epoch++
+		m.watch.last = nil
+		m.watch.misses = nil
 	}
-	return nil
+	if id != "" {
+		choice := discovery.Selection{Network: id, Subnet: subset, Seconds: int(m.watch.interval / time.Second)}
+		if choice.Seconds == 0 {
+			choice.Seconds = int(discovery.DefaultInterval / time.Second)
+		}
+		recent := []discovery.Selection{choice}
+		for _, p := range m.watch.recent {
+			if len(recent) < 12 && (p.Network != id || p.Subnet != subset) {
+				recent = append(recent, p)
+			}
+		}
+		m.watch.recent = recent
+	}
+	return m.saveWatchLocked(false)
 }

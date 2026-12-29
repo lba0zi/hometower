@@ -13,6 +13,9 @@ func (s *Server) localDirectories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if (q.Action == "add") && !s.requireOwner(w, r) {
+		return
+	}
 	roots, err := s.cfg.Control.Directories(r.Context(), r.PathValue("id"), q)
 	if err != nil {
 		s.writeLocalError(w, err, nil)

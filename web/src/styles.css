@@ -2101,3 +2101,6 @@ section.fold {
 .agent-guide .btn,.agent-receipt .btn { max-width:100%; white-space:normal; }
 .agent-receipt { border-left:3px solid var(--brand); }
 .client-panel { scroll-margin-top:100px; }
+dialog.owner-check { width:min(90vw,420px); padding:24px; color:var(--fg); background:var(--well); margin:auto; }
+dialog.owner-check::backdrop { background:rgb(0 0 0 / .77); }
+.owner-check input { display:block; width:100%; margin-top:16px; }

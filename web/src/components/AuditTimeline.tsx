@@ -55,6 +55,7 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
   const [device, target] = useState("");
   const [start, from] = useState("");
   const [end, until] = useState("");
+  const [permissions, historyOnly] = useState(false);
   const [related, trace] = useState("");
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -63,6 +64,7 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
     return list
       .filter(
         (e) =>
+          (!permissions || /^(grant_|client_|permission_|access_)/.test(e.action)) &&
           (!device || e.deviceCode === device) &&
           (!client || e.clientCode === client) &&
           (!related || e.requestId === related) &&
@@ -95,7 +97,7 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
       })
       .slice()
       .reverse();
-  }, [list, query, bucket, t, device, client, start, end, related]);
+  }, [list, query, bucket, t, device, client, start, end, related, permissions]);
 
   function download() {
     // Deliberately exclude notes, free text and all non-contract fields.
@@ -133,6 +135,8 @@ export default function AuditTimeline({ events }: AuditTimelineProps) {
   return (
     <>
       <div className="filter-bar">
+        <label className="check"><input type="checkbox" checked={permissions}
+          onChange={e=>historyOnly(e.target.checked)}/>{t("audit.permissions")}</label>
         <select
           className="select"
           aria-label={t("audit.caller")}

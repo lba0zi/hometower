@@ -2,6 +2,7 @@ package onboarding
 
 import (
 	"net"
+	"strings"
 
 	"github.com/lba0zi/hometower/internal/discovery"
 	"github.com/lba0zi/hometower/internal/domain"
@@ -29,8 +30,10 @@ func historyIDs(leads []domain.DiscoveryLead, scope discovery.Scope, managed map
 		if scope.Subnet != "" {
 			id = scope.Subnet
 		}
-		if _, subnet, err := net.ParseCIDR(id); err == nil {
-			networks = append(networks, subnet)
+		for _, cidr := range strings.Split(id, ",") {
+			if _, subnet, err := net.ParseCIDR(strings.TrimSpace(cidr)); err == nil {
+				networks = append(networks, subnet)
+			}
 		}
 	}
 	var ids []string

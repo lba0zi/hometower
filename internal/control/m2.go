@@ -839,7 +839,7 @@ func decorateCallResult(action domain.Action, res domain.CallResult) domain.Call
 			Message:   audit.SanitizeText(res.Message),
 			NextStep:  nextStepForResult(action, res),
 			Outcome:   res.Outcome,
-			Retryable: !taskMutation && action != domain.ActionCommandRun && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
+			Retryable: !taskMutation && action != domain.ActionCommandRun && !action.OperationProposal() && !action.FileProposal() && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
 		}
 	}
 	return res

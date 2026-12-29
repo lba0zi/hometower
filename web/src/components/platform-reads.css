@@ -1,0 +1,22 @@
+.svc.platform-reads .svc-row {
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-left: 2px solid var(--tone);
+}
+.platform-reads .svc-row span {
+  color: var(--tone);
+}
+.platform-reads .svc-row bdi,
+.platform-reads .svc-row button {
+  white-space: normal;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.platform-reads .svc-list {
+  margin-top: 12px;
+}

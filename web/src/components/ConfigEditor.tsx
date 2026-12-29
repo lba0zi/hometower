@@ -1,10 +1,26 @@
+import { parse as parseToml } from "smol-toml";
+import { parseAllDocuments } from "yaml";
 import { useMemo, useRef, useState } from "react";
 import { useT } from "../i18n";
 
 export function validConfig(name: string, text: string) {
-  if (!/\.json$/i.test(name)) return true;
+  const body = text.replace(/^\uFEFF/, "");
   try {
-    JSON.parse(text.replace(/^\uFEFF/, ""));
+    if (/\.json$/i.test(name)) JSON.parse(body);
+    else if (/\.toml$/i.test(name)) parseToml(body, { maxDepth: 64, integersAsBigInt: "asNeeded" });
+    else if (/\.ya?ml$/i.test(name)) {
+      // Validate documents without materializing user-controlled aliases.
+      return parseAllDocuments(body, { prettyErrors: false, logLevel: "silent" })
+        .every((doc) => !doc.errors.length);
+    } else if (/\.ini$/i.test(name)) {
+      // Basic INI syntax only. Preserve comments, duplicate keys and sections.
+      return body.split(/\r?\n/).every((raw) => {
+        const line = raw.trim();
+        if (!line || /^[#;]/.test(line)) return true;
+        if (line.startsWith("[")) return /^\[[^\]]+\]\s*(?:[#;].*)?$/.test(line) && !!line.slice(1, line.indexOf("]")).trim();
+        return line.search(/[=:]/) > 0;
+      });
+    }
     return true;
   } catch {
     return false;

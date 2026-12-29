@@ -265,7 +265,7 @@ func (m *Manager) commandCurrent(p *plan) bool {
 		return false
 	}
 	if p.owner {
-		return true
+		return m.inputCurrentLocked(p)
 	}
 	client, err := m.store.Client(p.client.ID)
 	if err != nil || client.Revoked || client.Paused {

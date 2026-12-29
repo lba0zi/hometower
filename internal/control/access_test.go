@@ -167,3 +167,38 @@ func TestAccessDiskPrivacy(t *testing.T) {
 		t.Fatal("opened approval outside whitelist")
 	}
 }
+
+func TestLimitedConcurrentReads(t *testing.T) {
+	m, db := newGate(t)
+	c := newClient(t, m)
+	d := putDevice(t, db, "test", domain.AdoptionManaged)
+	a := domain.ActionDeviceProfile
+	rule := readRule(a, "", domain.AccessLimited, 0)
+	rule.NewUses = 5
+	opts := &AccessSettings{Rules: []RuleInput{rule}}
+	grant, _, err := m.SetGrantAccess(c.ID, d.ID, []domain.Action{a}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan bool, 20)
+	for range 20 {
+		go func() { done <- m.Call(context.Background(), c, a, map[string]any{"device_id": d.ID}).OK }()
+	}
+	n := 0
+	for range 20 {
+		if <-done {
+			n++
+		}
+	}
+	if n != 5 || len(visibleIDs(t, m, c)) != 0 {
+		t.Fatalf("successful reads: %d", n)
+	}
+	opts.ExpectedVersion = grant.PolicyVersion
+	opts.Rules[0] = RuleInput{AccessRule: grant.AccessRules[0]}
+	if _, _, err = m.SetGrantAccess(c.ID, d.ID, []domain.Action{a}, opts); !errors.Is(err, ErrPolicyChanged) {
+		t.Fatal("stale counter accepted", err)
+	}
+	if db.ConsumeRead(grant, a, "") {
+		t.Fatal("stale read reserved")
+	}
+}

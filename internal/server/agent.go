@@ -140,23 +140,23 @@ func (s *Server) agentManagementRoutes() {
 	s.mux.HandleFunc("POST /api/local/agents", s.localClientCreate)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/revoke", s.localClientRevoke)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/pause", s.localClientPause)
-	s.mux.HandleFunc("POST /api/local/clients/{id}/resume", s.localClientResume)
+	s.mux.HandleFunc("POST /api/local/clients/{id}/resume", s.stepUp(s.localClientResume))
 	s.mux.HandleFunc("GET /api/local/clients/{id}/preview", s.localClientPreview)
 	s.mux.HandleFunc("GET /api/local/clients/{id}/self-check", s.localClientSelfCheck)
 	s.mux.HandleFunc("POST /api/local/clients/{id}/self-check", s.localClientSelfCheck)
 	s.mux.HandleFunc("GET /api/local/clients/{id}/instructions", s.localClientInstructions)
 	s.mux.HandleFunc("GET /api/local/clients/{id}/mcp", s.localClientInstructions)
 	s.mux.HandleFunc("GET /api/local/clients/{id}/connection-info", s.localClientInstructions)
-	s.mux.HandleFunc("POST /api/local/clients/{id}/capabilities", s.localClientCapabilities)
-	s.mux.HandleFunc("POST /api/local/agents/{id}/capabilities", s.localClientCapabilities)
-	s.mux.HandleFunc("PATCH /api/local/agents/{id}/capabilities", s.localClientCapabilities)
+	s.mux.HandleFunc("POST /api/local/clients/{id}/capabilities", s.stepUp(s.localClientCapabilities))
+	s.mux.HandleFunc("POST /api/local/agents/{id}/capabilities", s.stepUp(s.localClientCapabilities))
+	s.mux.HandleFunc("PATCH /api/local/agents/{id}/capabilities", s.stepUp(s.localClientCapabilities))
 	s.mux.HandleFunc("GET /api/local/grants", s.localGrants)
-	s.mux.HandleFunc("POST /api/local/grants", s.localGrantSet)
+	s.mux.HandleFunc("POST /api/local/grants", s.stepUp(s.localGrantSet))
 	s.mux.HandleFunc("POST /api/local/grants/revoke", s.localGrantRevoke)
 	s.mux.HandleFunc("GET /api/local/device-policies", s.localDevicePolicies)
-	s.mux.HandleFunc("POST /api/local/device-policies", s.localDevicePolicySet)
+	s.mux.HandleFunc("POST /api/local/device-policies", s.stepUp(s.localDevicePolicySet))
 	s.mux.HandleFunc("POST /api/local/emergency-stop", s.localEmergencyStop)
-	s.mux.HandleFunc("POST /api/local/emergency-stop/reset", s.localEmergencyStopReset)
+	s.mux.HandleFunc("POST /api/local/emergency-stop/reset", s.stepUp(s.localEmergencyStopReset))
 }
 
 func (s *Server) localClients(w http.ResponseWriter, _ *http.Request) {
@@ -363,7 +363,7 @@ func clientInstructions(client domain.Client, base string) map[string]any {
 		"endpoints":     []string{base + "/api/agent/call"},
 		"notice":        "This instruction page never contains the client token or any private key.",
 		"actions": func() []string {
-			names := []string{"task_create", "task_status", "task_cancel", "directory_list", "device_hardware", "system_logs", "processes_list", "device_capabilities", "command_list", "approval_status", "resource_history", "network_status", "alerts_list", "services_list", string(domain.ActionRequestAccess), string(domain.ActionAccessStatus), string(domain.ActionConnectionCheck), string(domain.ActionSystemHealth), string(domain.ActionCommandRun)}
+			names := []string{"file_upload", "file_delete", "file_restore", "process_terminate", "service_control", "task_create", "task_status", "task_cancel", "directory_list", "device_hardware", "system_logs", "processes_list", "device_capabilities", "command_list", "approval_status", "resource_history", "network_status", "alerts_list", "services_list", string(domain.ActionRequestAccess), string(domain.ActionAccessStatus), string(domain.ActionConnectionCheck), string(domain.ActionSystemHealth), string(domain.ActionCommandRun)}
 			for _, action := range domain.Actions() {
 				names = append(names, string(action))
 			}

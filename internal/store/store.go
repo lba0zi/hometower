@@ -412,7 +412,7 @@ func (s *Store) SaveLead(lead domain.DiscoveryLead) error {
 			evidence = excluded.evidence, last_discovered_at = excluded.last_discovered_at`,
 		lead.ID, lead.DeviceName, lead.Hostname, lead.Address, lead.Port, lead.ServiceType, lead.Source,
 		lead.Vendor, lead.MACPrefix, lead.DeviceKind, string(lead.OSHint), string(lead.ProtocolHint),
-		services, sources, string(lead.State), lead.Note, formatTime(lastDiscovered),
+		services, sources, string(lead.State), lead.Note, formatTime(lead.DiscoveredAt),
 		lead.Alias, lead.Group, lead.KindOverride, string(lead.OSOverride), evidence, formatTime(lastDiscovered))
 	if err != nil {
 		return fmt.Errorf("store: save lead: %w", err)

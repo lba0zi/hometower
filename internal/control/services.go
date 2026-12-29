@@ -15,10 +15,11 @@ import (
 )
 
 type ServiceRequest struct {
-	Version string `json:"version"`
-	Name    string `json:"name"`
-	Action  string `json:"action"`
-	Confirm string `json:"confirm"`
+	proposalID string
+	Version    string `json:"version"`
+	Name       string `json:"name"`
+	Action     string `json:"action"`
+	Confirm    string `json:"confirm"`
 }
 type ServiceResponse struct {
 	Inventory executor.Inventory    `json:"inventory,omitempty"`
@@ -102,7 +103,7 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 		}
 		lane.preview = servicePreview{}
 	}
-	event := domain.AuditEvent{ID: "aud-" + m.newID(), Time: m.clock(), DeviceCode: d.Code, ClientCode: "operator", Action: action, PolicyVersion: version, Decision: domain.AuditDecisionInterrupted, ResultCode: domain.ResultStatusUnknown, Note: note}
+	event := domain.AuditEvent{RequestID: q.proposalID, ID: "aud-" + m.newID(), Time: m.clock(), DeviceCode: d.Code, ClientCode: "operator", Action: action, PolicyVersion: version, Decision: domain.AuditDecisionInterrupted, ResultCode: domain.ResultStatusUnknown, Note: note}
 	if err := m.record(event); err != nil {
 		<-lane.token
 		return nil, empty, prev, err

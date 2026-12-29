@@ -50,3 +50,22 @@ func (m *Manager) ImportSSH(rows []Registration) error {
 	}
 	return err
 }
+
+func (m *Manager) MergeLeads(keepID, otherID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	keep, err := m.store.Lead(keepID)
+	if err != nil {
+		return ErrInvalidInput
+	}
+	other, err := m.store.Lead(otherID)
+	if err != nil || keep.ID == other.ID || keep.State != domain.LeadPending || other.State != domain.LeadPending || keep.ProtocolHint != other.ProtocolHint {
+		return ErrInvalidState
+	}
+	name := func(h string) string { return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), ".")) }
+	if (keep.Address == "" || keep.Address != other.Address) && (name(keep.Hostname) == "" || name(keep.Hostname) != name(other.Hostname)) {
+		return ErrInvalidInput
+	}
+	event := m.auditEvent("lead_merge", nil, domain.AuditDecisionAutoAllowed, domain.ResultOK, "operator kept a pending candidate and archived a duplicate without transferring trust")
+	return m.store.MergeLeads(keep, other, event)
+}

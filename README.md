@@ -12,6 +12,14 @@
 
 **Stop installing bloated AI agent clients on every device at home — HomeTower manages and configures your entire LAN over SSH.**
 
+## v0.3.0 validation branch
+
+[Candidate notes and rollback](docs/releases/v0.3.0.md) · [Tasks](docs/task-center.md) · [Owner verification](docs/owner-check.md) · [Agent permissions](docs/mcp-contract.md)
+
+Review batch results, plan checks and inspect proposed changes before execution. Try the candidate with isolated data. The screenshot uses simulated devices.
+
+![Task center preview](docs/assets/tasks-en.png)
+
 ## v0.2.0
 
 [Download HomeTower v0.2.0](https://github.com/lba0zi/hometower/releases/tag/v0.2.0)

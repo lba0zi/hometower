@@ -79,6 +79,14 @@ func (m *Manager) listAgentRoot(p *plan, target executor.Target, h executor.Hook
 // list. Re-registering even the same path generates a new random ID.
 func (m *Manager) effectiveGrant(d domain.OnboardDevice, g domain.AgentGrant, pol domain.DevicePolicy, now time.Time) domain.AgentGrant {
 	g = g.Effective(pol, now)
+	g.Actions = slices.DeleteFunc(g.Actions, func(a domain.Action) bool {
+		if !a.FileProposal() {
+			return false
+		}
+		r, _ := g.Rule(a, "")
+		root, ok := m.fileRoot(d, r.RootID)
+		return !ok || !root.Writable || r.RootID == ""
+	})
 	if g.Allows(domain.ActionDirectory) {
 		r, _ := g.Rule(domain.ActionDirectory, "")
 		if _, ok := m.fileRoot(d, r.RootID); !ok || r.RootID == "" {

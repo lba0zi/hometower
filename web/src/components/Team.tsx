@@ -93,6 +93,7 @@ export default function Team({
             g.actions.includes(op as Action),
         ),
     );
+  const groups = [...new Set(eligible.map(d=>d.group).filter(Boolean))].sort();
   const targets = ids.filter((id) => missing(id, client, ops).length);
   const label = (op: string) => labelFor(t, "action", op);
   const allowed = (id: string) =>
@@ -394,6 +395,15 @@ export default function Team({
                     </button>
                   </div>
                 ))}
+                <div className="team-line">
+                  {groups.length>0 && <small>{t("team.snapshot")}</small>}
+                  {groups.map(group=>{
+                    const members=eligible.filter(d=>d.group===group && allowed(d.id));
+                    return <button className="btn btn-sm" type="button" key={group}
+                      disabled={!client || members.length===0 || members.length>50}
+                      onClick={()=>select(members.map(d=>d.id))}>{group} · {members.length}</button>;
+                  })}
+                </div>
                 <div className="team-line">
                   {eligible.map((d) => (
                     <label key={d.id}>
