@@ -10,7 +10,6 @@ import (
 	"github.com/lba0zi/hometower/internal/adbclient"
 	"github.com/lba0zi/hometower/internal/domain"
 	"github.com/lba0zi/hometower/internal/keyring"
-	"github.com/pgaskin/go-adb/adb/adbpair"
 )
 
 // ErrAndroidPair deliberately hides peer data, pairing codes and transport errors.
@@ -125,9 +124,8 @@ func (m *Manager) PairAndroid(ctx context.Context, id, fingerprint string, port 
 		_ = conn.Close()
 		return finish(ErrAndroidPair)
 	}
-	client := adbpair.Client{Key: identity.Private, Name: identity.KeyComment}
-	// Pair closes conn on every path. Discard the device GUID and raw errors.
-	if _, err := client.Pair(attempt, conn, string(code)); err != nil || attempt.Err() != nil {
+	// PairWireless closes conn on every path. Discard raw errors.
+	if err := identity.PairWireless(attempt, conn, code); err != nil || attempt.Err() != nil {
 		return finish(ErrAndroidPair)
 	}
 	if err := m.recheckInstallable(id, d); err != nil {
