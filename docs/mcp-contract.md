@@ -10,6 +10,11 @@ the four basic tools it offers three opt-in onboarding tools, `connection_check`
 access separately. A configuration proposal cannot write a file directly.
 Running a registered command requires a separate grant and per-call approval.
 
+The adapter negotiates MCP 2025-06-18 and mirrors the same filtered JSON into
+both text and structuredContent. Clients requesting 2024-11-05 or 2025-03-26
+receive the legacy text result. For a newer unsupported protocol version the
+server offers 2025-06-18. Check the negotiated version before continuing.
+
 ### Development additions
 
 The v0.3.0 development branch registers 35 local tools. Demo mode remains unchanged.
@@ -25,7 +30,11 @@ The v0.3.0 development branch registers 35 local tools. Demo mode remains unchan
 ### Requesting access
 
 Call `request_access` with `device_id` and one missing grantable `operation`
-on an already visible managed device. Poll `access_status` with `request_id`
+on an already visible managed device. Include an optional `purpose` of
+`inspection`, `diagnosis`, `maintenance` or `verification`. The purpose is shown
+in the local review. It does not change policy. A duplicate with a different
+purpose is refused while the original is pending. Directory-scoped permissions
+must be set by the owner directly. Poll `access_status` with `request_id`
 from the same client. Requests expire after 15 minutes or restart. Duplicate
 pending requests reuse the ID. Up to 16 records per client and 256 overall
 are retained. The owner can approve or decline in Agent access. Approval adds

@@ -24,6 +24,7 @@ import (
 	"io"
 	"maps"
 	"strings"
+	"sync/atomic"
 
 	"github.com/lba0zi/hometower/internal/buildinfo"
 	"github.com/lba0zi/hometower/internal/demo"
@@ -32,7 +33,7 @@ import (
 
 // Protocol constants.
 const (
-	ProtocolVersion = "2024-11-05"
+	ProtocolVersion = "2025-06-18"
 	ServerName      = "hometower-mcp"
 )
 
@@ -93,6 +94,7 @@ const localInstructions = "HomeTower local inspection adapter: inspections and p
 
 // Server is the MCP adapter bound to one client identity.
 type Server struct {
+	structured   atomic.Bool
 	backend      Backend
 	client       domain.ClientID
 	tools        []Tool
@@ -278,7 +280,7 @@ func localToolDefinitions() []Tool {
 				},
 			}, []string{"device_id", "file_ref"}),
 		},
-		Tool{Name: "request_access", Description: "Ask the owner to add one missing operation on an already visible device. No execution. Use access_status with the returned requestId. Requests expire after 15 minutes.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"], "operation": map[string]any{"type": "string", "enum": []string{"device_profile", "system_health", "disk_usage", "service_health", "file_read", "file_download", "config_update", "command_run", "resource_history", "network_status", "alerts_list", "services_list", "device_hardware", "system_logs", "processes_list"}}}, []string{"device_id", "operation"})},
+		Tool{Name: "request_access", Description: "Ask the owner to add one missing operation on an already visible device. Specify purpose for owner review. No execution. Use access_status with the returned requestId. Scope-specific file and directory grants require local setup. Requests expire after 15 minutes.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"], "purpose": map[string]any{"type": "string", "enum": []string{"inspection", "diagnosis", "maintenance", "verification"}}, "operation": map[string]any{"type": "string", "enum": []string{"device_profile", "system_health", "disk_usage", "service_health", "file_read", "file_download", "config_update", "command_run", "resource_history", "network_status", "alerts_list", "services_list", "device_hardware", "system_logs", "processes_list", "service_control", "process_terminate"}}}, []string{"device_id", "operation"})},
 		Tool{Name: "resource_history", Description: "Read the last hour of local CPU, memory, load, temperature, disk rates and aggregate traffic samples. Missing samples are unknown.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"]}, []string{"device_id"})},
 		Tool{Name: "network_status", Description: "Read the latest recorded aggregate rx and tx in KiB/s within the last hour. Check timestamps. No live connection.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"]}, []string{"device_id"})},
 		Tool{Name: "alerts_list", Description: "Read the last 64 local alert transitions as categories only, without paths, names or configuration.", InputSchema: objectSchema(map[string]any{"device_id": deviceID["device_id"]}, []string{"device_id"})},
@@ -340,8 +342,20 @@ func (s *Server) Handle(req Request) *Response {
 
 	switch req.Method {
 	case "initialize":
+		var init struct {
+			Version string `json:"protocolVersion"`
+		}
+		if len(req.Params) > 0 && json.Unmarshal(req.Params, &init) != nil {
+			return failure(req.ID, CodeInvalidParams, "invalid initialization parameters")
+		}
+		version := ProtocolVersion
+		switch init.Version {
+		case "2024-11-05", "2025-03-26":
+			version = init.Version
+		}
+		s.structured.Store(version == ProtocolVersion)
 		return result(req.ID, map[string]any{
-			"protocolVersion": ProtocolVersion,
+			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": ServerName, "version": buildinfo.Version},
 			"instructions":    s.instructions,
@@ -390,10 +404,15 @@ func (s *Server) handleToolCall(req Request) *Response {
 	if err != nil {
 		return failure(req.ID, CodeInternalError, "the call result could not be encoded")
 	}
-	return result(req.ID, map[string]any{
+	out := map[string]any{
 		"content": []any{map[string]any{"type": "text", "text": string(encoded)}},
 		"isError": !outcome.OK,
-	})
+	}
+	// Both representations must share the exact same closed projection.
+	if s.structured.Load() {
+		out["structuredContent"] = payload
+	}
+	return result(req.ID, out)
 }
 
 type lineResult struct {

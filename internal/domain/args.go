@@ -24,7 +24,7 @@ func (e *ArgError) Error() string {
 // allowedArgs lists the argument keys each action accepts. Anything else is
 // rejected, so the code, the JSON schema and the documented contract agree.
 var allowedArgs = map[Action][]string{
-	ActionRequestAccess: {"device_id", "operation"}, ActionAccessStatus: {"request_id"},
+	ActionRequestAccess: {"device_id", "operation", "purpose"}, ActionAccessStatus: {"request_id"},
 	ActionServiceControl:    {"device_id", "service", "operation"},
 	ActionProcessTerminate:  {"device_id", "process_handle"},
 	ActionCommandRun:        {"device_id", "command_id"},
@@ -107,6 +107,13 @@ func NormalizeArgs(a Action, args map[string]any) (string, error) {
 		text, ok := raw.(string)
 		if !ok {
 			return "", &ArgError{Field: key, Reason: "must be a string"}
+		}
+		if key == "purpose" {
+			switch text {
+			case "inspection", "diagnosis", "maintenance", "verification":
+			default:
+				return "", &ArgError{Field: key, Reason: "unsupported purpose"}
+			}
 		}
 		if key == "approval_request_id" {
 			// The explicit approval selector is never part of the approval

@@ -383,11 +383,11 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 	}
 	switch {
 	case sshReachable:
-		step(domain.StepSSHReachable, "done", "The SSH endpoint answered the host key probe.")
+		step(domain.StepSSHReachable, "done", "The endpoint answered the host key probe.")
 	case device.Reachability == domain.ReachabilityOffline:
 		step(domain.StepSSHReachable, "blocked", "The endpoint did not answer the last probe.")
 	default:
-		step(domain.StepSSHReachable, "current", "Probe the address and port to check SSH reachability.")
+		step(domain.StepSSHReachable, "current", "Probe the address and port to check reachability.")
 	}
 	switch {
 	case device.ObservedFingerprint != "" && device.Bound() && device.ObservedFingerprint != device.HostKeyFingerprint:
@@ -400,6 +400,10 @@ func (m *Manager) wizardForDeviceLocked(device domain.OnboardDevice) (Wizard, er
 		step(domain.StepFingerprintVerified, "pending", "No host key has been observed yet.")
 	}
 	switch {
+	case device.Protocol == domain.ProtocolADBTLS && connectionVerified:
+		step(domain.StepAccountKey, "done", "The device accepted the isolated ADB key.")
+	case device.Protocol == domain.ProtocolADBTLS && fingerprintVerified && credentialStatus == domain.CredentialStored:
+		step(domain.StepAccountKey, "current", "Use the temporary pairing port and code on Android, then verify the connection.")
 	case connectionVerified:
 		step(domain.StepAccountKey, "done", "The restricted account key is installed and verified.")
 	case fingerprintVerified && credentialStatus == domain.CredentialStored:
@@ -514,6 +518,14 @@ func (m *Manager) PauseAccess(id, reason string) (domain.OnboardDevice, error) {
 	device.PausedAt = now
 	if err := m.save(device); err != nil {
 		return device, err
+	}
+	if device.Protocol == domain.ProtocolADBTLS {
+		// Drop any open pairing exchange, including a blocked network read.
+		m.opsMu.Lock()
+		for lease := range m.installs[device.ID] {
+			lease.cancel()
+		}
+		m.opsMu.Unlock()
 	}
 	voided, _ := m.store.CancelOpenApprovals(device.ID, "", now)
 	note := "operator paused access to the device; the binding and credential were kept"

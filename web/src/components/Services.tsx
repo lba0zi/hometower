@@ -17,6 +17,8 @@ interface Props {
 
 export default function Services({ device, names, observations = [], version, busy, act }: Props) {
   const t = useT();
+  const mac = device.osFamily === "macos";
+  const targetName = (name: string) => mac ? "system/" + name : name;
   const [rows, setRows] = useState<ServiceResult["rows"]>();
   const [filter, setFilter] = useState("");
   const [current, setCurrent] = useState<{ name: string; action: ServiceAction; result: ServiceResult }>();
@@ -44,12 +46,15 @@ export default function Services({ device, names, observations = [], version, bu
     if (action === "list" || token) setRows(undefined);
     try {
       await act(async () => {
-        const result = await manageService(device.id, version, action, name, token);
+        const result = await manageService(device.id, version, action, name, token, device);
         if (result.outcome === "listed") {
           setRows(result.rows ?? []);
           setPage(0);
           setFilter("");
           setBucket(-1);
+          // launchctl list reports the login session. It cannot provide
+          // status for system/<label>, even if the labels are identical.
+          if (mac) return;
           const time = Date.now();
           setSamples((old) => {
             const next = new Map(old);
@@ -84,7 +89,7 @@ export default function Services({ device, names, observations = [], version, bu
     return serviceState(item?.resultCode === "ok" ? item.data?.service?.state : undefined);
   };
   const matches = rows
-    ?.map((row) => ({ ...row, signal: lookup(row.name) }))
+    ?.map((row) => ({ ...row, signal: mac ? serviceState(row.state) : lookup(row.name) }))
     .filter((row) => row.name.toLowerCase().includes(filter.trim().toLowerCase()));
   const filtered = matches?.filter((row) => bucket < 0 || row.signal === bucket);
   const pages = Math.max(1, Math.ceil((filtered?.length ?? 0) / 8));
@@ -95,7 +100,7 @@ export default function Services({ device, names, observations = [], version, bu
       {current.result.outcome === "preview" && current.result.token ? (
         <div className="svc-confirm">
           <strong>
-            {t("svc.preview")} · {device.alias} ({device.address}) · {current.name} · {t(`svc.${current.action}`)}
+            {t("svc.preview")} · {device.alias} ({device.address}) · {targetName(current.name)} · {t(`svc.${current.action}`)}
           </strong>
           <p>{t("svc.warning")}</p>
           <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => setCurrent(undefined)}>
@@ -149,7 +154,7 @@ export default function Services({ device, names, observations = [], version, bu
 
       <p className="hint svc-caption">
         <span style={{ visibility: loading ? "hidden" : "visible" }}>
-          {t("svc.scope")} {t("tab.vault")} → {t("wl.title")}
+          {mac && <>{t("m7desktop.system")} </>}{t("svc.scope")} {t("tab.vault")} → {t("wl.title")}
         </span>
         <span role="status">{loading && t("svc.working")}</span>
       </p>

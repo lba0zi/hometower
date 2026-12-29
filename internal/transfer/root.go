@@ -9,6 +9,7 @@ import (
 
 // Root is selected by opaque ID. A file operation never supplies its own path.
 type Root struct {
+	desktop  bool
 	ID       string `json:"id"`
 	Path     string `json:"path"`
 	Writable bool   `json:"writable"`

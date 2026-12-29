@@ -61,7 +61,8 @@ function Glyph({ folder }: { folder: boolean }) {
 }
 export default function SFTP({ device, version, busy, act }: Props) {
   const t = useT();
-  const [listing, setListing] = useState<{ dir: string; rows: RemoteEntry[]; limited: boolean }>();
+  const desktop = device.osFamily === "macos" || device.osFamily === "windows";
+  const [listing, setListing] = useState<{ dir: string; rows: RemoteEntry[]; limited: boolean; stale?: boolean }>();
   const [editing, setEditing] = useState<{ action: "mkdir" | "rename" | "copy" | "move"; from: string }>();
   const [name, setName] = useState("");
   const [keep, setKeep] = useState("5");
@@ -123,7 +124,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
   const [changing, setChanging] = useState(false);
   const readOnly = root && !root.writable;
   const disabled = busy || working || changing;
-  const send = (request: Transfer) => transfer(device.id, version, { ...request, rootId: root?.id });
+  const send = (request: Transfer) => transfer(device.id, version, { ...request, rootId: root?.id }, device);
   const list = (folder: string): Transfer => ({ action: "list", dir: folder });
   function clear() {
     setSaved([]);
@@ -158,7 +159,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
       await act(async () => {
         try {
           let result = await send(q);
-          if (mounted.current && q.action === "upload" && !q.confirm && result.outcome === "exists") {
+          if (mounted.current && file && q.action === "upload" && !q.confirm && result.outcome === "exists") {
             q = { ...q, action: "overwrite" };
             result = await send(q);
           }
@@ -167,7 +168,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
             setReview({
               q: { ...q, confirm: result.token },
               prune: q.action === "prune" ? result.versions : undefined,
-              bytes: file?.size ?? (q.action === "edit" || q.action === "restore" ? result.after : undefined),
+              bytes: file?.size ?? (q.action === "upload" ? body?.length : q.action === "edit" || q.action === "restore" ? result.after : undefined),
               before: result.before,
               time: versions?.find((v) => v.id === q.backup)?.time,
             });
@@ -227,6 +228,14 @@ export default function SFTP({ device, version, busy, act }: Props) {
             setVersions(undefined);
             setDraft(undefined);
             setMessage(t("sftp.done"));
+            // A fresh desktop listing consumes its own owner code.
+            if (desktop) {
+              setListing({ dir, rows: [], limited: false, stale: true });
+              select([]);
+              setSearch("");
+              setPage(0);
+              return;
+            }
             next = (await send(list(dir)).catch(() => undefined)) ?? { outcome: "failed" };
             if (next.outcome !== "ok") {
               setMessage(t("sftp.done") + " " + t("sftp.failed"));
@@ -311,8 +320,8 @@ export default function SFTP({ device, version, busy, act }: Props) {
         <h4 className="block-title">{t("sftp.title")}</h4>
         <bdi>HT–84 / SFTP</bdi>
       </div>
-      <p className="hint">{t("sftp.scope")}</p>
-      <DirectoryPicker
+      <p className="hint">{t(desktop ? "m7desktop.files" : "sftp.scope")}</p>
+      {!desktop && <DirectoryPicker
         id={device.id}
         version={version}
         disabled={hold}
@@ -322,7 +331,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
           clear();
           setRoot(next);
         }}
-      />
+      />}
       <div className="svc-actions">
         <button type="button" className="btn btn-sm" disabled={hold} onClick={() => void run(list(dir))}>
           {working ? t("svc.working") : listing ? t("topbar.refresh") : t("sftp.open")}
@@ -371,6 +380,10 @@ export default function SFTP({ device, version, busy, act }: Props) {
                 uploads(files);
               }}
             />
+            {desktop && <button type="button" className="btn btn-sm" disabled={hold}
+              onClick={() => { setMessage(""); setDraft({ name: "", base: "", original: "", text: "", crlf: device.osFamily === "windows" }); }}>
+              ＋ {t("m7desktop.create")}
+            </button>}
             <button type="button" className="btn btn-sm" disabled={readOnly || hold} onClick={() => edit()}>
               ＋ {t("sftp.mkdir")}
             </button>
@@ -594,9 +607,14 @@ export default function SFTP({ device, version, busy, act }: Props) {
             {!review && draft && body && (
               <div className="svc-confirm">
                 <div className="svc-head">
-                  <strong>
-                    {t(readOnly ? "sftp.openText" : "sftp.edit")} · <bdi>{draft.name}</bdi>
-                  </strong>
+                  {draft.base ? (
+                    <strong>{t(readOnly ? "sftp.openText" : "sftp.edit")} · <bdi>{draft.name}</bdi></strong>
+                  ) : (
+                    <label>{t("m7desktop.create")}
+                      <input className="input" maxLength={159} disabled={disabled} value={draft.name}
+                        onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                    </label>
+                  )}
                   <small>
                     UTF-8 · {draft.crlf ? "CRLF" : "LF"} · {size(body.length)} / 256 KiB
                   </small>
@@ -625,12 +643,12 @@ export default function SFTP({ device, version, busy, act }: Props) {
                     disabled={
                       readOnly ||
                       disabled ||
-                      draft.original === draft.text ||
+                      (draft.base ? draft.original === draft.text : !draft.name.trim() || draft.name.startsWith(".") || /[/\\]/.test(draft.name)) ||
                       body.length > 262144 ||
                       !validConfig(draft.name, draft.text)
                     }
                     onClick={() =>
-                      void run({ action: "edit", dir, name: draft.name, base: draft.base, data: encode(body.buffer) })
+                      void run({ action: draft.base ? "edit" : "upload", dir, name: draft.name, base: draft.base || undefined, data: encode(body.buffer) })
                     }
                   >
                     {t("sftp.review")}
@@ -775,7 +793,7 @@ export default function SFTP({ device, version, busy, act }: Props) {
             }}
           />
           <div className="ft-screen" key={dir}>
-            {!rows.length && <p>{t("common.empty")}</p>}
+            {!rows.length && <p>{t(listing.stale ? "m7desktop.refresh" : "common.empty")}</p>}
             {rows.slice(page * 10, page * 10 + 10).map((row) => (
               <div className="ft-entry" key={row.name}>
                 {row.kind === "file" && row.size <= limit && (

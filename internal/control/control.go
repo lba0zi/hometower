@@ -1036,6 +1036,18 @@ func (m *Manager) dispatchLocked(res domain.CallResult, deviceCode string, next 
 		startID = start.ID
 	} else {
 		res.AuditWritten = m.recordCall(res, deviceCode, started) == nil && res.ResultCode != domain.ResultAuditUnavailable
+		// A repeated request shares the original petition. Roll back only
+		// a newly created petition if its first audit write failed.
+		if res.Action == domain.ActionRequestAccess && res.OK {
+			if p := m.accessInbox[res.RequestID]; p != nil && !p.audited {
+				if res.AuditWritten {
+					p.audited = true
+				} else {
+					delete(m.accessInbox, res.RequestID)
+					res.RequestID = ""
+				}
+			}
+		}
 		if !res.AuditWritten && res.OK {
 			if res.Action.FileProposal() {
 				delete(m.fileInbox, res.RequestID)

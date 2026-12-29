@@ -586,7 +586,7 @@ export default function LocalConsole({ lang, onLang, theme, onTheme, motion, onM
     setProbe(null);
     navigate("devices");
     view.openMap(id);
-    if (device.protocol === "ssh") {
+    if (device.protocol === "ssh" || device.protocol === "adb-tls") {
       const request = ++wizardRequest.current;
       // Registration already succeeded. A failed guide fetch must not invite a duplicate registration.
       const guide = await fetchWizard(id).catch(() => null);

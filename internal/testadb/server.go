@@ -172,18 +172,37 @@ func (s *Server) Host() (string, int) {
 }
 
 // ServerFingerprint returns the SHA-256 fingerprint of the currently
-// presented TLS server certificate.
+// presented TLS server public key.
 func (s *Server) ServerFingerprint() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.serverCert.Certificate) == 0 {
 		return ""
 	}
+	sum := sha256.Sum256(s.serverCert.Leaf.RawSubjectPublicKeyInfo)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
+}
+
+// CertificateFingerprint returns the legacy, entire-certificate fingerprint.
+func (s *Server) CertificateFingerprint() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	sum := sha256.Sum256(s.serverCert.Certificate[0])
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
 }
 
-// RotateCertificate replaces the presented TLS server certificate. It takes
+// RenewCertificate models adbd reissuing a leaf with the same key.
+func (s *Server) RenewCertificate() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cert, err := issueCertificate(s.serverCert.PrivateKey.(*rsa.PrivateKey))
+	if err == nil {
+		s.serverCert = cert
+	}
+	return err
+}
+
+// RotateCertificate replaces the presented TLS server public key. It takes
 // effect on the next connection, which is how a changed endpoint identity is
 // simulated.
 func (s *Server) RotateCertificate() error {
@@ -395,7 +414,11 @@ func (s *Server) acceptTLS(conn net.Conn) (net.Conn, bool) {
 	trustedClient := s.trustedClientKey
 	s.mu.Unlock()
 
+	// Advertise a nonmatching CA hint like Android. Trust is by key.
+	issuers := x509.NewCertPool()
+	issuers.AddCert(certificate.Leaf)
 	config := &tls.Config{
+		ClientCAs:    issuers,
 		Certificates: []tls.Certificate{certificate},
 		MinVersion:   tls.VersionTLS13,
 		ClientAuth:   tls.RequireAnyClientCert,
@@ -727,6 +750,10 @@ func newServerCertificate() (tls.Certificate, error) {
 	if err != nil {
 		return tls.Certificate{}, fmt.Errorf("testadb: generate the server key: %w", err)
 	}
+	return issueCertificate(key)
+}
+
+func issueCertificate(key *rsa.PrivateKey) (tls.Certificate, error) {
 	serialBytes := make([]byte, 16)
 	if _, err := rand.Read(serialBytes); err != nil {
 		return tls.Certificate{}, fmt.Errorf("testadb: generate the serial: %w", err)

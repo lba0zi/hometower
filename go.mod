@@ -1,8 +1,9 @@
 module github.com/lba0zi/hometower
 
-go 1.26.0
+go 1.27.0
 
 require (
+	github.com/pgaskin/go-adb v0.0.0-20261212231850-c045584c3d6d
 	github.com/pkg/sftp v1.13.13
 	golang.org/x/crypto v0.59.0
 	golang.org/x/sys v0.50.0
@@ -10,6 +11,7 @@ require (
 )
 
 require (
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/kr/fs v0.1.0 // indirect

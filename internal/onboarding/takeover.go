@@ -129,8 +129,14 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 	var probeErr error
 	switch deviceProtocol(device) {
 	case domain.ProtocolADBTLS:
+		// Keep the owner's observation stable during pairing.
+		lease, err := m.newInstallLease(id, ctx)
+		if err != nil {
+			return ProbeResult{}, err
+		}
+		defer lease.finish()
 		var presented adbclient.HostKey
-		presented, probeErr = adbclient.ProbeTLS(ctx, device.Address, device.Port)
+		presented, probeErr = adbclient.ProbeTLSForPin(ctx, device.Address, device.Port, device.HostKeyAlgorithm)
 		algorithm, fingerprint = presented.Algorithm, presented.Fingerprint
 	case domain.ProtocolADBTCP:
 		var presented adbclient.HostKey
@@ -148,7 +154,7 @@ func (m *Manager) Probe(ctx context.Context, id string) (ProbeResult, error) {
 	}
 	if probeErr != nil {
 		// A failed retry invalidates a pending observation, never a trusted pin.
-		if !device.Bound() && deviceProtocol(device) == domain.ProtocolSSH {
+		if !device.Bound() {
 			device.ObservedAlgorithm, device.ObservedFingerprint = "", ""
 			device.ObservedAt = time.Time{}
 		}
@@ -322,6 +328,14 @@ func (m *Manager) connect(ctx context.Context, id string, reconnect bool) (Verif
 	device, err := m.load(id)
 	if err != nil {
 		return VerifyResult{}, err
+	}
+	if device.Protocol == domain.ProtocolADBTLS {
+		// Do not allow another tab to promote a device mid-pairing.
+		lease, err := m.newInstallLease(id, ctx)
+		if err != nil {
+			return VerifyResult{}, err
+		}
+		defer lease.finish()
 	}
 	return m.connectLocked(ctx, device, reconnect, "")
 }
@@ -642,6 +656,7 @@ func (m *Manager) adbIdentity(ctx context.Context, device domain.OnboardDevice) 
 	if err != nil {
 		return nil, err
 	}
+	defer zeroBytes(secret)
 	identity, err := adbclient.ParseIdentity(device.ID, secret)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrNoCredential, err)

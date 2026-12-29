@@ -887,13 +887,13 @@ func androidWizardFor(device domain.OnboardDevice) (Wizard, error) {
 	protocol := deviceProtocol(device)
 	setupHint := "Android 11+ only: enable Developer Options -> Wireless Debugging, keep this device on the same local network, and pair/trust this host (Pair device with pairing code, then confirm this host on the Wireless Debugging paired devices screen). " +
 		"To revoke HomeTower later, open Developer Options -> Wireless Debugging -> Paired devices and forget this host, or use Developer Options -> Revoke USB debugging authorizations."
-	install := "Pair this host in Android 11+ Developer Options -> Wireless Debugging -> Pair device with pairing code, then trust the host key shown above."
+	install := "Open Pair device with pairing code on Android. Enter the separate pairing port and six-digit code only in the local console."
 	removal := "Developer Options -> Wireless Debugging -> Paired devices -> forget this host (or Developer Options -> Revoke USB debugging authorizations)."
 	markerHint := "HomeTower never edits a file on the Android device; Android does not allow a client to remove its own ADB authorization remotely, so the operator revokes it in Developer Options and confirms the cleanup."
 	steps := []string{
 		"On Android 11+, open Developer Options -> Wireless Debugging and enter the IP address and port shown there when registering the device.",
-		"Compare the TLS certificate fingerprint shown here with the device you intend to manage.",
-		"Pair and trust this host from the device's Wireless Debugging screen.",
+		"Check the TLS fingerprint over a trusted channel before confirming.",
+		"Enter the separate pairing port and code from the Wireless Debugging dialog in the local console.",
 		"Run the read-only verification in the console. Only a verified device becomes managed.",
 		"To remove HomeTower later, forget this host in Developer Options -> Wireless Debugging -> Paired devices and confirm the cleanup in the console.",
 	}

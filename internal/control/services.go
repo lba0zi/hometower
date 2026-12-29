@@ -31,23 +31,44 @@ type ServiceResponse struct {
 	Token     string                `json:"token,omitempty"`
 }
 type servicePreview struct {
-	request      ServiceRequest
-	token, state string
-	expires      time.Time
+	request          ServiceRequest
+	token, state     string
+	expires, updated time.Time
 }
 
 func serviceAllowed(d domain.OnboardDevice) bool {
 	return supportsInspection(d) && d.OSFamily == domain.OSFamilyLinux && !d.Paused && d.HostKeyFingerprint != "" && d.HostKeyAlgorithm != "" && d.KeyRef != ""
 }
 
-func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest) (*plan, domain.AuditEvent, servicePreview, error) {
+// A desktop operation must opt into the owner-only route with the entire
+// displayed SSH binding. Linux proposals, terminals, tasks and grants still
+// require serviceAllowed and never supply a desktop binding.
+func ownerTarget(d domain.OnboardDevice, desktop *PlatformRequest) bool {
+	if desktop == nil {
+		return serviceAllowed(d)
+	}
+	return (d.OSFamily == domain.OSFamilyMacOS || d.OSFamily == domain.OSFamilyWindows) &&
+		d.SSHProfile == "" && desktop.Action == "" && desktop.Dir == "" && desktop.Name == "" && desktop.matches(d)
+}
+
+func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest, desktop *PlatformRequest) (*plan, domain.AuditEvent, servicePreview, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var empty domain.AuditEvent
 	var prev servicePreview
 	d, err := m.store.Device(id)
-	if err != nil || !serviceAllowed(d) || m.stop {
+	if err != nil || !ownerTarget(d, desktop) || m.stop {
 		return nil, empty, prev, ErrPolicyChanged
+	}
+	if desktop != nil {
+		switch q.Action {
+		case "list", "status", "start", "stop", "restart":
+		default:
+			return nil, empty, prev, ErrInvalidInput
+		}
+		if q.proposalID != "" {
+			return nil, empty, prev, ErrInvalidInput
+		}
 	}
 	s, err := m.store.Inspection(id)
 	version, verr := m.store.PolicyVersion()
@@ -72,7 +93,7 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 			return nil, empty, prev, ErrInvalidInput
 		}
 	case "start", "stop", "restart", "status":
-		if policy.ValidService(q.Name) != nil || !pol.AllowsService(q.Name) || (q.Action == "status" && q.Confirm != "") || (q.Action != "status" && !executor.ServiceMutable(q.Name)) {
+		if policy.ValidService(q.Name) != nil || !pol.AllowsService(q.Name) || (q.Action == "status" && q.Confirm != "") || (q.Action != "status" && !executor.ServiceMutableFor(d.OSFamily, q.Name)) {
 			return nil, empty, prev, ErrInvalidInput
 		}
 	default:
@@ -88,7 +109,7 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 		prev = lane.preview
 		expected := q
 		expected.Confirm = ""
-		if prev.token != q.Confirm || prev.request != expected || !m.clock().Before(prev.expires) {
+		if prev.token != q.Confirm || prev.request != expected || !d.UpdatedAt.Equal(prev.updated) || !m.clock().Before(prev.expires) {
 			<-lane.token
 			return nil, empty, prev, ErrPolicyChanged
 		}
@@ -115,27 +136,42 @@ func (m *Manager) beginService(ctx context.Context, id string, q ServiceRequest)
 
 // Called with the manager lock before dispatch and before publishing results.
 func (m *Manager) serviceCurrent(p *plan) bool {
+	return m.ownerCurrent(p, nil, "")
+}
+
+func (m *Manager) ownerCurrent(p *plan, desktop *PlatformRequest, version string) bool {
+	if desktop != nil {
+		s, err := m.store.Inspection(p.device.ID)
+		if err != nil || version != s.Revision+":"+p.policy {
+			return false
+		}
+	}
 	d, err := m.store.Device(p.device.ID)
-	return err == nil && !m.stop && p.ctx.Err() == nil && serviceAllowed(d) && bindingOf(d) == bindingOf(p.device) && m.inspections[d.ID] == p.lane && m.policyVersion() == p.policy
+	return err == nil && !m.stop && p.ctx.Err() == nil && ownerTarget(d, desktop) && bindingOf(d) == bindingOf(p.device) && m.inspections[d.ID] == p.lane && m.policyVersion() == p.policy
 }
 
 // ManageService is exclusively for the local owner. MCP grants never authorize
 // this path. One in-memory preview per device expires after one minute.
 func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest) (out ServiceResponse, err error) {
+	return m.OwnerService(ctx, id, q, nil)
+}
+
+func (m *Manager) OwnerService(ctx context.Context, id string, q ServiceRequest, desktop *PlatformRequest) (out ServiceResponse, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	p, event, prev, err := m.beginService(ctx, id, q)
+	p, event, prev, err := m.beginService(ctx, id, q, desktop)
 	if err != nil {
 		return out, err
 	}
 	defer m.finish(p)
+	currentLocked := func() bool { return m.ownerCurrent(p, desktop, q.Version) }
 	sent := false
 	out.Outcome = "failed"
 	defer func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		defer func() { <-p.lane.token }()
-		if !m.serviceCurrent(p) {
+		if !currentLocked() {
 			out = ServiceResponse{Outcome: "failed"}
 			if sent {
 				out.Outcome = "unknown"
@@ -154,14 +190,14 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 		default:
 			event.Decision, event.ResultCode = domain.AuditDecisionFailed, domain.ResultError
 		}
-		if m.store.FinalizeAudit(event) != nil {
+		if m.store.FinalizeAudit(event) != nil || !currentLocked() {
 			out = ServiceResponse{Outcome: "failed"}
 			if sent {
 				out.Outcome = "unknown"
 			}
 			return
 		}
-		if m.serviceCurrent(p) {
+		if currentLocked() {
 			p.recordContact(m.clock())
 		}
 		if q.Action == "processes" && out.Outcome == "listed" {
@@ -177,7 +213,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 		}
 		if out.Outcome == "preview" {
 			out.Token = rand.Text()
-			p.lane.preview = servicePreview{q, out.Token, out.State, m.clock().Add(time.Minute)}
+			p.lane.preview = servicePreview{q, out.Token, out.State, m.clock().Add(time.Minute), p.device.UpdatedAt}
 		}
 		if out.State != "" && out.Outcome != "unknown" {
 			k := readingKey{action: domain.ActionServiceHealth, service: q.Name}
@@ -192,7 +228,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	}
 	target := executor.Target{SSHStatus: &p.sshStatus, Address: d.Address, Port: d.Port, Username: d.Username, Expected: sshclient.HostKey{Algorithm: d.HostKeyAlgorithm, Fingerprint: d.HostKeyFingerprint}, Signer: signer, SSHProfile: d.SSHProfile, OSFamily: d.OSFamily, Protocol: domain.ProtocolSSH}
 	m.mu.Lock()
-	current := m.serviceCurrent(p)
+	current := currentLocked() && m.store.AuditWritable()
 	m.mu.Unlock()
 	if !current {
 		return out, nil
@@ -200,7 +236,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	hooks := executor.Hooks{OnConn: func(c io.Closer) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if !m.serviceCurrent(p) || !m.clock().Before(prev.expires) || !m.store.AuditWritable() {
+		if !currentLocked() || !m.clock().Before(prev.expires) || !m.store.AuditWritable() {
 			p.running.cancel()
 			_ = c.Close()
 			return
@@ -253,7 +289,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 	out.State = state
 	if q.Action == "status" {
 		out.Outcome = "checked"
-		if !executor.ServiceMutable(q.Name) {
+		if !executor.ServiceMutableFor(d.OSFamily, q.Name) {
 			out.Outcome = "protected"
 		}
 		return out, nil
@@ -267,7 +303,7 @@ func (m *Manager) ManageService(ctx context.Context, id string, q ServiceRequest
 		return out, nil
 	}
 	m.mu.Lock()
-	current = m.serviceCurrent(p) && state == prev.state && m.clock().Before(prev.expires) && m.store.AuditWritable()
+	current = currentLocked() && state == prev.state && m.clock().Before(prev.expires) && m.store.AuditWritable()
 	if current {
 		clear(p.lane.cache)
 		for k := range p.lane.last {

@@ -49,9 +49,12 @@ const (
 
 // HostKey algorithm names and the explicit plaintext observation of adb-tcp.
 const (
-	TLSHostKeyAlgorithm   = "x509-sha256"
-	TCPHostKeyAlgorithm   = "adb-tcp-plaintext"
-	TCPHostKeyFingerprint = "PLAINTEXT-LAN-ONLY"
+	// adbd can reissue its certificate on each connection. New registrations
+	// pin the certificate public key. Existing full-certificate pins stay exact.
+	TLSHostKeyAlgorithm       = "x509-spki-sha256"
+	LegacyTLSHostKeyAlgorithm = "x509-sha256"
+	TCPHostKeyAlgorithm       = "adb-tcp-plaintext"
+	TCPHostKeyFingerprint     = "PLAINTEXT-LAN-ONLY"
 )
 
 // Errors returned by this package.
@@ -267,17 +270,35 @@ func dialEndpoint(ctx context.Context, cfg Config) (net.Conn, error) {
 	return conn, nil
 }
 
+func tlsHostKey(der []byte, algorithm string) (HostKey, error) {
+	if algorithm == LegacyTLSHostKeyAlgorithm {
+		return HostKey{Algorithm: algorithm, Fingerprint: CertificateFingerprint(der)}, nil
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return HostKey{}, err
+	}
+	return HostKey{Algorithm: TLSHostKeyAlgorithm, Fingerprint: CertificateFingerprint(leaf.RawSubjectPublicKeyInfo)}, nil
+}
+
 // ProbeTLS negotiates the AOSP Android 11+ wireless debugging handshake
 // (CNXN -> server STLS -> client STLS echo) and TLS 1.3 far enough to observe
-// the server certificate fingerprint, then aborts the handshake. Nothing is
+// the server certificate public key fingerprint, then aborts the handshake. Nothing is
 // authenticated and no command runs.
 func ProbeTLS(ctx context.Context, addr string, port int) (HostKey, error) {
+	return ProbeTLSForPin(ctx, addr, port, TLSHostKeyAlgorithm)
+}
+
+// ProbeTLSForPin preserves the operator's choice of pin format across re-probes.
+func ProbeTLSForPin(ctx context.Context, addr string, port int, algorithm string) (HostKey, error) {
 	cfg := Config{Address: addr, Port: port}
 	raw, err := dialEndpoint(ctx, cfg)
 	if err != nil {
 		return HostKey{}, err
 	}
 	defer raw.Close()
+	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
+	defer stop()
 
 	if err := writePacket(raw, Packet{
 		Command: cmdCNXN, Arg0: adbVersionTLS, Arg1: adbMaxData, Payload: []byte("host::hometower\x00"),
@@ -305,7 +326,11 @@ func ProbeTLS(ctx context.Context, addr string, port int) (HostKey, error) {
 			if len(rawCerts) == 0 {
 				return errors.New("adbclient: the peer presented no certificate")
 			}
-			presented = HostKey{Algorithm: TLSHostKeyAlgorithm, Fingerprint: CertificateFingerprint(rawCerts[0])}
+			observed, err := tlsHostKey(rawCerts[0], algorithm)
+			if err != nil {
+				return err
+			}
+			presented = observed
 			captured = true
 			return stopErr
 		},
@@ -379,12 +404,21 @@ func DialTLS(ctx context.Context, cfg Config) (*Conn, error) {
 	tlsConfig := &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		InsecureSkipVerify: true, // the SHA-256 pin below is the verification
-		Certificates:       []tls.Certificate{cfg.Identity.Certificate},
+		// Android may advertise ADB key identifiers as acceptable CAs. Our
+		// isolated self-signed certificate has no such issuer. Offer only
+		// this device's key after TLS has checked the server pin.
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+			return &cfg.Identity.Certificate, nil
+		},
 		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
 				return errors.New("adbclient: the peer presented no certificate")
 			}
-			presented = HostKey{Algorithm: TLSHostKeyAlgorithm, Fingerprint: CertificateFingerprint(rawCerts[0])}
+			observed, err := tlsHostKey(rawCerts[0], cfg.Expected.Algorithm)
+			if err != nil {
+				return err
+			}
+			presented = observed
 			if !presented.Equal(*cfg.Expected) {
 				mismatch = &MismatchError{Expected: *cfg.Expected, Presented: presented}
 				return mismatch

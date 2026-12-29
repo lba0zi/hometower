@@ -44,7 +44,7 @@ func validBackup(id, name string) bool {
 	_, err := hex.DecodeString(id[:16] + id[17:])
 	return err == nil
 }
-func versions(ctx context.Context, c *sftp.Client, dir string, registered []string) Result {
+func versions(ctx context.Context, c *sftp.Client, dir string, registered []string, desktop bool) Result {
 	files, e := c.ReadDirContext(ctx, dir)
 	if e != nil {
 		return Result{Outcome: "failed"}
@@ -61,6 +61,9 @@ func versions(ctx context.Context, c *sftp.Client, dir string, registered []stri
 		if !ok || len(n) < 83 || encrypted != (origin(n) != "") || n[81] != '-' || !validBackup(n[:81], n[82:]) || !f.Mode().IsRegular() || f.Size() > int64(maxSize) || protected(path.Join(dir, n[82:]), registered) {
 			continue
 		}
+		if desktop && (!encrypted || !desktopName(n[82:])) {
+			continue
+		}
 		rows = append(rows, Version{n[:81], origin(n), n[82:], f.Size(), f.ModTime().Unix()})
 	}
 	slices.SortFunc(rows, func(a, b Version) int {
@@ -72,18 +75,36 @@ func versions(ctx context.Context, c *sftp.Client, dir string, registered []stri
 	return Result{Outcome: "ok", Versions: rows[:min(MaxEntries, len(rows))], Limited: len(rows) > MaxEntries}
 }
 
+// A desktop server may acknowledge chmod while ignoring POSIX permissions.
+// Check the open handle before sending any plaintext or backup bytes.
+func preparePrivate(f *sftp.File, desktop bool) error {
+	if err := f.Chmod(0600); err != nil || !desktop {
+		return err
+	}
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode() != 0600 {
+		return errors.New("private staging unavailable")
+	}
+	return nil
+}
+
 // Stage privately, verify by reading back, then publish via rename.
-func stage(c *sftp.Client, dir string, b []byte) (string, error) {
+func stage(c *sftp.Client, dir string, b []byte, desktop bool) (string, error) {
 	tmp := path.Join(dir, ".hometower-"+rand.Text()+".part")
 	f, e := c.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
 	if e != nil {
 		return "", e
 	}
-	e = f.Chmod(0600)
+	e = preparePrivate(f, desktop)
 	if e == nil {
 		_, e = f.Write(b)
 	}
 	closeErr := f.Close()
+	if desktop && e == nil && closeErr == nil {
+		if st, err := c.Lstat(tmp); err != nil || st.Mode() != 0600 {
+			e = errors.New("staging mode changed")
+		}
+	}
 	if e == nil && closeErr == nil {
 		if got, code := readBounded(c, tmp, MaxFile+sealedOverhead); code == "ok" && bytes.Equal(got, b) {
 			return tmp, nil
@@ -93,7 +114,7 @@ func stage(c *sftp.Client, dir string, b []byte) (string, error) {
 	return "", errors.New("staging failed")
 }
 
-func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src string, approve func(Stamp) bool, key BackupKey) Result {
+func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src string, approve func(Stamp) bool, key BackupKey, desktop bool) Result {
 	fail := func(s string) Result { return Result{Outcome: s} }
 	if len(prefix)+82+len(q.Name) > 255 {
 		return fail("longName")
@@ -138,7 +159,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 	stamp := Stamp{Home: home, Action: q.Action, Dir: q.Dir, Name: q.Name, Dest: q.Backup, Digest: sha256.Sum256(b), Original: original, Mode: mode}
 	// A configuration may belong to a service account. Never silently
 	// change its owner or group when atomically publishing a replacement.
-	if q.RootID != "" && before != nil {
+	if (q.RootID != "" || desktop) && before != nil {
 		attrs, ok := info.Sys().(*sftp.FileStat)
 		if !ok {
 			return fail("blocked")
@@ -146,7 +167,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 		stamp.UID, stamp.GID = attrs.UID, attrs.GID
 	}
 	sameOwner := func(st os.FileInfo) bool {
-		if q.RootID == "" {
+		if q.RootID == "" && !desktop {
 			return true
 		}
 		attrs, ok := st.Sys().(*sftp.FileStat)
@@ -161,7 +182,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 	}
 	tmp := ""
 	if q.Action != "delete" {
-		tmp, e = stage(c, dir, b)
+		tmp, e = stage(c, dir, b, desktop)
 		if e != nil {
 			return fail("failed")
 		}
@@ -179,7 +200,7 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 		if err != nil || !allowed() {
 			return fail("backupFailed")
 		}
-		backup, e := stage(c, dir, sealed)
+		backup, e := stage(c, dir, sealed, desktop)
 		if e != nil {
 			return fail("backupFailed")
 		}
@@ -214,13 +235,28 @@ func replace(ctx context.Context, c *sftp.Client, q Request, home, dir, src stri
 	if before == nil {
 		e = c.Rename(tmp, src)
 	} else {
-		if q.RootID != "" {
+		if q.RootID != "" || desktop {
 			staged, err := c.Lstat(tmp)
 			if err != nil || !sameOwner(staged) {
 				return fail("blocked")
 			}
 		}
-		if c.Chmod(tmp, mode) != nil || !allowed() {
+		if c.Chmod(tmp, mode) != nil {
+			return fail("failed")
+		}
+		if desktop {
+			// Neither a successful chmod nor the attributes observed before
+			// chmod establish the identity and mode at publication time.
+			staged, err := c.Lstat(tmp)
+			if err != nil || staged.Mode() != mode || !sameOwner(staged) {
+				return fail("blocked")
+			}
+			current, err := c.Lstat(src)
+			if err != nil || current.Mode() != mode || !sameOwner(current) {
+				return fail("changed")
+			}
+		}
+		if !allowed() {
 			return fail("failed")
 		}
 		e = c.PosixRename(tmp, src)

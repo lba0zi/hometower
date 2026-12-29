@@ -159,7 +159,7 @@ func protected(p string, registered []string) bool {
 	return slices.Contains(registered, p)
 }
 
-func list(ctx context.Context, c *sftp.Client, dir string, registered []string) Result {
+func list(ctx context.Context, c *sftp.Client, dir string, registered []string, desktop bool) Result {
 	files, err := c.ReadDirContext(ctx, dir)
 	if err != nil {
 		return Result{Outcome: "failed"}
@@ -175,6 +175,9 @@ func list(ctx context.Context, c *sftp.Client, dir string, registered []string) 
 			kind = "folder"
 		} else if f.Mode().IsRegular() && !protected(path.Join(dir, n), registered) {
 			kind = "file"
+		}
+		if desktop && !desktopName(n) {
+			kind = "blocked"
 		}
 		entries = append(entries, Entry{n, kind, f.Size(), f.Mode().String(), f.ModTime().Unix()})
 	}
@@ -205,6 +208,9 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 	if err != nil || !path.IsAbs(home) || path.Clean(home) != home {
 		return fail("failed")
 	}
+	if scope.desktop && !desktopHome(home) {
+		return fail("blocked")
+	}
 	if scope.ID != "" {
 		if Overlap(home, scope.Path) || !verifyRoot(c, scope.Path) {
 			return fail("blocked")
@@ -212,7 +218,7 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 		home = scope.Path
 	}
 	root, err := c.Lstat(home)
-	if err != nil || !root.IsDir() || root.Mode().Perm()&0002 != 0 {
+	if err != nil || !root.IsDir() || root.Mode().Perm()&0002 != 0 || scope.desktop && root.Mode().Perm()&0020 != 0 {
 		return fail("blocked")
 	}
 	dir, ok := directory(c, home, q.Dir, scope)
@@ -223,20 +229,26 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 		return archive(ctx, c, home, path.Join(q.Dir, q.Name), registered, scope)
 	}
 	if q.Action == "list" {
-		return list(ctx, c, dir, registered)
+		return list(ctx, c, dir, registered, scope.desktop)
 	}
 	if q.Action == "prune" {
-		return prune(ctx, c, q, home, dir, registered, approve, backupKey)
+		return prune(ctx, c, q, home, dir, registered, approve, backupKey, scope.desktop)
 	}
 	if q.Action == "versions" {
-		return versions(ctx, c, dir, registered)
+		return versions(ctx, c, dir, registered, scope.desktop)
 	}
 	src := path.Join(dir, q.Name)
 	if protected(src, registered) {
 		return fail("blocked")
 	}
+	if scope.desktop && q.Action != "mkdir" && q.Action != "snapshot" && !canonicalFile(c, src, q.Action == "upload" || q.Action == "restore") {
+		return fail("blocked")
+	}
+	if scope.desktop && q.Backup != "" && !canonicalFile(c, path.Join(dir, sealedPrefix+q.Backup+"-"+q.Name), false) {
+		return fail("blocked")
+	}
 	if q.replace() {
-		return replace(ctx, c, q, home, dir, src, approve, backupKey)
+		return replace(ctx, c, q, home, dir, src, approve, backupKey, scope.desktop)
 	}
 	if q.Action == "open" || q.Action == "snapshot" {
 		var b []byte
@@ -321,12 +333,18 @@ func RunAt(ctx context.Context, c *sftp.Client, q Request, registered []string, 
 				_ = c.Remove(tmp)
 			}
 		}()
-		e = f.Chmod(0600)
-		if e == nil {
-			_, e = f.Write(b)
+		if preparePrivate(f, scope.desktop) != nil {
+			_ = f.Close()
+			return fail("failed")
 		}
+		_, e = f.Write(b)
 		if closeErr := f.Close(); e != nil || closeErr != nil {
 			return fail("unknown")
+		}
+		if scope.desktop {
+			if st, err := c.Lstat(tmp); err != nil || st.Mode() != 0600 {
+				return fail("blocked")
+			}
 		}
 		if ctx.Err() != nil || !approve(stamp) || c.Rename(tmp, dst) != nil {
 			return fail("unknown")

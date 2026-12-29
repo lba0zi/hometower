@@ -97,7 +97,7 @@ func TestP3AndroidWirelessADBTLSFullLifecycle(t *testing.T) {
 	// Probe observes the TLS certificate fingerprint without executing anything.
 	probe := c.mustPost("/api/local/devices/"+id+"/probe", map[string]any{}, http.StatusOK)["probe"].(map[string]any)
 	if stringOf(t, probe, "algorithm") != adbclient.TLSHostKeyAlgorithm {
-		t.Fatalf("adb-tls probe must report x509-sha256: %v", probe)
+		t.Fatalf("adb-tls probe must report x509-spki-sha256: %v", probe)
 	}
 	oldFingerprint := stringOf(t, probe, "fingerprint")
 	if oldFingerprint != target.server.ServerFingerprint() || !strings.HasPrefix(oldFingerprint, "SHA256:") {

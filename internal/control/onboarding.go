@@ -736,11 +736,11 @@ func buildOnboardingGuide(deviceName, vendor string, osHint domain.OSFamily, pro
 				)
 			}
 		case domain.OSFamilyAndroid:
-			summary = "Enable Android 11+ Wireless Debugging, pair this host with the pairing code, then confirm the TLS certificate fingerprint in the local HomeTower Console."
+			summary = "Enable Android 11+ Wireless Debugging, confirm the TLS fingerprint in the local HomeTower Console, then pair there. Never send the pairing code to an agent."
 			prerequisites = append(prerequisites,
 				"On Android 11+ open Developer Options -> Wireless Debugging and keep the device on the same local network.",
-				"Use Pair device with pairing code to pair this host and note the dynamic wireless debugging port shown on the screen.",
-				"Confirm the TLS certificate fingerprint in person before accepting the device in the console.",
+				"Register the debugging address and port from the main screen. Confirm the TLS public key fingerprint over a trusted channel.",
+				"Select Pair device with pairing code. Enter the separate pairing port and code only in the local console, then verify the connection.",
 				"Choose adb-tls; adb-tcp is an unencrypted plaintext LAN channel and is only for trusted devices such as Android TV or projectors.",
 			)
 		case domain.OSFamilyLinux:

@@ -21,6 +21,17 @@ type ServiceRow struct {
 }
 
 func (e *Executor) ServiceInventory(ctx context.Context, target Target) ([]ServiceRow, error) {
+	if targetProtocol(target) == domain.ProtocolSSH && (target.OSFamily == domain.OSFamilyMacOS || target.OSFamily == domain.OSFamilyWindows) {
+		raw, err := e.run(ctx, target, PlatformCommand(target.OSFamily, "services", ""), Hooks{})
+		if err != nil {
+			return nil, err
+		}
+		out := ParsePlatform(target.OSFamily, "services", raw)
+		if out.Outcome != "ok" || out.Limited {
+			return nil, ErrUnparsableOutput
+		}
+		return out.Services, nil
+	}
 	if target.OSFamily != domain.OSFamilyLinux || targetProtocol(target) != domain.ProtocolSSH {
 		return nil, ErrUnsupportedOSFamily
 	}
@@ -81,6 +92,13 @@ func serviceUnit(name string) string {
 // ServiceState validates the canonical Id (aliases can hide a critical
 // unit), and requires a loaded service before issuing a preview.
 func (e *Executor) ServiceState(ctx context.Context, t Target, name string) (string, error) {
+	if cmd := DesktopServiceCommand(t.OSFamily, name, "status"); targetProtocol(t) == domain.ProtocolSSH && cmd != "" {
+		raw, err := e.run(ctx, t, cmd, Hooks{})
+		if err != nil {
+			return "", err
+		}
+		return desktopState(t.OSFamily, name, raw)
+	}
 	if t.OSFamily != domain.OSFamilyLinux || targetProtocol(t) != domain.ProtocolSSH || policy.ValidService(name) != nil {
 		return "", ErrUnsupportedOSFamily
 	}
@@ -112,8 +130,17 @@ func (e *Executor) ServiceState(ctx context.Context, t Target, name string) (str
 // No sudo, no shell input, no pooled transport and no retry. The account
 // must already have permission. Reject writable or linked init scripts.
 func (e *Executor) ChangeService(ctx context.Context, t Target, name, verb string, hooks Hooks) error {
-	if t.OSFamily != domain.OSFamilyLinux || targetProtocol(t) != domain.ProtocolSSH || !ServiceMutable(name) || (verb != "start" && verb != "stop" && verb != "restart") {
+	if targetProtocol(t) != domain.ProtocolSSH || !ServiceMutableFor(t.OSFamily, name) || (verb != "start" && verb != "stop" && verb != "restart") {
 		return errors.New("unsupported service action")
+	}
+	if t.OSFamily != domain.OSFamilyLinux {
+		cmd := DesktopServiceCommand(t.OSFamily, name, verb)
+		if cmd == "" {
+			return ErrUnsupportedOSFamily
+		}
+		hooks.Inspections = nil
+		_, err := e.run(ctx, t, cmd, hooks)
+		return err
 	}
 	cmd := "env LC_ALL=C systemctl --no-ask-password " + verb + " -- " + serviceUnit(name)
 	if t.SSHProfile == domain.SSHProfileOpenWrt {

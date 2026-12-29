@@ -70,3 +70,33 @@ func TestTaskResponseIsolation(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestNegotiatedStructuredContent(t *testing.T) {
+	server := NewLocal(round2PrivacyBackend{})
+	for _, tt := range []struct {
+		requested, want string
+		structured      bool
+	}{
+		{"2024-11-05", "2024-11-05", false},
+		{"2025-06-18", "2025-06-18", true},
+		{"2025-03-26", "2025-03-26", false},
+		{"unknown", ProtocolVersion, true},
+	} {
+		init := server.Handle(request("initialize", 1, map[string]any{"protocolVersion": tt.requested}))
+		if init.Result.(map[string]any)["protocolVersion"] != tt.want {
+			t.Fatal("protocol negotiation", tt.requested)
+		}
+		response := server.Handle(request("tools/call", 2, map[string]any{"name": "devices_list", "arguments": map[string]any{}}))
+		out := response.Result.(map[string]any)
+		structured, ok := out["structuredContent"]
+		if ok != tt.structured {
+			t.Fatalf("unexpected structured result for %s", tt.requested)
+		}
+		if ok && string(mustJSON(structured)) != out["content"].([]any)[0].(map[string]any)["text"] {
+			t.Fatal("text and structured versions disagree")
+		}
+		if strings.Contains(string(mustJSON(response)), "hidden-host") {
+			t.Fatal("raw host metadata in response")
+		}
+	}
+}

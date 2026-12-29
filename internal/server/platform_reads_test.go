@@ -35,3 +35,39 @@ func TestPlatformReadOwnerOnly(t *testing.T) {
 		t.Fatalf("extra field %d", r.Code)
 	}
 }
+
+func TestDesktopOperationsRequireOwner(t *testing.T) {
+	s := &Server{cfg: Config{Mode: ModeLocal, Addr: DefaultAddr, Control: &control.Manager{}, Onboarding: &onboarding.Manager{}}, mux: http.NewServeMux(), token: "session", ownerCodes: t.TempDir()}
+	s.routes()
+	for _, route := range []string{"services", "sftp"} {
+		endpoint := "/api/local/devices/fixture/" + route
+		for _, action := range []string{"list", map[string]string{"services": "stop", "sftp": "delete"}[route]} {
+			body := map[string]any{"desktop": map[string]any{"osFamily": "windows"}, "action": action}
+			if action != "list" {
+				body["name"] = "demo"
+			}
+			if r := do(t, s, "POST", endpoint, body, false); r.Code != http.StatusForbidden {
+				t.Fatal(route, action, r.Code)
+			}
+			if r := do(t, s, "POST", endpoint, body, true); r.Code != http.StatusPreconditionRequired || r.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal(route, action, r.Code)
+			}
+			if action != "list" {
+				body["confirm"] = "ticket"
+				if r := do(t, s, "POST", endpoint, body, true); r.Code != http.StatusPreconditionRequired {
+					t.Fatal(route, action, r.Code)
+				}
+			}
+		}
+		r := httptest.NewRequest("POST", endpoint, strings.NewReader(`{"action":"list","desktop":{"osFamily":"macos"}}`))
+		r.Host = DefaultAddr
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set(CSRFHeader, s.token)
+		r.Header.Set(ClientTokenHeader, "agent")
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden || decode(t, w)["code"] != "client_token_forbidden" {
+			t.Fatal(route, w.Code)
+		}
+	}
+}

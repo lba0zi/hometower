@@ -413,3 +413,35 @@ func TestRunLimitedBoundsTheOutputAndInterruptsOnClose(t *testing.T) {
 	}
 	conn.Close()
 }
+
+func TestAndroidLegacyCertificatePinRemainsExact(t *testing.T) {
+	server, err := testadb.New(testadb.Options{TLS: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(server.Close)
+	host, port := server.Host()
+	identity, err := adbclient.GenerateIdentity("legacy-pin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := server.TrustClientKey(identity.PublicKeyLine); err != nil {
+		t.Fatal(err)
+	}
+	old, err := adbclient.ProbeTLSForPin(t.Context(), host, port, "x509-sha256")
+	if err != nil || old.Algorithm != "x509-sha256" || old.Fingerprint != server.CertificateFingerprint() {
+		t.Fatal("legacy pin changed", err)
+	}
+	cfg := adbclient.Config{Address: host, Port: port, Identity: identity, Expected: &old}
+	conn, err := adbclient.DialTLS(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if err := server.RenewCertificate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = adbclient.DialTLS(t.Context(), cfg); !errors.Is(err, adbclient.ErrHostKeyMismatch) {
+		t.Fatal("legacy pins require explicit confirmation of a new certificate", err)
+	}
+}

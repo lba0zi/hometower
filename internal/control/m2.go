@@ -719,6 +719,24 @@ func stageForAction(action domain.Action) string {
 }
 
 func nextStepForResult(action domain.Action, res domain.CallResult) string {
+	if res.ResultCode == domain.ResultDeniedNotAuthorized {
+		switch {
+		case action.FileProposal() || action == domain.ActionDirectory:
+			return "Ask the owner to select an authorized directory for this operation in the local console. No path may be supplied by the Agent."
+		case action.Grantable() && action != domain.ActionDevicesList:
+			return "For visible devices use request_access with device_id, operation and purpose. Pass requestId as request_id to access_status. Do not resubmit a denied request automatically."
+		}
+	}
+	if action.OperationProposal() || action.FileProposal() || action == domain.ActionConfigUpdate {
+		switch res.ResultCode {
+		case domain.ResultStatusUnknown, domain.ResultError, domain.ResultAuditUnavailable, domain.ResultApprovalPending:
+			status := "change_status"
+			if action.OperationProposal() {
+				status = "approval_status"
+			}
+			return "If given requestId, pass it as request_id to " + status + ". Otherwise ask the owner to check local audit and device state. Do not retry automatically."
+		}
+	}
 	if action == domain.ActionTaskCreate || action == domain.ActionTaskCancel {
 		if res.Outcome == domain.OutcomeStatusUnknown || res.ResultCode == domain.ResultStatusUnknown ||
 			res.ResultCode == domain.ResultError || res.ResultCode == domain.ResultAuditUnavailable {
@@ -826,20 +844,21 @@ func decorateCallResult(action domain.Action, res domain.CallResult) domain.Call
 		return res
 	}
 	taskMutation := action == domain.ActionTaskCreate || action == domain.ActionTaskCancel
-	if taskMutation && res.Failure != nil {
+	proposal := action.OperationProposal() || action.FileProposal() || action == domain.ActionConfigUpdate
+	if (taskMutation || proposal || action == domain.ActionCommandRun) && res.Failure != nil {
 		failure := *res.Failure
 		failure.Retryable = false
 		failure.NextStep = nextStepForResult(action, res)
 		res.Failure = &failure
 	}
-	if res.Failure == nil && (res.Message != "" || taskMutation) {
+	if res.Failure == nil && (res.Message != "" || taskMutation || proposal || action == domain.ActionCommandRun) {
 		res.Failure = &domain.OperationFailure{
 			Code:      string(res.ResultCode),
 			Stage:     stageForAction(action),
 			Message:   audit.SanitizeText(res.Message),
 			NextStep:  nextStepForResult(action, res),
 			Outcome:   res.Outcome,
-			Retryable: !taskMutation && action != domain.ActionCommandRun && !action.OperationProposal() && !action.FileProposal() && action != domain.ActionConfigUpdate && retryableResult(res.ResultCode),
+			Retryable: !taskMutation && !proposal && action != domain.ActionCommandRun && retryableResult(res.ResultCode),
 		}
 	}
 	return res

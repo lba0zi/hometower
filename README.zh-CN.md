@@ -16,6 +16,8 @@
 
 [候选版说明与回退](docs/releases/v0.3.0.md) · [任务中心](docs/task-center.md) · [二次验证](docs/owner-check.md) · [Agent 授权](docs/mcp-contract.md)
 
+Android 可通过[无线调试配对码](docs/android-pairing.md)接入。在 [Windows 和 macOS](docs/platform-reads.md) 上，本机用户可管理 SSH 账号主目录内的文件，控制允许列表中的服务。操作受原账号权限限制，Agent 需单独授权。
+
 可按组发起巡检、设置定时任务，并在本机逐项审阅 Agent 提出的操作。请用隔离数据试用。下图使用模拟设备。
 
 ![任务中心预览](docs/assets/tasks-zh.png)
@@ -38,13 +40,13 @@ HomeTower 换了个思路：只在你手边的一台主控机上运行单个零�
 
 ## 核心特性
 
-1. **被控设备零安装，主控端单文件跨平台**：Linux、macOS、Windows 上零 CGO 单文件开箱即用，内置 Web 控制台；受管端覆盖 Linux、macOS、Windows（OpenSSH）与 Android（纯 Go 无线 ADB——Android 11+ 使用 `adb-tls` 并固定每台设备证书，Android TV 与投影仪的旧式 `adb-tcp` 会明确提示为局域网明文通道）。
+1. **被控设备零安装，主控端单文件跨平台**：Linux、macOS、Windows 上零 CGO 单文件开箱即用，内置 Web 控制台；受管端覆盖 Linux、macOS、Windows（OpenSSH）与 Android（纯 Go 无线 ADB——Android 11+ 使用 `adb-tls` 并固定每台设备的 TLS 公钥，Android TV 与投影仪的旧式 `adb-tcp` 会明确提示为局域网明文通道）。
 
 2. **自动局域网探测与设备识别**：本地模式默认自动温和探测局域网（可一键暂停，或用 `-discovery=false` 以暂停状态启动），融合多服务 mDNS、本机 ARP 邻居表、SSDP/UPnP M-SEARCH 与同源直连 HTTP 描述请求、反向 DNS、NetBIOS 机器名与 570+ 常见厂商 OUI，自动标记隐私随机 MAC，并将已开放 SSH/ADB 且已识别名称的设备置顶展示。发现的设备只是候选提示：探测绝不会自动认证、配对或连接。
 
 3. **Agent 陪跑式零信任接入**：演示模式只暴露 4 个只读工具；本地模式额外注册 3 个可按客户端启用的接入/发现工具（`discovered_devices`、`onboarding_guide`、`request_onboarding`），以及 `connection_check`、`file_read`、`file_download`、`config_update` 和 `change_status`，另有单独授权的 `system_health`，另有 `command_run`、`request_access`、`access_status`，合计 16 个本地工具。只读文件仅支持由所有者在本地登记的 Linux SSH 小型普通 UTF-8 文本文件，使用不含路径的稳定引用，并分别按设备授权 `file_read` 与 `file_download`。接入/发现工具默认对每个 MCP 客户端关闭。手动开启脱敏只读权限后，AI Agent 可拉取经过严格投影、不含 IP/MAC/路径/指纹的设备画像，获取按客户端随机生成且会过期的 `lead_ref` 句柄，生成针对群晖 NAS / Windows / macOS / Linux / Android 的定制接入指南，并发起待本机控制台人工确认的接入申请。设备私钥绝不离开本机操作系统凭据库；核对指纹后，可复制受限公钥命令，或在本机控制台用密码安装公钥。密码默认只用一次，不会写入日志或传给 Agent。只有 root 账号可以选择在本机记住密码。
 
-4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；数据库仅保存 Agent 令牌的 SHA-256 哈希，默认连接的令牌由系统密钥环保管；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 证书固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），仅在你主动查找本机 SSH 配置时读取匹配信息，选择并确认接入后才会临时使用对应私钥安装设备公钥；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
+4. **把安全边界做实**：控制台仅限本机访问（`127.0.0.1`）、拒绝跨源请求；数据库仅保存 Agent 令牌的 SHA-256 哈希，默认连接的令牌由系统密钥环保管；SSH 固定主机密钥，Android 无线 ADB 使用 `adb-tls` 公钥固定（旧式 `adb-tcp` 是仅限可信局域网、需明确启用的明文例外，适用于 Android TV 等设备）。设备凭据一机一密并托管于系统原生凭据库（Windows 凭据管理器 / macOS 钥匙串 / Linux 密钥服务，对应 `secret-tool` 与 `/usr/bin/security`），仅在你主动查找本机 SSH 配置时读取匹配信息，选择并确认接入后才会临时使用对应私钥安装设备公钥；默认固定只读巡检，敏感操作需一次性防重放审批，一键紧急停止可中断进行中的连接；本地 SQLite 操作日志全量脱敏，没有原始命令、输出、凭据或网络地址字段。
 
 5. **10 语种离线 Aurora Bento 控制台**：深浅双主题、零外链、零外部字体，内置 `en`、`zh-CN`、`zh-TW`、`ja`、`ko`、`de`、`fr`、`es`、`pt-BR`、`ru` 十种界面语言，自动检测浏览器语言并支持顶栏切换或 `?lang=<code>`；提供「演示模式（Demo）」与「本地模式（Local）」两种严格隔离的运行模式。
 
@@ -82,7 +84,7 @@ Agent 查询系统或服务时可复用 30 秒内的结果，磁盘查询可复�
 
 ## 快速开始
 
-需要 Go 1.26+、Node.js 22.13+ 与 pnpm 12.11.2；使用发行包则无需这些工具链。在仓库根目录运行：
+需要 Go 1.27+、Node.js 22.13+ 与 pnpm 12.11.2；使用发行包则无需这些工具链。在仓库根目录运行：
 
 ```sh
 # 一键启动演示控制台，打开 http://127.0.0.1:8080

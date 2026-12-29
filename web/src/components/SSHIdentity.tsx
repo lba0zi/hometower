@@ -11,9 +11,9 @@ export interface IdentityActions {
   confirm: (id: string, algorithm: string, fingerprint: string) => Promise<void>;
 }
 
-// Only a matching, unbound SSH registration may be confirmed here. Rebinding
+// Only a matching, unbound registration may be confirmed here. Rebinding
 // an existing device stays in the separate host-key comparison flow.
-export function SSHIdentity({ guide, actions, busy }: {
+export function EndpointIdentity({ guide, actions, busy }: {
   guide: Wizard;
   actions: IdentityActions;
   busy: boolean;
@@ -25,8 +25,9 @@ export function SSHIdentity({ guide, actions, busy }: {
   const [address, setAddress] = useState(guide.address);
   const [port, setPort] = useState(String(guide.port));
   const d = actions.device;
+  const wireless = guide.protocol === "adb-tls" && guide.osFamily === "android";
   if (d.id !== guide.deviceId || d.address !== guide.address || d.port !== guide.port ||
-      d.username !== guide.username || d.protocol !== "ssh" || d.adoption !== "pending_verify" ||
+      d.username !== guide.username || d.protocol !== guide.protocol || (!wireless && d.protocol !== "ssh") || d.adoption !== "pending_verify" ||
       d.hostKeyFingerprint || guide.hostKeyFingerprint || !guide.resumeAvailable) return null;
 
   const disabled = busy || pending || d.paused || guide.paused;
@@ -46,8 +47,8 @@ export function SSHIdentity({ guide, actions, busy }: {
   };
 
   return <section className="ssh-identity" aria-busy={pending}>
-    <strong>{t("detail.nextStep")} · {t(observed ? "wiz.step.fingerprint_verified" : "wiz.step.ssh_reachable")}</strong>
-    <code>{d.username}@{d.address} · {d.port}</code>
+    <strong>{t("detail.nextStep")} · {t(observed ? "wiz.step.fingerprint_verified" : wireless ? "dev.protocol.adb-tls" : "wiz.step.ssh_reachable")}</strong>
+    <code>{!wireless && d.username + "@"}{d.address} · {d.port}</code>
     <button type="button" className="btn btn-sm" disabled={disabled}
       onClick={() => { edit(!editing); setError(""); setAddress(d.address); setPort(String(d.port)); }}>
       {t(editing ? "common.cancel" : "ld.editAddress")}
@@ -56,7 +57,7 @@ export function SSHIdentity({ guide, actions, busy }: {
       <label className="field"><span>{t("reg.address")}</span>
         <input className="input" value={address} disabled={disabled} onChange={e => setAddress(e.target.value)} />
       </label>
-      <label className="field"><span>{t("reg.port")}</span>
+      <label className="field"><span>{t(wireless ? "reg.port.adb" : "reg.port")}</span>
         <input className="input" inputMode="numeric" value={port} disabled={disabled} onChange={e => setPort(e.target.value)} />
       </label>
       <button type="button" className="btn btn-primary"
@@ -67,7 +68,7 @@ export function SSHIdentity({ guide, actions, busy }: {
     {observed && <div className="fingerprint">
       <span className="hint">{t("wiz.probeAt", { time: formatStamp(observed, lang) })}</span>
       <code className="fingerprint-value">{algorithm} {fingerprint}</code>
-      <span>{t("wiz.probeHint")}</span>
+      <span>{t(wireless ? "androidPair.pin" : "wiz.probeHint")}</span>
       <button type="button" className="btn btn-primary" disabled={disabled}
         onClick={() => void run(() => actions.confirm(d.id, algorithm, fingerprint))}>{t("ld.confirm")}</button>
     </div>}

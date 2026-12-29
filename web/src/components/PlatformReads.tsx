@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { platformRead, type PlatformAction, type PlatformReading } from "../api";
 import "./platform-reads.css";
+import Services from "./Services";
+import SFTP from "./SFTP";
 import { useT } from "../i18n";
 import type { OnboardDevice } from "../types";
 
 interface Props {
   device: OnboardDevice;
   busy: boolean;
+  version?: string;
+  names?: string[];
   act: (run: () => Promise<unknown>) => Promise<void>;
 }
 
-export default function PlatformReads({ device, busy, act }: Props) {
+export default function PlatformReads({ device, busy, act, version, names = [] }: Props) {
   const t = useT();
   const [reading, setReading] = useState<PlatformReading>();
   const [dir, setDir] = useState("");
@@ -74,6 +78,7 @@ export default function PlatformReads({ device, busy, act }: Props) {
   const size = 16;
   const start = page * size;
   return (
+    <>
     <section className="wizard-block svc platform-reads" aria-label={t("m7read.title")}>
       <div className="svc-head">
         <h4 className="block-title">{t("m7read.title")}</h4>
@@ -81,11 +86,11 @@ export default function PlatformReads({ device, busy, act }: Props) {
       </div>
       <p className="hint">{t("m7read.scope")}</p>
       {android && <p className="hint"><bdi>Download/HomeTower/ · TXT, CSV, JSON, LOG · ≤ 64 KiB</bdi></p>}
-      {desktop && <p className="hint">SFTP · {t("sftp.home")} · ≤ 8 MiB</p>}
+      {desktop && !version && <p className="hint">SFTP · {t("sftp.home")} · ≤ 8 MiB</p>}
       <div className="svc-actions">
         <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("inspect")}>{t("m7read.inspect")}</button>
-        {desktop && <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("services")}>{t("svc.list")}</button>}
-        {(desktop || android) && <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("list")}>{t("m7read.files")}</button>}
+        {desktop && !version && <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("services")}>{t("svc.list")}</button>}
+        {((desktop && !version) || android) && <button className="btn btn-sm" type="button" disabled={disabled} onClick={() => void run("list")}>{t("m7read.files")}</button>}
       </div>
       <span role="status">{working ? t("svc.working") : message}</span>
       {reading && !files && !services && (
@@ -140,5 +145,12 @@ export default function PlatformReads({ device, busy, act }: Props) {
         </div>
       )}
     </section>
+    {desktop && version && (
+      <>
+        <Services key={"services:" + version} device={device} names={names} version={version} busy={disabled} act={act} />
+        <SFTP key={"sftp:" + version} device={device} version={version} busy={disabled} act={act} />
+      </>
+    )}
+    </>
   );
 }

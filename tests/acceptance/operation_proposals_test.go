@@ -63,6 +63,12 @@ func TestOperationProposalsMCPToOwnerHTTP(t *testing.T) {
 		}
 		return decoder.callResult(response)
 	}
+	deniedRead := call("system_health", map[string]any{"device_id": id})
+	failure, _ := deniedRead["failure"].(map[string]any)
+	hint, _ := failure["nextStep"].(string)
+	if !strings.Contains(hint, "requestId as request_id") || !strings.HasSuffix(hint, "Do not resubmit a denied request automatically.") {
+		t.Fatalf("incomplete guidance after MCP projection: %v", deniedRead)
+	}
 	const api = "/api/local/operations"
 	decide := func(rid, action, confirm, code string, want int) map[string]any {
 		t.Helper()

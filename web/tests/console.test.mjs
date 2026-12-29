@@ -2683,3 +2683,175 @@ test("M7 platform reads bind the displayed endpoint and never auto-probe or offe
   assert.match(main.textContent,/Download\/HomeTower/);
   assert.deepEqual(calls.map(c=>c.action),["inspect","services","list"]);
 });
+
+test("Android pairing masks and clears the code, keeps verification separate and refuses unsafe states", async t => {
+  const { default: Guide } = await vite.ssrLoadModule("/src/components/TakeoverWizard.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  const globals = { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true };
+  Object.assign(globalThis, globals);
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const key of Object.keys(globals)) delete globalThis[key];
+  });
+  const secret = "028647";
+  const send = t.mock.method(globalThis, "fetch", async () => Response.json({ error: secret }, { status: 409 }));
+  const verify = t.mock.fn();
+  const wizard = { deviceId: "android", address: "192.0.2.1", port: 32110, osFamily: "android",
+    protocol: "adb-tls", resumeAvailable: true, hostKeyFingerprint: "confirmed" };
+  const confirm = t.mock.fn();
+  const render = changes => act(() => root.render(createElement(Guide, {
+    wizard: { ...wizard, ...changes }, onVerify: verify, busy: false,
+    identity: { device: { ...wizard, id: "android", adoption: "pending_verify", hostKeyFingerprint: "",
+      observedAlgorithm: "x509-spki-sha256", observedFingerprint: "confirmed", reachability: "online",
+      observedAt: new Date().toISOString() }, confirm, probe: assert.fail },
+  })));
+  await render({ hostKeyFingerprint: "" });
+  assert.equal(confirm.mock.callCount(), 0);
+  await act(async () => main.querySelector(".ssh-identity .fingerprint button").click());
+  assert.deepEqual(confirm.mock.calls[0].arguments, ["android", "x509-spki-sha256", "confirmed"]);
+  for (const overrides of [{ paused: true }, { protocol: "adb-tcp" }, { hostKeyFingerprint: "" },
+    { resumeAvailable: false }, { connectionVerified: true },
+    { steps: [{ key: "fingerprint_verified", status: "blocked" }] }]) {
+    await render(overrides);
+    assert.equal(main.querySelector(".android-pair"), null);
+  }
+  await render({});
+  const [port, pin] = main.querySelectorAll(".android-pair input");
+  assert.equal(pin.type, "password");
+  assert.equal(pin.autocomplete, "off");
+  const edit = (el, value) => act(() => {
+    Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set.call(el, value);
+    el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+  });
+  const submit = main.querySelector(".android-pair .btn-primary");
+  await edit(port, String(wizard.port));
+  await edit(pin, secret);
+  assert.ok(submit.disabled);
+  await edit(port, "41120");
+  for (const invalid of ["", "12345", "12345x"]) {
+    await edit(pin, invalid);
+    assert.ok(submit.disabled);
+  }
+  await edit(pin, secret);
+  assert.ok(!submit.disabled);
+  assert.equal(send.mock.callCount(), 0);
+  await act(async () => submit.click());
+  assert.equal(pin.value, "");
+  assert.ok(!main.innerHTML.includes(secret));
+  const [url, request] = send.mock.calls[0].arguments;
+  assert.equal(url, "/api/local/devices/android/android-pair");
+  assert.equal(request.redirect, "error");
+  assert.deepEqual(JSON.parse(request.body), { code: secret, pairingPort: 41120, confirm: true, expectedFingerprint: "confirmed" });
+  send.mock.mockImplementation(async () => Response.json({ paired: true }));
+  await edit(pin, secret);
+  await act(async () => submit.click());
+  assert.equal(main.querySelector(".android-pair [role=status]").textContent, translate("en", "androidPair.done"));
+  assert.equal(verify.mock.callCount(), 0);
+  await act(async () => main.querySelector(".android-pair button").click());
+  assert.equal(verify.mock.callCount(), 1);
+});
+
+test("M7 desktop owner controls bind previews and confirmations to the displayed endpoint", async t => {
+  const { default: PlatformReads } = await vite.ssrLoadModule("/src/components/PlatformReads.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const k of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[k];
+  });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "/api/session") return Response.json({mode:"local",csrfToken:"fixture"});
+    const q = JSON.parse(init.body);
+    calls.push({url, ...q});
+    if (url.endsWith("/services")) {
+      if (q.action === "list") return Response.json({outcome:"listed",rows:[{name:"demo",state:"inactive"}]});
+      if (q.action === "status") return Response.json({outcome:"checked",state:"active"});
+      return Response.json(q.confirm ? {outcome:"verified",state:"active"} : {outcome:"preview",state:"active",token:"service-ticket"});
+    }
+    if (q.action === "list") return Response.json({outcome:"ok", entries:[{kind:"file",name:"report.txt",size:8,modified:0}]});
+    return Response.json(q.confirm ? {outcome:"ok"} : {outcome:"preview",before:8,token:"file-ticket"});
+  });
+  const click = selector => act(async () => main.querySelector(selector).click());
+  for (const osFamily of ["macos", "windows"]) {
+    const device = {id:"lab",alias:"Lab",address:"desktop.example",port:22,protocol:"ssh",osFamily,username:"demo",hostKeyFingerprint:"synthetic",updatedAt:"2026-01-01T00:00:00Z"};
+    await act(() => root.render(createElement(PlatformReads, {key:osFamily,device,names:["demo"],version:"rev",busy:false,act:run=>run()})));
+    assert.equal(calls.length,0);
+    assert.equal(main.querySelector(".transfer select"),null);
+    if (osFamily === "macos") {
+      await click(".svc[data-phase] .svc-head button");
+      assert.equal(main.querySelector(".svc-list .svc-row").dataset.state,"1");
+      assert.equal(main.querySelector(".svc[data-phase] .svc-row").dataset.state,"4");
+      assert.equal(calls.pop().action,"list");
+    }
+    await click(".svc-query");
+    await click(".svc-result .svc-actions button:last-child");
+    assert.match(main.querySelector(".svc-result").textContent,/Lab.*demo/);
+    if (osFamily === "macos") assert.match(main.querySelector(".svc-result").textContent,/system\/demo/);
+    assert.equal(calls[1].confirm,"");
+    await click(".svc-result .svc-confirm button:last-child");
+    assert.equal(calls[2].confirm,"service-ticket");
+    await click(".transfer > .svc-actions button");
+    await click(".transfer .ft-entry .ft-warn");
+    assert.match(main.querySelector(".transfer .svc-confirm").textContent,/report.txt/);
+    assert.equal(calls[4].confirm,undefined);
+    await click(".transfer .svc-confirm button:last-child");
+    assert.equal(calls[5].confirm,"file-ticket");
+    assert.deepEqual(calls.map(q=>q.action),["status","restart","restart","list","delete","delete"]);
+    for (const [i,q] of calls.entries()) {
+      assert.equal(q.url,"/api/local/devices/lab/"+(i<3?"services":"sftp"));
+      assert.equal(q.version,"rev");
+      assert.deepEqual(q.desktop,{address:device.address,port:22,username:"demo",osFamily,updatedAt:device.updatedAt,fingerprint:"synthetic",protocol:"ssh"});
+    }
+    calls.length=0;
+  }
+});
+
+test("M4 owner sees the request purpose twice and must confirm the original ID", async t => {
+  const { default: Team } = await vite.ssrLoadModule("/src/components/Team.tsx");
+  const dom = new JSDOM("<main></main>", { url: "http://console.example" });
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const main = document.querySelector("main");
+  const root = createRoot(main);
+  t.after(async () => {
+    await act(() => root.unmount());
+    dom.window.close();
+    for (const k of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) delete globalThis[k];
+  });
+  const received = [];
+  const pending = [{id:"r1",client:"c",device:"d",operation:"system_health",purpose:"diagnosis",expires:"2099-01-01T00:00:00Z"}];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "/api/session") return Response.json({mode:"local",csrfToken:"fixture"});
+    assert.equal(url, "/api/local/team");
+    if (init?.body) {
+      received.push(JSON.parse(init.body));
+      return Response.json({changed:1});
+    }
+    return Response.json({pending:received.length ? [] : pending,version:"rev",stats:[]});
+  });
+  await act(async () => root.render(createElement(Team, {
+    clients:[{id:"c",code:"client",displayName:"Demo"}],
+    devices:[{id:"d",alias:"Test",code:"node",adoption:"managed",osFamily:"linux",protocol:"ssh"}],
+    grants:[],busy:false,refresh:async () => true,
+  })));
+  const purpose = translate("en", "team.purpose.diagnosis");
+  assert.ok(main.querySelector(".team-line").textContent.includes(purpose));
+  await act(async () => main.querySelector(".team-line button:last-child").click());
+  assert.ok(main.querySelector(".cmd-review").textContent.includes(purpose));
+  assert.equal(received.length,0);
+  await act(async () => main.querySelector(".cmd-review button:last-child").click());
+  assert.equal(received.length,1);
+  assert.equal(received[0].id,"r1");
+  assert.equal(received[0].action,"approve");
+  assert.equal(received[0].purpose,undefined);
+});

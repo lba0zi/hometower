@@ -41,7 +41,7 @@ frontend package the console bundles:
 
 ## 1. Check the toolchain
 
-    go version        # 1.26.0 or newer
+    go version        # 1.27.0 or newer
     node --version    # 22.13 or newer on Node 22, or Node 24 or newer
     (cd web && pnpm --version)  # 12.11.2, pinned in web/package.json
     jq --version      # required by make test
@@ -153,8 +153,8 @@ Wildcards, Include, Match, proxies and symlinks are unsupported. If no profile
 matches, use the manual public-key option. The original key stays in place.
 Subsequent connections use only HomeTower's own device key.
 
-Android devices use Wireless ADB instead: `adb-tls` (Android 11+) pins the
-device certificate fingerprint and uses mutual TLS, while legacy `adb-tcp` is
+Use [wireless pairing](android-pairing.md) for Android 11+. New `adb-tls`
+bindings pin the device certificate public key and use mutual TLS. Legacy `adb-tcp` is
 an explicit opt-in, unencrypted LAN-only exception for trusted devices such as
 Android TV and projectors.
 

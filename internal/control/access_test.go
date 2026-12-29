@@ -202,3 +202,31 @@ func TestLimitedConcurrentReads(t *testing.T) {
 		t.Fatal("stale read reserved")
 	}
 }
+
+func TestPetitionAuditFailureAfterGate(t *testing.T) {
+	m, db := newGate(t)
+	c := newClient(t, m)
+	d := putDevice(t, db, "test", domain.AdoptionManaged)
+	if _, _, err := m.SetGrantAccess(c.ID, d.ID, []domain.Action{domain.ActionDeviceProfile}, nil); err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"device_id": d.ID, "operation": "disk_usage", "purpose": "diagnosis"}
+	fail := func() domain.CallResult {
+		m.mu.Lock()
+		now := m.clock()
+		res, code, next := m.gateLocked(context.Background(), c, domain.ActionRequestAccess, args, now)
+		db.SetAuditFault(errors.New("offline after preflight"))
+		defer db.SetAuditFault(nil)
+		return m.dispatchLocked(res, code, next, now, now)
+	}
+	if r := fail(); r.ResultCode != domain.ResultAuditUnavailable || len(m.accessInbox) != 0 || r.RequestID != "" {
+		t.Fatalf("unaudited petition retained: %+v", r)
+	}
+	first := m.Call(context.Background(), c, domain.ActionRequestAccess, args)
+	if !first.OK || !first.AuditWritten {
+		t.Fatal(first)
+	}
+	if r := fail(); r.ResultCode != domain.ResultAuditUnavailable || len(m.accessInbox) != 1 || m.accessInbox[first.RequestID] == nil {
+		t.Fatalf("duplicate displaced original: %+v", r)
+	}
+}

@@ -2,9 +2,6 @@ package control
 
 import (
 	"context"
-	"path"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/lba0zi/hometower/internal/adbclient"
@@ -29,11 +26,6 @@ type PlatformRequest struct {
 	UpdatedAt   time.Time             `json:"updatedAt"`
 }
 
-var windowsDeviceName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)`)
-
-func portableName(n string) bool {
-	return !strings.ContainsAny(n, `:"<>|*?~`) && !strings.HasSuffix(n, ".") && !windowsDeviceName.MatchString(n)
-}
 func (q PlatformRequest) files() transfer.Request {
 	return transfer.Request{Action: q.Action, Name: q.Name, Dir: q.Dir}
 }
@@ -51,12 +43,7 @@ func (q PlatformRequest) valid() bool {
 		if q.OS != domain.OSFamilyMacOS && q.OS != domain.OSFamilyWindows {
 			return false
 		}
-		for n := range strings.SplitSeq(q.Dir, "/") {
-			if !portableName(n) {
-				return false
-			}
-		}
-		return portableName(q.Name)
+		return q.files().ValidDesktop()
 	}
 	return false
 }
@@ -185,23 +172,7 @@ func (m *Manager) PlatformRead(ctx context.Context, id string, q PlatformRequest
 		if !current() {
 			return failed, nil
 		}
-		// A server rooted at a filesystem/drive root is not a home scope.
-		home, e := c.RealPath(".")
-		if e != nil || home == "/" || !path.IsAbs(home) || path.Clean(home) != home || strings.Contains(home, "\\") || (len(home) == 3 && home[2] == ':') {
-			return executor.PlatformReading{Outcome: "blocked"}, nil
-		}
-		if q.Action == "download" {
-			target := path.Join(home, q.Dir, q.Name)
-			if real, e := c.RealPath(target); e != nil || real != target {
-				return executor.PlatformReading{Outcome: "blocked"}, nil
-			}
-		}
-		files := transfer.Run(p.ctx, c, q.files(), nil, nil)
-		for i, f := range files.Entries {
-			if !portableName(f.Name) {
-				files.Entries[i].Kind = "blocked"
-			}
-		}
+		files := transfer.RunDesktop(p.ctx, c, q.files(), nil, nil)
 		return executor.PlatformReading{Outcome: files.Outcome, Files: &files}, nil
 	}
 	raw, e := conn.RunLimited(p.ctx, command, nil, limit)

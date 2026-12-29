@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Android wireless pairing with a per-device identity and a separate pinned verification step.
+- Owner-reviewed desktop SFTP changes and selected Windows and macOS service operations.
+- Structured MCP tool results for supported clients, optional access request purposes and clearer recovery guidance.
+
 - SSH registration preview, one-time key import, key rotation, discovery filters and ignored candidates.
 - Asset and alert controls, resource comparison, inspection tasks and filtered audit export.
 - Scoped file operations, encrypted SFTP snapshots and offline controller backup and recovery.

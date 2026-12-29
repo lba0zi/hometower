@@ -12,6 +12,7 @@ import (
 
 // Requests are ephemeral, never executable approvals. A restart drops them.
 type AccessPetition struct {
+	Purpose        string        `json:"purpose,omitempty"`
 	ID             string        `json:"id"`
 	Client         string        `json:"client"`
 	Device         string        `json:"device"`
@@ -19,6 +20,7 @@ type AccessPetition struct {
 	Expires        time.Time     `json:"expires"`
 	Status         string        `json:"status"`
 	version, scope string
+	audited        bool
 }
 
 func (m *Manager) pruneInbox(now time.Time) {
@@ -68,11 +70,16 @@ func (m *Manager) petitionLocked(c domain.Client, action domain.Action, args map
 		if e != nil || pe != nil || !d.Adoption.Executable() || d.Paused || len(m.effectiveGrant(d, g, pol, now).Actions) == 0 || (op.Diagnostic() || op == domain.ActionSystemHealth) && !healthCapable(d) || (op.OperationProposal() || op == domain.ActionCommandRun) && !serviceAllowed(d) {
 			return reject()
 		}
+		purpose := stringArg(args, "purpose")
 		n := 0
 		for _, old := range m.accessInbox {
 			if old.Client == c.ID {
 				n++
 				if old.Device == id && old.Operation == op && old.Status == "pending" {
+					// A repeated request cannot change the reason under review.
+					if old.Purpose != purpose {
+						return reject()
+					}
 					p = old
 					break
 				}
@@ -85,7 +92,7 @@ func (m *Manager) petitionLocked(c domain.Client, action domain.Action, args map
 			if m.accessInbox == nil {
 				m.accessInbox = make(map[string]*AccessPetition)
 			}
-			p = &AccessPetition{ID: "access-" + rand.Text(), Client: c.ID, Device: id, Operation: op, Expires: now.Add(15 * time.Minute), Status: "pending", version: g.PolicyVersion, scope: deviceScope(d)}
+			p = &AccessPetition{Purpose: purpose, ID: "access-" + rand.Text(), Client: c.ID, Device: id, Operation: op, Expires: now.Add(15 * time.Minute), Status: "pending", version: g.PolicyVersion, scope: deviceScope(d)}
 			m.accessInbox[p.ID] = p
 		}
 	}

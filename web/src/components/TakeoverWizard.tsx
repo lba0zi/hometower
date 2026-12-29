@@ -7,7 +7,8 @@ import { osFamilyLabel, protocolLabel, useT } from "../i18n";
 import type { MessageKey } from "../i18n";
 import { PlatformPicker, ProfileInstall, type ChangePlatform } from "./SSHSetup";
 import { CopyButton } from "./CopyButton";
-import { SSHIdentity, type IdentityActions } from "./SSHIdentity";
+import { AndroidPairing } from "./AndroidPairing";
+import { EndpointIdentity, type IdentityActions } from "./SSHIdentity";
 import { KeyIcon } from "./Icons";
 
 const FALLBACK_STEPS = [
@@ -105,6 +106,9 @@ export default function TakeoverWizard({
   const steps = (wizard.steps?.length ? wizard.steps : FALLBACK_STEPS.map((key) => ({ key, status: "pending" }))).map(
     (step) => displayStep(wizard, step),
   );
+  const wireless = wizard.protocol === "adb-tls" && wizard.osFamily === "android";
+  const label = (key: string) => wireless && key === "ssh_reachable" ? "dev.protocol.adb-tls" :
+    wireless && key === "account_key" ? "androidPair.title" : stepLabel(key);
   const [viewing, select] = useState(
     () => wizard.currentStep || steps.find((step) => step.status === "current")?.key || steps[0]?.key,
   );
@@ -118,8 +122,8 @@ export default function TakeoverWizard({
   const [back, setBack] = useState(false);
   const current = steps[selection];
   const info = {
-    ssh_reachable: wizard.username + "@" + wizard.address + ":" + wizard.port,
-    fingerprint_verified: t("wiz.probeHint"),
+    ssh_reachable: (wireless ? "" : wizard.username + "@") + wizard.address + ":" + wizard.port,
+    fingerprint_verified: t(wireless ? "androidPair.pin" : "wiz.probeHint"),
     account_key: wizard.keyComment || t("wiz.setup"),
     connection_verified:
       wizard.connectionVerified === true
@@ -210,7 +214,7 @@ export default function TakeoverWizard({
         <div>
           <p className="eyebrow">{t("ld.guide")}</p>
           <h3 className="card-title">{t("wiz.title", { alias: wizard.alias })}</h3>
-          <p className="card-sub">{t("wiz.sub")}</p>
+          <p className="card-sub">{t(wireless ? "androidPair.pin" : "wiz.sub")}</p>
         </div>
         <div className="card-tools">
           <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
@@ -242,7 +246,7 @@ export default function TakeoverWizard({
                 select(step.key);
               }}
             >
-              <span className="step-num">{index + 1}</span> {t(stepLabel(step.key))}
+              <span className="step-num">{index + 1}</span> {t(label(step.key))}
               <span className="step-status">
                 {step.status === "done" && step.key === "authorization"
                   ? t("wiz.authorizedState")
@@ -256,7 +260,7 @@ export default function TakeoverWizard({
         <span className="chip brand">
           {t("wiz.viewing")} · {selection + 1}
         </span>
-        <strong>{t(stepLabel(current?.key ?? ""))}</strong>
+        <strong>{t(label(current?.key ?? ""))}</strong>
         <span>
           {current && Object.hasOwn(info, current.key) ? info[current.key as keyof typeof info] : current?.key}
         </span>
@@ -284,8 +288,8 @@ export default function TakeoverWizard({
         )}
       </section>
 
-      {identity && wizard.protocol === "ssh" && !wizard.hostKeyFingerprint && (
-        <SSHIdentity guide={wizard} actions={identity} busy={busy} />
+      {identity && (wireless || wizard.protocol === "ssh") && !wizard.hostKeyFingerprint && (
+        <EndpointIdentity guide={wizard} actions={identity} busy={busy} />
       )}
       {mismatch && <p className="notice stop" role="alert">{t("mismatch.body")}</p>}
       {wizard.paused && <p className="notice warn">{t("detail.pausedHint")}</p>}
@@ -355,6 +359,14 @@ export default function TakeoverWizard({
           </div>
         </div>}
 
+        {wireless && !mismatch && wizard.hostKeyFingerprint && wizard.resumeAvailable && !wizard.connectionVerified && !wizard.paused && (
+          <AndroidPairing guide={wizard} busy={busy} onVerify={onVerify ? async () => {
+            setBack(false);
+            select("connection_verified");
+            await onVerify();
+          } : undefined} />
+        )}
+
         {passwordAvailable && (
           <div className="wizard-block">
             <div className="btn-row" role="group" aria-label={t("wiz.install")}>
@@ -392,7 +404,7 @@ export default function TakeoverWizard({
           <ProfileInstall guide={wizard} busy={busy} install={onInstallKey} />
         )}
 
-        {!mismatch && (wizard.protocol !== "ssh" || wizard.hostKeyFingerprint) && mode === "manual" && wizard.authorizedKeyLine && (
+        {!wireless && !mismatch && (wizard.protocol !== "ssh" || wizard.hostKeyFingerprint) && mode === "manual" && wizard.authorizedKeyLine && (
           <>
             <div className="wizard-block fold back">
               <p className="block-title">{t("wiz.authorized")}</p>
@@ -499,7 +511,7 @@ export default function TakeoverWizard({
         <div className="wizard-block">
           <p className="block-title">{t("wiz.steps")}</p>
           <ul className="check-list">
-            {(openWrt ? [t("wiz.probeHint"), t("router.manual"), t("router.check")] : wizard.protocol === "ssh" ? [t("wiz.probeHint"), t("wiz.install"), t("ld.verify"), t("wiz.optional")] : wizard.verifySteps ?? []).map((step) => (
+            {(wireless ? [t("androidPair.pin"), t("androidPair.hint"), t("ld.verify"), t("wiz.optional")] : openWrt ? [t("wiz.probeHint"), t("router.manual"), t("router.check")] : wizard.protocol === "ssh" ? [t("wiz.probeHint"), t("wiz.install"), t("ld.verify"), t("wiz.optional")] : wizard.verifySteps ?? []).map((step) => (
               <li className="check-item" key={step}>
                 <span className="fact-mark">→</span>
                 <span>{step}</span>

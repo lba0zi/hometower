@@ -16,6 +16,9 @@
 
 [Candidate notes and rollback](docs/releases/v0.3.0.md) · [Tasks](docs/task-center.md) · [Owner verification](docs/owner-check.md) · [Agent permissions](docs/mcp-contract.md)
 
+Pair an Android device using its [wireless debugging code](docs/android-pairing.md).
+For [Windows and macOS](docs/platform-reads.md), the local owner can manage files in the SSH home and control selected services. These controls require the existing account privileges. Agent permissions stay separate.
+
 Review batch results, plan checks and inspect proposed changes before execution. Try the candidate with isolated data. The screenshot uses simulated devices.
 
 ![Task center preview](docs/assets/tasks-en.png)
@@ -38,13 +41,13 @@ HomeTower takes a different route. Run one zero-dependency binary on a single co
 
 ## Core features
 
-1. **Zero installation on managed devices, one cross-platform controller binary**: A single `CGO_ENABLED=0` binary runs out of the box on Linux, macOS and Windows with the Web Console embedded. Managed devices cover Linux, macOS and Windows over OpenSSH, plus Android over pure-Go Wireless ADB — `adb-tls` with a pinned per-device certificate on Android 11+, and legacy `adb-tcp` for Android TV and projectors with an explicit plaintext-LAN warning.
+1. **Zero installation on managed devices, one cross-platform controller binary**: A single `CGO_ENABLED=0` binary runs out of the box on Linux, macOS and Windows with the Web Console embedded. Managed devices cover Linux, macOS and Windows over OpenSSH, plus Android over pure-Go Wireless ADB — `adb-tls` with a pinned per-device TLS public key on Android 11+, and legacy `adb-tcp` for Android TV and projectors with an explicit plaintext-LAN warning.
 
 2. **Automatic LAN discovery and device identification**: Local mode gently discovers your LAN by default (pause it with one click or start paused with `-discovery=false`). It combines multi-service mDNS, the local ARP neighbor table, SSDP/UPnP M-SEARCH plus a direct same-sender HTTP description GET, reverse DNS, NetBIOS names and 570+ common vendor OUI prefixes, flags randomized privacy MAC addresses, and pins devices with open SSH/ADB and recognized names to the top. Discovered devices are only hints: discovery never authenticates, never pairs and never connects automatically.
 
 3. **Zero-trust agent onboarding with a human in the loop**: Demo mode exposes exactly four read-only tools; local mode adds three opt-in onboarding/discovery tools (`discovered_devices`, `onboarding_guide`, `request_onboarding`) that stay disabled by default per MCP client, plus `connection_check`, `file_read`, `file_download`, `config_update`, `change_status` and a separately granted `system_health` probe plus `command_run`, `request_access` and `access_status` for sixteen local tools in total. Read-only file access is limited to small ordinary UTF-8 text files registered by the owner for Linux SSH devices, uses opaque path-free references and requires separate per-device `file_read` and `file_download` grants. After you opt a client in, an AI Agent can pull strictly projected device profiles without IPs, MACs, paths or fingerprints, receive opaque random per-client expiring `lead_ref` handles, generate tailored setup guides for Synology NAS / Windows / macOS / Linux / Android, and submit onboarding requests that wait for manual confirmation in the local console. Device private keys never leave the local OS keyring. Once you verify the fingerprint, copy a restricted public-key command or install the key from the local console with a password. Passwords are single-use by default. For root only, you can explicitly remember the password in the OS keyring after verification. Reuse requires a separate choice in the wizard. Choose **Forget password** in device details to remove the local copy. No password is logged or passed to agents.
 
-4. **A security boundary that holds**: The console is local-only (`127.0.0.1`) and refuses cross-origin requests; the ledger stores only token hashes and the default connection uses the system keyring; SSH host keys are pinned and Android Wireless ADB uses `adb-tls` certificate pinning (with an explicit opt-in unencrypted LAN-only `adb-tcp` exception for trusted devices such as Android TV). Per-device credentials are generated individually and kept in the native OS credential store (Windows Credential Manager / macOS Keychain / Linux Secret Service via `secret-tool` and `/usr/bin/security`). Only an explicit local setup request can read a matching SSH profile, and its selected key is used for one installation only. Fixed read-only inspection is the default, sensitive actions need one-time replay-proof approval, and an emergency stop cuts running connections; local SQLite operation logs are fully redacted with no fields for raw commands, output, credentials or network addresses.
+4. **A security boundary that holds**: The console is local-only (`127.0.0.1`) and refuses cross-origin requests; the ledger stores only token hashes and the default connection uses the system keyring; SSH host keys are pinned and Android Wireless ADB uses `adb-tls` public key pinning (with an explicit opt-in unencrypted LAN-only `adb-tcp` exception for trusted devices such as Android TV). Per-device credentials are generated individually and kept in the native OS credential store (Windows Credential Manager / macOS Keychain / Linux Secret Service via `secret-tool` and `/usr/bin/security`). Only an explicit local setup request can read a matching SSH profile, and its selected key is used for one installation only. Fixed read-only inspection is the default, sensitive actions need one-time replay-proof approval, and an emergency stop cuts running connections; local SQLite operation logs are fully redacted with no fields for raw commands, output, credentials or network addresses.
 
 5. **Offline Aurora Bento console in 10 languages**: Dark and light themes, zero external links and zero external fonts, ten built-in interface languages (`en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `pt-BR`, `ru`) with automatic browser locale detection plus a top-bar switcher and `?lang=<code>`, and two strictly separated modes — Demo and Local.
 
@@ -76,7 +79,7 @@ for timing, cache limits and the optional `fresh` argument.
 
 ## Quick Start
 
-Requires Go 1.26+, Node.js 22.13+ and pnpm 12.11.2; release archives need none of these. From the repository root:
+Requires Go 1.27+, Node.js 22.13+ and pnpm 12.11.2; release archives need none of these. From the repository root:
 
 ```sh
 # Start the demo console in one step, then open http://127.0.0.1:8080

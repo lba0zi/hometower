@@ -15,8 +15,8 @@ import (
 // Pruning is an explicit local operation. Never remove legacy plaintext
 // snapshots or the most recent N encrypted snapshots of any file. Freeze the
 // exact candidates, times and sizes into the single-use confirmation stamp.
-func prune(ctx context.Context, c *sftp.Client, q Request, home, dir string, registered []string, approve func(Stamp) bool, key BackupKey) Result {
-	result := versions(ctx, c, dir, registered)
+func prune(ctx context.Context, c *sftp.Client, q Request, home, dir string, registered []string, approve func(Stamp) bool, key BackupKey, desktop bool) Result {
+	result := versions(ctx, c, dir, registered, desktop)
 	if result.Outcome != "ok" || result.Limited {
 		return Result{Outcome: "blocked"}
 	}
@@ -51,6 +51,12 @@ func prune(ctx context.Context, c *sftp.Client, q Request, home, dir string, reg
 	}
 	for i, v := range candidates {
 		// Authentication also binds a remote backup to its original path.
+		if desktop && !canonicalFile(c, path.Join(dir, sealedPrefix+v.ID+"-"+v.Name), false) {
+			if i > 0 {
+				return Result{Outcome: "unknown"}
+			}
+			return Result{Outcome: "blocked"}
+		}
 		if _, code := readBackup(c, key, dir, v.Name, v.ID); code != "ok" || ctx.Err() != nil || !approve(stamp) {
 			if i > 0 {
 				return Result{Outcome: "unknown"}

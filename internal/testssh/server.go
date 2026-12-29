@@ -765,10 +765,19 @@ func (s *Server) authorized(key ssh.PublicKey) bool {
 }
 
 // EnableSFTP creates an isolated, memory-only file tree shared by this test server's sessions.
-func (s *Server) EnableSFTP() {
+func (s *Server) EnableSFTP() { s.enableSFTP(false) }
+
+// EnablePrivateSFTP simulates an SSH home with a private umask. The stock
+// in-memory server ignores chmod and always reports 0644 for regular files.
+func (s *Server) EnablePrivateSFTP() { s.enableSFTP(true) }
+
+func (s *Server) enableSFTP(private bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	h := sftp.InMemHandler()
+	if private {
+		h.FileList = privateLister{h.FileList.(sftp.LstatFileLister)}
+	}
 	for _, dir := range []string{"/home", "/config", "/settings"} {
 		if err := h.FileCmd.Filecmd(sftp.NewRequest("Mkdir", dir)); err != nil {
 			panic(err)

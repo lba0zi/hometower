@@ -187,7 +187,7 @@ release: embed-web
 			$(MAKE_ZIP) -out "$(DIST_DIR)/$$name.zip" -epoch "$(SOURCE_DATE_EPOCH)" "$$dir"; \
 		else \
 			assets+=("$$name.tar.gz"); \
-			tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(SOURCE_DATE_EPOCH)" -C "$(DIST_DIR)" -cf - "$$name" | gzip -n -9 > "$(DIST_DIR)/$$name.tar.gz"; \
+			tar --sort=name --mode=u=rwX,go=rX --owner=0 --group=0 --numeric-owner --mtime="@$(SOURCE_DATE_EPOCH)" -C "$(DIST_DIR)" -cf - "$$name" | gzip -n -9 > "$(DIST_DIR)/$$name.tar.gz"; \
 		fi; \
 		rm -rf "$$dir"; \
 	done; \

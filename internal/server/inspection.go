@@ -48,15 +48,18 @@ func (s *Server) localRefreshInspection(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var q control.ServiceRequest
+	var q struct {
+		control.ServiceRequest
+		Desktop *control.PlatformRequest `json:"desktop"`
+	}
 	if decodeBody(w, r, &q) != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "invalid service request")
 		return
 	}
-	if (q.Confirm != "") && !s.requireOwner(w, r) {
+	if (q.Confirm != "" || q.Desktop != nil) && !s.requireOwner(w, r) {
 		return
 	}
-	out, err := s.cfg.Control.ManageService(r.Context(), r.PathValue("id"), q)
+	out, err := s.cfg.Control.OwnerService(r.Context(), r.PathValue("id"), q.ServiceRequest, q.Desktop)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return
@@ -65,7 +68,11 @@ func (s *Server) localServices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) localSFTP(w http.ResponseWriter, r *http.Request) {
-	var q transfer.Request
+	w.Header().Set("Cache-Control", "no-store")
+	var q struct {
+		transfer.Request
+		Desktop *control.PlatformRequest `json:"desktop"`
+	}
 	// Base64 expansion plus path and envelope. Other routes keep their 64 KiB limit.
 	r.Body = http.MaxBytesReader(w, r.Body, 4*((transfer.MaxFile+2)/3)+maxBodyBytes)
 	dec := json.NewDecoder(r.Body)
@@ -74,10 +81,10 @@ func (s *Server) localSFTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "invalid SFTP request")
 		return
 	}
-	if (q.Confirm != "") && !s.requireOwner(w, r) {
+	if (q.Confirm != "" || q.Desktop != nil) && !s.requireOwner(w, r) {
 		return
 	}
-	result, err := s.cfg.Control.Files(r.Context(), r.PathValue("id"), q)
+	result, err := s.cfg.Control.OwnerFiles(r.Context(), r.PathValue("id"), q.Request, q.Desktop)
 	if err != nil {
 		s.writeLocalError(w, err, nil)
 		return

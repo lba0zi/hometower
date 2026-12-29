@@ -38,7 +38,12 @@ func directory(c *sftp.Client, home, relative string, scope Root) (string, bool)
 		for _, part := range strings.Split(relative, "/") {
 			dir = path.Join(dir, part)
 			st, e := c.Lstat(dir)
-			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 || (scope.ID != "" && st.Mode().Perm()&0020 != 0) {
+			if scope.desktop {
+				if real, err := c.RealPath(dir); err != nil || real != dir {
+					return "", false
+				}
+			}
+			if e != nil || !st.IsDir() || st.Mode()&fs.ModeSymlink != 0 || st.Mode().Perm()&0002 != 0 || ((scope.ID != "" || scope.desktop) && st.Mode().Perm()&0020 != 0) {
 				return "", false
 			}
 		}
@@ -65,7 +70,7 @@ func archive(ctx context.Context, c *sftp.Client, home, start string, registered
 		if _, err := z.Create(label + "/"); err != nil {
 			return "failed"
 		}
-		entries := list(ctx, c, dir, registered)
+		entries := list(ctx, c, dir, registered, scope.desktop)
 		if entries.Outcome != "ok" {
 			return entries.Outcome
 		}
@@ -92,6 +97,9 @@ func archive(ctx context.Context, c *sftp.Client, home, start string, registered
 			}
 			if entry.Size > int64(remaining) {
 				return "large"
+			}
+			if scope.desktop && !canonicalFile(c, path.Join(dir, entry.Name), false) {
+				return "blocked"
 			}
 			b, code := read(c, path.Join(dir, entry.Name))
 			if code != "ok" {

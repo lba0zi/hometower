@@ -38,7 +38,20 @@ func TestTeamOwner(t *testing.T) {
 		}
 	}
 	request := func() any { return c.mustCall(token, "request_access", args)["data"].(map[string]any)["requestId"] }
+	args["purpose"] = "untrusted arbitrary text"
+	if c.callCode(token, "request_access", args) == "ok" {
+		t.Fatal("unrestricted purpose")
+	}
+	args["purpose"] = "diagnosis"
 	id := request()
+	if c.mustGet(path, 200)["pending"].([]any)[0].(map[string]any)["purpose"] != "diagnosis" {
+		t.Fatal("missing review context")
+	}
+	args["purpose"] = "inspection"
+	if c.callCode(token, "request_access", args) == "ok" {
+		t.Fatal("replaced context under review")
+	}
+	args["purpose"] = "diagnosis"
 	if id != request() {
 		t.Fatal("not deduplicated")
 	}

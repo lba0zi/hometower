@@ -261,7 +261,7 @@ export default function DeviceDetail({
         ((device.osFamily === "android" && device.protocol === "adb-tls") ||
           (device.osFamily !== "android" && (!device.protocol || device.protocol === "ssh"))) &&
         <PlatformReads key={JSON.stringify([device.id, device.osFamily, device.address, device.port, device.username, device.hostKeyFingerprint, device.updatedAt])}
-          device={device} busy={busy || !!detail.inspection?.running} act={onInspect} />}
+          device={device} version={detail.inspection?.version} names={policy?.allowedServices ?? []} busy={busy || !!detail.inspection?.running} act={onInspect} />}
       {detail.inspection && !detail.inspection.stopped && <ResourceChart key={device.id} id={device.id} view={detail.inspection} />}
       {detail.inspection?.alerts && !detail.inspection.stopped && <MonitorPanel key={"alerts:"+device.id+":"+detail.inspection.version+":"+detail.inspection.alerts.revision} id={device.id} version={detail.inspection.version} alerts={detail.inspection.alerts} busy={busy||detail.inspection.running} act={onInspect}/>}
       {detail.inspection && !detail.inspection.stopped && device.osFamily === "linux" && <Services key={device.id + ":" + detail.inspection.version}

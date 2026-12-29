@@ -32,6 +32,8 @@ packages emitted by the frontend build.
     go golang.org/x/exp v0.0.0-20251023183803-a4bb9ffd2546 | BSD-3-Clause
     go github.com/dustin/go-humanize v1.0.1 | MIT
     go github.com/google/uuid v1.6.0 | BSD-3-Clause
+    go github.com/pgaskin/go-adb v0.0.0-20261212231850-c045584c3d6d | MIT
+    go filippo.io/edwards25519 v1.2.0 | BSD-3-Clause
     go github.com/pkg/sftp v1.13.13 | BSD-2-Clause
     go github.com/kr/fs v0.1.0 | BSD-3-Clause
     go github.com/mattn/go-isatty v0.0.20 | MIT

@@ -915,8 +915,13 @@ export interface ServiceResult {
   token?: string;
   outcome: "listed" | "checked" | "protected" | "preview" | "verified" | "failed" | "unknown" | "changed" | "mismatch";
 }
-export function manageService(id: string, version: string, action: ServiceAction | "inventory" | "processes" | "logs" | "terminate", name: string, confirm = "") {
-  return post<ServiceResult>(`/api/local/devices/${encodeURIComponent(id)}/services`, { version, action, name, confirm });
+function desktopBinding(device?: OnboardDevice) {
+  if (!device || (device.osFamily !== "windows" && device.osFamily !== "macos")) return undefined;
+  const { address, port, username, osFamily, updatedAt, hostKeyFingerprint: fingerprint } = device;
+  return { address, port, username, osFamily, updatedAt, fingerprint, protocol: device.protocol || "ssh" };
+}
+export function manageService(id: string, version: string, action: ServiceAction | "inventory" | "processes" | "logs" | "terminate", name: string, confirm = "", device?: OnboardDevice) {
+  return post<ServiceResult>(`/api/local/devices/${encodeURIComponent(id)}/services`, { version, action, name, confirm, desktop: desktopBinding(device) });
 }
 export interface ProcessRow {pid:number;uid:number;name:string;rss:number;state:string;ref?:string}
 
@@ -940,7 +945,7 @@ export interface RemoteEntry {
   size: number;
   modified: number;
 }
-export function transfer(id: string, version: string, q: Transfer) {
+export function transfer(id: string, version: string, q: Transfer, device?: OnboardDevice) {
   return post<{
     entries?: RemoteEntry[];
     versions?: RemoteVersion[];
@@ -951,7 +956,7 @@ export function transfer(id: string, version: string, q: Transfer) {
     outcome: "binary" | "longName" | "unsupported" | "backupFailed" | "ok" | "unavailable" | "changed" | "exists" | "failed" | "blocked" | "unknown" | "preview" | "large";
     data?: string;
     token?: string;
-  }>(`/api/local/devices/${encodeURIComponent(id)}/sftp`, { version, ...q });
+  }>(`/api/local/devices/${encodeURIComponent(id)}/sftp`, { version, ...q, desktop: desktopBinding(device) });
 }
 
 // Interactive keystrokes are never replayed, including across service restarts.
@@ -992,7 +997,7 @@ export function updateAlerts(id:string,body:unknown){
 
 export interface TeamData {
  version:string;
- pending:{id:string;client:string;device:string;operation:string;expires:string}[];
+ pending:{id:string;client:string;device:string;operation:string;purpose?:"inspection"|"diagnosis"|"maintenance"|"verification";expires:string}[];
  stats:{client:string;tool:string;total:number;success:number;pending:number;last:string}[];
 }
 export function fetchTeam(){return request<TeamData>("/api/local/team")}
@@ -1081,5 +1086,13 @@ export function platformRead(device: OnboardDevice, action: PlatformAction, dir 
   return post<PlatformReading>(`/api/local/devices/${encodeURIComponent(id)}/platform-read`, {
     action, address, port, username, osFamily, updatedAt, fingerprint,
     protocol: device.protocol || "ssh", dir, name,
+  });
+}
+
+
+export function pairAndroid(guide: Wizard, pairingPort: number, code: string, signal: AbortSignal) {
+  return request<{paired: boolean}>(`/api/local/devices/${encodeURIComponent(guide.deviceId)}/android-pair`, {
+    method: "POST", redirect: "error", cache: "no-store", signal,
+    body: JSON.stringify({ pairingPort, code, expectedFingerprint: guide.hostKeyFingerprint, confirm: true }),
   });
 }

@@ -62,6 +62,7 @@ func (s *Server) localRoutes() {
 	s.mux.HandleFunc("POST /api/local/devices/{id}/maintain-ssh", s.stepUp(s.localMaintainSSH))
 	s.mux.HandleFunc("POST /api/local/devices/{id}/rotate-key", s.stepUp(s.localRotateKey))
 	s.mux.HandleFunc("POST /api/local/devices/{id}/install-key", s.stepUp(s.localInstallKey))
+	s.mux.HandleFunc("POST /api/local/devices/{id}/android-pair", s.stepUp(s.localAndroidPair))
 	s.mux.HandleFunc("POST /api/local/devices/{id}/ssh-profiles", s.localSSHProfiles)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/platform", s.localPlatform)
 	s.mux.HandleFunc("POST /api/local/devices/{id}/forget-root-password", s.localForgetRootPassword)

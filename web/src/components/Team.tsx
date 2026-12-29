@@ -59,6 +59,10 @@ export default function Team({
   refresh: () => Promise<boolean>;
 }) {
   const t = useT();
+  const purpose = (id?: string) => {
+    const code = data?.pending.find(p => p.id === id)?.purpose;
+    return code ? t(`team.purpose.${code}`) : t("team.purpose.none");
+  };
   const [data, show] = useState<TeamData>();
   const [failed, fail] = useState(false);
   const [saving, wait] = useState(false);
@@ -193,7 +197,7 @@ export default function Team({
                 {clientName(p.client)} → {deviceName(p.device)}
               </strong>
               <span>
-                {label(p.operation)} ·{" "}
+                {label(p.operation)} · {purpose(p.id)} ·{" "}
                 {t("access.until", {
                   time: new Date(p.expires).toLocaleString(),
                 })}
@@ -236,6 +240,7 @@ export default function Team({
                 )}{" "}
                 · {clientName(review.client)}
               </strong>
+              {review.id && <p>{purpose(review.id)}</p>}
               {review.devices.map((id) => (
                 <p key={id}>
                   {deviceName(id)} →{" "}

@@ -13,11 +13,11 @@ import (
 
 type fileTicket struct {
 	token, version, rootID, proposalID string
-	expires                            time.Time
+	expires, updated                   time.Time
 	stamp                              transfer.Stamp
 }
 
-func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request, checking bool, proposal *fileProposal) (*plan, domain.AuditEvent, fileTicket, error) {
+func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request, checking bool, proposal *fileProposal, desktop *PlatformRequest) (*plan, domain.AuditEvent, fileTicket, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var event domain.AuditEvent
@@ -29,11 +29,11 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request,
 		}
 		proposalID = proposal.ID
 	}
-	if !q.Valid() {
+	if !q.Valid() || desktop != nil && (proposal != nil || checking || !q.ValidDesktop()) {
 		return nil, event, ticket, ErrInvalidInput
 	}
 	d, err := m.store.Device(id)
-	if err != nil || !serviceAllowed(d) || m.stop {
+	if err != nil || !ownerTarget(d, desktop) || m.stop {
 		return nil, event, ticket, ErrPolicyChanged
 	}
 	s, err := m.store.Inspection(id)
@@ -59,7 +59,7 @@ func (m *Manager) beginFiles(ctx context.Context, id string, q transfer.Request,
 	}
 	if q.Confirm != "" {
 		ticket = lane.files
-		if ticket.proposalID != proposalID || ticket.rootID != q.RootID || ticket.token != q.Confirm || ticket.version != q.Version || !m.clock().Before(ticket.expires) {
+		if ticket.proposalID != proposalID || ticket.rootID != q.RootID || ticket.token != q.Confirm || ticket.version != q.Version || !d.UpdatedAt.Equal(ticket.updated) || !m.clock().Before(ticket.expires) {
 			<-lane.token
 			return nil, event, ticket, ErrPolicyChanged
 		}
@@ -88,14 +88,26 @@ func (m *Manager) Files(ctx context.Context, id string, q transfer.Request) (out
 }
 
 func (m *Manager) files(ctx context.Context, id string, q transfer.Request, checkPath, scopeKey string, proposal *fileProposal) (out transfer.Result, err error) {
+	return m.runFiles(ctx, id, q, checkPath, scopeKey, proposal, nil)
+}
+
+// OwnerFiles is the local owner route. A desktop binding cannot select a
+// directory grant or an Agent proposal.
+func (m *Manager) OwnerFiles(ctx context.Context, id string, q transfer.Request, desktop *PlatformRequest) (transfer.Result, error) {
+	return m.runFiles(ctx, id, q, "", "", nil, desktop)
+}
+
+func (m *Manager) runFiles(ctx context.Context, id string, q transfer.Request, checkPath, scopeKey string, proposal *fileProposal, desktop *PlatformRequest) (out transfer.Result, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
-	p, event, ticket, err := m.beginFiles(ctx, id, q, checkPath != "", proposal)
+	p, event, ticket, err := m.beginFiles(ctx, id, q, checkPath != "", proposal, desktop)
 	if err != nil {
 		return out, err
 	}
 	defer m.finish(p)
-	currentLocked := func() bool { return m.serviceCurrent(p) && (proposal == nil || m.liveFileProposalLocked(proposal)) }
+	currentLocked := func() bool {
+		return m.ownerCurrent(p, desktop, q.Version) && (proposal == nil || m.liveFileProposalLocked(proposal))
+	}
 	var stamp transfer.Stamp
 	sent := false
 	out.Outcome = "failed"
@@ -133,7 +145,7 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 			p.recordContact(m.clock())
 			if out.Outcome == "preview" {
 				out.Token = rand.Text()
-				p.lane.files = fileTicket{out.Token, q.Version, q.RootID, event.RequestID, m.clock().Add(time.Minute), stamp}
+				p.lane.files = fileTicket{out.Token, q.Version, q.RootID, event.RequestID, m.clock().Add(time.Minute), p.device.UpdatedAt, stamp}
 			}
 		} else {
 			discard()
@@ -146,7 +158,7 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 	}
 	m.mu.Lock()
 	scope, ok := m.fileRoot(d, q.RootID)
-	current := ok && currentLocked() && (checkPath == "" || deviceScope(d) == scopeKey)
+	current := ok && currentLocked() && m.store.AuditWritable() && (checkPath == "" || deviceScope(d) == scopeKey)
 	m.mu.Unlock()
 	if !current {
 		return out, nil
@@ -201,5 +213,12 @@ func (m *Manager) files(ctx context.Context, id string, q transfer.Request, chec
 		sent = true
 		return true
 	}
-	return transfer.RunAt(p.ctx, client, q, paths, allow, scope, func(create bool) ([]byte, error) { return m.backupKey(p.ctx, id, create) }), nil
+	key := func(create bool) ([]byte, error) { return m.backupKey(p.ctx, id, create) }
+	if desktop != nil {
+		if len(paths) != 0 {
+			return transfer.Result{Outcome: "blocked"}, nil
+		}
+		return transfer.RunDesktop(p.ctx, client, q, allow, key), nil
+	}
+	return transfer.RunAt(p.ctx, client, q, paths, allow, scope, key), nil
 }
