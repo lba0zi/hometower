@@ -1,17 +1,30 @@
 package acceptance
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
-	"github.com/lba0zi/hometower/internal/keyring"
+	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lba0zi/hometower/internal/keyring"
+	"github.com/lba0zi/hometower/internal/ownercheck"
+	"github.com/lba0zi/hometower/internal/server"
 )
 
 func TestAgentFileProposalWorkflow(t *testing.T) {
+	t.Run("standard", func(t *testing.T) { fileProposalWorkflow(t, false) })
+	t.Run("owner codes", func(t *testing.T) { fileProposalWorkflow(t, true) })
+}
+
+func fileProposalWorkflow(t *testing.T, stepUp bool) {
 	target, _ := newIsolatedSSH(t)
 	target.server.EnableSFTP()
-	c := startM2Console(t, t.TempDir(), keyring.NewMemory(), m2Options{})
-	defer c.stop()
+	dir, ring := t.TempDir(), keyring.NewMemory()
+	c := startM2Console(t, dir, ring, m2Options{})
+	defer func() { c.stop() }()
 	id := managedDevice(t, c, target)
 	cid, token := c.newClient("writer")
 	other, observer := c.newClient("observer")
@@ -48,6 +61,18 @@ func TestAgentFileProposalWorkflow(t *testing.T) {
 	grant(root, "permanent", 400)
 	grant("", "ask", 400)
 	grant(root, "ask", 200)
+	var codes []string
+	if stepUp {
+		c.stop()
+		owner := filepath.Join(t.TempDir(), "codes")
+		var err error
+		codes, err = ownercheck.Generate(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("HOMETOWER_OWNER_CODES", owner)
+		c = startM2Console(t, dir, ring, m2Options{})
+	}
 	plain := map[string]any{"device_id": id, "name": filename}
 	if c.callCode(observer, del, plain) == "ok" || c.callCode(token, "directory_list", map[string]any{"device_id": id}) == "ok" {
 		t.Fatal("implicit grant")
@@ -94,10 +119,12 @@ func TestAgentFileProposalWorkflow(t *testing.T) {
 			t.Fatal(data)
 		}
 	}
-	for _, op := range []string{upload, del, restore} {
+	for idx, op := range []string{upload, del, restore} {
 		rid := submit(op)
 		check(op == del)
-		decide(rid, "confirm", "fake", 409)
+		if !stepUp {
+			decide(rid, "confirm", "fake", 409)
+		}
 		view := decide(rid, "preview", "", 200)
 		field := "after"
 		if op == del {
@@ -105,6 +132,32 @@ func TestAgentFileProposalWorkflow(t *testing.T) {
 		}
 		if view[field] != content || view["status"] != "preview" {
 			t.Fatal(view)
+		}
+		if stepUp {
+			run := func(code string, want int) {
+				raw, _ := json.Marshal(map[string]any{"id": rid, "action": "confirm", "token": view["token"]})
+				r, e := http.NewRequest("POST", c.base+api, bytes.NewReader(raw))
+				if e != nil {
+					t.Fatal(e)
+				}
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set(server.CSRFHeader, c.token)
+				r.Header.Set("X-HomeTower-Owner-Code", code)
+				resp, e := c.client.Do(r)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != want {
+					t.Fatalf("%s got %d want %d", op, resp.StatusCode, want)
+				}
+			}
+			run("", 428)
+			run("invalid", 403)
+			run(codes[idx], 200)
+			run(codes[idx], 403)
+			check(op != del)
+			continue
 		}
 		// Two open owner tabs may submit the same token at once.
 		results := make(chan int, 2)
@@ -128,6 +181,9 @@ func TestAgentFileProposalWorkflow(t *testing.T) {
 		if status := c.mustCall(token, "change_status", map[string]any{"request_id": rid}); !strings.Contains(fmt.Sprint(status), "completed") {
 			t.Fatal(status)
 		}
+	}
+	if stepUp {
+		return
 	}
 	denied := submit(del)
 	decide(denied, "deny", "", 200)

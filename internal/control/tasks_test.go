@@ -68,6 +68,13 @@ func TestTaskCancelWithAuditFault(t *testing.T) {
 		t.Fatal(res)
 	}
 	defer m.shutdownTasks()
+	// A fault before dispatch must prevent the job from running at all. For
+	// the cancellation scenario, first observe the delayed command in flight.
+	for deadline := time.Now().Add(5 * time.Second); srv.ExecCountFor(executor.SystemHealthCommand(false)) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("inspection did not start")
+		}
+	}
 	db.SetAuditFault(errors.New("unavailable"))
 	out := m.Call(t.Context(), c, domain.ActionTaskCancel, map[string]any{"task_id": res.Data["taskId"]})
 	db.SetAuditFault(nil)
@@ -94,5 +101,27 @@ func TestTaskExpiryAndEviction(t *testing.T) {
 	m.pruneReceiptsLocked()
 	if len(m.tasks.receipts) != 1 || m.tasks.receipts["current"] == nil {
 		t.Fatal("receipt survived expiry, eviction or policy change")
+	}
+}
+
+func TestTaskAuditFaultBeforeDispatch(t *testing.T) {
+	m, db, srv, d := inspectionFixture(t)
+	c := newClient(t, m)
+	a := domain.ActionSystemHealth
+	if _, _, err := m.SetGrantAccess(c.ID, d.ID, []domain.Action{a}, &AccessSettings{Rules: []RuleInput{readRule(a, "", domain.AccessPermanent, 0)}}); err != nil {
+		t.Fatal(err)
+	}
+	defer m.shutdownTasks()
+	// Hold the gate to inject a fault after admission, before the worker can
+	// acquire the lock to recheck audit readiness and dispatch the command.
+	m.mu.Lock()
+	now := m.clock()
+	res, code, p := m.gateLocked(t.Context(), c, domain.ActionTaskCreate, map[string]any{"device_id": d.ID, "operation": string(a)}, now)
+	db.SetAuditFault(errors.New("unavailable"))
+	defer db.SetAuditFault(nil)
+	result := m.dispatchLocked(res, code, p, time.Now(), now)
+	m.tasks.workers.Wait()
+	if result.OK || result.AuditWritten || result.ResultCode != domain.ResultAuditUnavailable || srv.ExecCount() != 0 || len(m.tasks.history) != 1 || m.tasks.history[0].State != "canceled" {
+		t.Fatal("an unaudited task must never dispatch", result)
 	}
 }
