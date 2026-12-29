@@ -12,6 +12,13 @@
 
 **别给你家所有的设备都安装上臃肿的 Agent 客户端了，HomeTower 通过 SSH 帮你管理配置局域网中所有设备。**
 
+<p align="center">
+  <a href="https://www.bilibili.com/video/BV1rJ2gzAEZz/">
+    <img src="docs/assets/hometower-demo.jpg" width="520" alt="HomeTower 宣传片封面，AI 助手为游戏调优画质"><br>
+    <strong>▶ 在 B 站观看 HomeTower 宣传片</strong>
+  </a> · 中文 · 1 分 40 秒
+</p>
+
 ## v0.3.0
 
 [下载正式版 v0.3.0](https://github.com/lba0zi/hometower/releases/tag/v0.3.0)
